@@ -1,9 +1,11 @@
 // Command mailbox. H-domain status is captured only when the request completes.
-// Status: [31:16]=0x5353, bit0=busy,1=valid,2=fault,3=supported.
+// Status: [31:16]=0x5353, [11:8]=state layout (LAYOUT), bit0=busy,1=valid,2=fault,3=supported.
+// LAYOUT 0 is the original Magic Trick layout; firmware refuses a state file saved
+// with another layout before it reaches PSRAM.
 // A failed/ambiguous operation holds pause until board reset; no unsafe resume.
 // Import marks a slot that firmware wrote into PSRAM (from an SD state file) as
 // valid without running the engine; the engine still checks its header on load.
-module snapshot_control #(parameter TIMEOUT_BITS=28)(
+module snapshot_control #(parameter TIMEOUT_BITS=28, parameter [3:0] LAYOUT=4'd0)(
  input gclk,greset,hclk,hreset,input request_g,load_g,import_g,
  output busy_g,output [31:0] status_g,
  input enabled_h,reset_core_h,supported_h,quiesced_h,
@@ -15,7 +17,7 @@ module snapshot_control #(parameter TIMEOUT_BITS=28)(
  reg [2:0] phase;reg [TIMEOUT_BITS-1:0] timer;
  reg [2:0] stat1,stat2;
  assign busy_g=req!=ack2;
- assign status_g={16'h5353,12'd0,stat2[2],stat2[1],stat2[0],busy_g};
+ assign status_g={16'h5353,4'd0,LAYOUT,4'd0,stat2[2],stat2[1],stat2[0],busy_g};
  assign hold_h=active_h || failed_h;
  always @(posedge gclk) begin
   if(greset) begin req<=0;op<=0;imp<=0;ack1<=0;ack2<=0;stat1<=0;stat2<=0;end

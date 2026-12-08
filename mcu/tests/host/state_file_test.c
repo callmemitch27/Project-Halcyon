@@ -48,6 +48,26 @@ int main(void)
     Payload[5] = 0xcc;
     assert(!StateFile_PayloadSignatureOk(Payload, sizeof(Payload)));
     assert(!StateFile_PayloadSignatureOk(Payload, 4));
-    puts("PASS state file format: CRC, header fields, identity, damage and length checks");
+
+    /* Game Boy state layout: a file only loads on a core with the same layout.
+     * Layout 0 (original) keeps the old signature, so existing files still load. */
+    StateFileGame_t Layout2 = Game;
+    Layout2.Layout = 2;
+    assert(StateFile_GameSignature(&Game) == kStateFileEngineSignature);
+    assert(StateFile_GameSignature(&Layout2) == 0x0002B0CEu);
+    StateFile_EncodeHeader(&Game, StateFile_PayloadLength(Game.RamSize), 0, Header);
+    assert(StateFile_DecodeHeader(Header, &Layout2, &Length, &Crc) == kStateFile_BadLayout);
+    StateFile_EncodeHeader(&Layout2, StateFile_PayloadLength(Game.RamSize), 0, Header);
+    assert(StateFile_DecodeHeader(Header, &Layout2, &Length, &Crc) == kStateFile_Ok);
+    assert(StateFile_DecodeHeader(Header, &Game, &Length, &Crc) == kStateFile_BadLayout);
+    Other = Layout2; Other.Layout = 3;
+    assert(StateFile_DecodeHeader(Header, &Other, &Length, &Crc) == kStateFile_BadLayout);
+    /* The engine payload keeps its own signature whatever the layout. */
+    uint8_t Payload2[8] = {0, 0, 0, 0, 0xce, 0xb0, 0, 0};
+    assert(StateFile_GamePayloadSignatureOk(&Layout2, Payload2, sizeof(Payload2)));
+    /* Other engines ignore the field. */
+    StateFileGame_t Gg = Game; Gg.Engine = kStateEngine_GameGear; Gg.Layout = 2;
+    assert(StateFile_GameSignature(&Gg) == kStateFileGameGearSignature);
+    puts("PASS state file format: CRC, header fields, identity, damage, length and layout checks");
     return 0;
 }
