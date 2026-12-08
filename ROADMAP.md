@@ -30,7 +30,7 @@ The vendored core in `fpga/esp32t/src/Gameboy_MiSTer` matches upstream `44f43d5`
 
 ## 2. Game browser overhaul (MCU only)
 
-- Jump to letter with a button combination
+- ~~Jump to letter~~: done, Left/Right in a game folder (see CHANGES.md)
 - Search with an on-screen letter picker that filters as you type
 - Filters: system, Favourites, Recent, Has saves, Has cheats, Fan translations / Unlicensed
 - On-device favourites (star from the handheld, stored in a small file on the SD card)

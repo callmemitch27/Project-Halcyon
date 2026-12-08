@@ -1,4 +1,6 @@
 #include "rom_browser_scroll.h"
+#include "rom_title.h"
+#include <string.h>
 
 void RomBrowserScroll_Reset(RomBrowserScroll_t *Scroll, unsigned Held)
 {
@@ -64,4 +66,53 @@ RomBrowserScrollStep_t RomBrowserScroll_Update(RomBrowserScroll_t *S,
     if (Steps > 4) Steps = 4;
     Result.Steps = Direction * (int)Steps;
     return Result;
+}
+
+static bool GroupOf(size_t Index, const char *(*NameAt)(size_t), bool (*IsDirectory)(size_t), char Group[4])
+{
+    if (IsDirectory && IsDirectory(Index)) return false;
+    const char *pName = NameAt ? NameAt(Index) : NULL;
+    if (!pName) return false;
+    char Title[8], Letter[2];
+    RomTitle_Make(pName, false, Title, sizeof(Title));
+    const char *pGroup = RomTitle_Group(Title, false, Letter);
+    strncpy(Group, pGroup, 3); Group[3] = '\0';
+    return true;
+}
+
+size_t RomBrowserScroll_JumpLetter(size_t Count, size_t Selected, int Direction,
+    const char *(*NameAt)(size_t Index), bool (*IsDirectory)(size_t Index))
+{
+    if (!Count || !Direction || Selected >= Count) return Selected;
+    char Current[4] = "", Group[4];
+    const bool OnGame = GroupOf(Selected, NameAt, IsDirectory, Current);
+    if (Direction > 0) {
+        /* First game after Selected in a different group; from a folder, the first game. */
+        for (size_t Step = 1; Step <= Count; ++Step) {
+            const size_t I = (Selected + Step) % Count;
+            if (GroupOf(I, NameAt, IsDirectory, Group) && (!OnGame || strcmp(Group, Current)))
+                return I;
+        }
+        return Selected;
+    }
+    /* Back to the start of the previous group: walk back past the current
+     * group, then to the first game of the group before it. */
+    size_t I = Selected;
+    for (size_t Step = 1; Step <= Count; ++Step) {
+        I = (I + Count - 1) % Count;
+        if (GroupOf(I, NameAt, IsDirectory, Group) && (!OnGame || strcmp(Group, Current))) {
+            /* I is the last game of the previous group: rewind to its first game. */
+            size_t First = I;
+            char Other[4];
+            for (size_t Back = 1; Back < Count; ++Back) {
+                const size_t J = (First + Count - 1) % Count;
+                if (J == Selected) break;
+                if (IsDirectory && IsDirectory(J)) break;
+                if (!GroupOf(J, NameAt, IsDirectory, Other) || strcmp(Other, Group)) break;
+                First = J;
+            }
+            return First;
+        }
+    }
+    return Selected;
 }

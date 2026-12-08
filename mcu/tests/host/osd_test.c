@@ -645,7 +645,20 @@ int main(void) {
     assert(Text(Screen,"7/7") && lv_obj_is_visible(List));
     ClockMs+=10000; DrawScreen(&Menu,Screen);
     assert(lv_obj_is_visible(List) && lv_obj_get_style_opa(List,0)==LV_OPA_COVER);
-    assert(Text(Screen,"A:PREVIEW B:BACK") && !VideoRequested);
+    assert(Text(Screen,"<>:A-Z A:PREVIEW") && !VideoRequested);
+    /* Halcyon: Left/Right jump letters in a game folder instead of switching tabs;
+     * at the library root they still switch tabs. */
+    assert(!RomBrowserUI_HandleHorizontal(kButton_Left,kButtonState_Pressed));
+    Depth=1;
+    assert(RomBrowserUI_HandleHorizontal(kButton_Left,kButtonState_Pressed));
+    DrawScreen(&Menu,Screen); assert(Text(Screen,"5/7"));   /* Z -> first P */
+    assert(RomBrowserUI_HandleHorizontal(kButton_Left,kButtonState_None));
+    assert(RomBrowserUI_HandleHorizontal(kButton_Left,kButtonState_Pressed));
+    DrawScreen(&Menu,Screen); assert(Text(Screen,"4/7"));   /* P -> M */
+    assert(RomBrowserUI_HandleHorizontal(kButton_Right,kButtonState_Pressed));
+    assert(RomBrowserUI_HandleHorizontal(kButton_Right,kButtonState_Pressed));
+    DrawScreen(&Menu,Screen); assert(Text(Screen,"7/7"));   /* M -> P -> Z */
+    Depth=0; ClockMs+=10000; DrawScreen(&Menu,Screen);
     const unsigned BeforePreview=AsyncBegins;
     Menu.fnOnButton(kButton_Select,kButtonState_Pressed,NULL); /* accept preview first */
     assert(AsyncBegins==BeforePreview);
@@ -803,7 +816,7 @@ int main(void) {
       DrawScreen(&Menu,Screen); JobReady=true; DrawScreen(&Menu,Screen);
       ClockMs+=3000; DrawScreen(&Menu,Screen);
       lv_obj_t *OnlyList=OverlayList(Screen); assert(OnlyList && lv_obj_is_visible(OnlyList));
-      assert(Text(Screen,"A:PLAY B:BACK") && ArtRequests==BeforeListOnlyArt && !VideoRequested);
+      assert(Text(Screen,"<>:A-Z A:PLAY") && ArtRequests==BeforeListOnlyArt && !VideoRequested);
       Snapshot("backups-list-only");
       Menu.fnOnButton(kButton_Select,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
       assert(AsyncAction==kRomActionCheatsOpen);
