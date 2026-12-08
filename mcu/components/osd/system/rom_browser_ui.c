@@ -31,7 +31,8 @@ enum { kCoverDwellMs = 1500, kBadgeMarginX = 132, kBadgeMarginY = 119,
        kOverlayRows = 5, kFolderRows = 4,
        kVisibleRows = 6, kRowHeight = 13, kListX = 92, kSystems = 7, kShownSystems = 5,
        kListWidth = 52, kCoverWidth = BOX_ART_WIDTH, kCoverHeight = BOX_ART_HEIGHT };
-typedef enum { kIdle, kCatalog, kSelecting, kEmpty, kLoading, kError, kBlocked, kCheats, kCheatBusy } State_t;
+typedef enum { kIdle, kCatalog, kSelecting, kEmpty, kLoading, kError, kBlocked, kCheats, kCheatBusy,
+               kOptions, kSearch /* Halcyon */ } State_t;
 typedef struct {
     lv_obj_t *Rows[kVisibleRows], *Selection, *Status, *Hint, *Position, *List;
     lv_obj_t *Cover, *Image, *Placeholder, *Headline, *Title;
@@ -57,6 +58,11 @@ typedef struct {
     bool SystemFocus, SystemPending, BadgeMargin, ListPinned;
     uint8_t Progress, ListOpacity;
     char CurrentName[256], Error[56];
+    /* Halcyon: search, filter and favourites panel. */
+    RomFilter_t Filter;
+    char Query[kRomQuerySize], Note[24];
+    unsigned OptRow, SearchChar, HintPhase;
+    bool ViewBusy;
 } Context_t;
 static Context_t C;
 static portMUX_TYPE ContextLock = portMUX_INITIALIZER_UNLOCKED;
@@ -204,6 +210,12 @@ static void DisplayName(size_t Index, char Output[256]) {
             return;
         }
     }
+    if (!Folder && C.Source.IsFavorite && C.Source.IsFavorite(Index)) {
+        /* Halcyon: favourites carry a leading star (the menu font has '*', not a glyph). */
+        Output[0] = '*'; Output[1] = ' ';
+        RomTitle_Make(C.Source.NameAt(Index), Folder, Output + 2, 254);
+        return;
+    }
     RomTitle_Make(C.Source.NameAt(Index), Folder, Output, 256);
 }
 static void SetCatalog(esp_err_t Error, size_t Count, size_t Selected) {
@@ -256,6 +268,8 @@ static void TickCheats(void) {
 }
 static void Begin(RomBrowserAction_t Action) {
     ResetScroll(); ForgetArt(); C.RenderValid = false;
+    /* A new folder listing starts unfiltered (the data source drops its view too). */
+    if (Action != kRomActionStart) { C.Filter = kRomFilterAll; C.Query[0] = '\0'; }
     if (Action == kRomActionStart) {
         lv_img_cache_invalidate_src(&C.Art);
         free(C.Pixels); C.Pixels = NULL; C.Art = (lv_img_dsc_t){0};
@@ -291,6 +305,202 @@ static void Open(void) {
     }
     Begin(kRomActionOpen);
 }
+/* ---- Halcyon: options panel (search, filters, favourites) ---- */
+static const char kSearchChars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ";
+enum { kOptSearch, kOptShow, kOptFavourite, kOptClear, kOptRows };
+static bool ViewActive(void) { return C.Filter != kRomFilterAll || C.Query[0]; }
+static bool InGameFolder(void) {
+    size_t Systems[kSystems];
+    return !AtRoot() && !SystemPicker(Systems, NULL) && C.Source.SetView;
+}
+static void ViewResult(esp_err_t Error, size_t Count, size_t Selected) {
+    C.ViewBusy = false; C.RenderValid = false;
+    if (Error != ESP_OK) {
+        snprintf(C.Note, sizeof(C.Note), "%s", "COULD NOT FILTER");
+        C.Filter = kRomFilterAll; C.Query[0] = '\0';
+    }
+    if (C.State == kSearch || C.State == kOptions) {
+        /* Results update under the open panel; the list shows when it closes. */
+        C.Count = Error == ESP_OK ? Count : C.Count;
+        C.Selected = Selected < C.Count ? Selected : 0;
+        return;
+    }
+    SetCatalog(Error, Count, Selected);
+}
+static void ApplyView(void) {
+    C.Note[0] = '\0'; C.RenderValid = false;
+    if (!C.Source.SetView) return;
+    if (C.Async.BeginView) {
+        C.ViewBusy = true;
+        const esp_err_t Error = C.Async.BeginView(C.Filter, C.Query, C.Selected);
+        if (Error != ESP_OK) ViewResult(Error, 0, 0);
+        return;
+    }
+    size_t Count = 0, Selected = 0;
+    const esp_err_t Error = C.Source.SetView(C.Filter, C.Query, C.Selected, &Count, &Selected);
+    ViewResult(Error, Count, Selected);
+}
+static void FavoriteResult(esp_err_t Error) {
+    C.ViewBusy = false; C.RenderValid = false;
+    if (Error != ESP_OK) snprintf(C.Note, sizeof(C.Note), "%s", "COULD NOT SAVE");
+}
+static void ToggleFavorite(void) {
+    if (!C.Count || Directory(C.Selected) || !C.Source.ToggleFavorite || C.ViewBusy) return;
+    C.Note[0] = '\0'; C.RenderValid = false;
+    if (C.Async.Begin) {
+        C.ViewBusy = true;
+        const esp_err_t Error = C.Async.Begin(kRomActionFavorite, C.Selected);
+        if (Error != ESP_OK) FavoriteResult(Error);
+        return;
+    }
+    FavoriteResult(C.Source.ToggleFavorite(C.Selected));
+}
+static void OpenOptions(void) {
+    ResetScroll(); ForgetArt();
+    C.State = kOptions; C.OptRow = kOptSearch; C.Note[0] = '\0'; C.RenderValid = false;
+}
+static void CloseOptions(void) {
+    ResetScroll();
+    /* Hand the shared rows and value labels back to the list without the panel's styles. */
+    for (unsigned I=0;I<kVisibleRows;++I) {
+        if (C.Rows[I]) { lv_obj_remove_local_style_prop(C.Rows[I],LV_STYLE_TEXT_ALIGN,0);
+                         lv_obj_remove_local_style_prop(C.Rows[I],LV_STYLE_TEXT_FONT,0); }
+        if (C.Arrows[I]) lv_obj_remove_local_style_prop(C.Arrows[I],LV_STYLE_TEXT_ALIGN,0);
+    }
+    C.State = C.Count ? kSelecting : kEmpty;
+    C.SystemFocus = true; SelectionChanged();
+}
+static void CycleFilter(int Step) {
+    C.Filter = (RomFilter_t)((C.Filter + kRomFilterCount + Step) % kRomFilterCount);
+    ApplyView();
+}
+static void OptionsButton(Button_t Button) {
+    if (C.ViewBusy && Button != kButton_B) return;
+    switch (Button) {
+        case kButton_Up: C.OptRow = (C.OptRow + kOptRows - 1) % kOptRows; break;
+        case kButton_Down: C.OptRow = (C.OptRow + 1) % kOptRows; break;
+        case kButton_Left: case kButton_Right:
+            if (C.OptRow == kOptShow) CycleFilter(Button == kButton_Right ? 1 : -1);
+            break;
+        case kButton_A:
+            if (C.OptRow == kOptSearch) { C.State = kSearch; C.SearchChar = 0; }
+            else if (C.OptRow == kOptShow) CycleFilter(1);
+            else if (C.OptRow == kOptFavourite) ToggleFavorite();
+            else { C.Filter = kRomFilterAll; C.Query[0] = '\0'; ApplyView(); CloseOptions(); return; }
+            break;
+        case kButton_B: case kButton_Start: CloseOptions(); return;
+        default: return;
+    }
+    C.RenderValid = false;
+}
+static void SearchButton(Button_t Button) {
+    const unsigned Chars = sizeof(kSearchChars) - 1;
+    const size_t Length = strlen(C.Query);
+    switch (Button) {
+        case kButton_Left: C.SearchChar = (C.SearchChar + Chars - 1) % Chars; break;
+        case kButton_Right: C.SearchChar = (C.SearchChar + 1) % Chars; break;
+        case kButton_Up: C.SearchChar = (C.SearchChar + Chars - 6) % Chars; break;
+        case kButton_Down: C.SearchChar = (C.SearchChar + 6) % Chars; break;
+        case kButton_A:
+            if (Length + 1 < sizeof(C.Query) && !(kSearchChars[C.SearchChar] == ' ' && (!Length || C.Query[Length - 1] == ' '))) {
+                C.Query[Length] = kSearchChars[C.SearchChar]; C.Query[Length + 1] = '\0';
+                ApplyView();
+            }
+            break;
+        case kButton_B:
+            if (!Length) { C.State = kOptions; break; }
+            C.Query[Length - 1] = '\0';
+            ApplyView();
+            break;
+        case kButton_Start: CloseOptions(); return;
+        default: return;
+    }
+    C.RenderValid = false;
+}
+static void DrawOptions(const Tab_DrawCtx_t *Draw, State_t State) {
+    Hide(C.Headline,false); Hide(C.Systems,true); Hide(C.Loading,true); Hide(C.Cover,true); Hide(C.Badge,true);
+    Hide(C.HeaderLamp,true); Hide(C.Status,true); Hide(C.Image,true); Hide(C.Placeholder,true);
+    lv_obj_set_pos(C.Headline,16,25); lv_obj_set_size(C.Headline,128,18);
+    lv_obj_set_style_bg_color(C.Headline,lv_color_black(),0);
+    lv_obj_set_pos(C.Title,4,4); lv_obj_set_width(C.Title,120);
+    lv_obj_set_style_text_color(C.Title,Draw->AccentColor,0);
+    lv_label_set_long_mode(C.Title,LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_letter_space(C.Title,-1,0);
+    lv_label_set_text_static(C.Title,State==kSearch?"SEARCH":"FIND & FILTER");
+    Hide(C.List,false); Hide(C.Selection,false); Hide(C.Hint,false); Hide(C.Position,false);
+    lv_obj_set_pos(C.List,16,44); lv_obj_set_size(C.List,128,70);
+    lv_obj_set_style_bg_opa(C.List,LV_OPA_COVER,0); lv_obj_set_style_opa(C.List,LV_OPA_COVER,0);
+    lv_obj_set_pos(C.Position,16,116); lv_obj_set_width(C.Position,128);
+    lv_obj_set_pos(C.Hint,16,128); lv_obj_set_width(C.Hint,128);
+    lv_obj_set_style_text_align(C.Hint,LV_TEXT_ALIGN_CENTER,0);
+    if (C.Note[0]) lv_label_set_text(C.Position,C.Note);
+    else if (C.ViewBusy) lv_label_set_text_static(C.Position,"PLEASE WAIT");
+    else lv_label_set_text_fmt(C.Position,"%u GAME%s",(unsigned)C.Count,C.Count==1?"":"S");
+    for (unsigned I=0;I<kVisibleRows;++I) {
+        Hide(C.Rows[I],true); Hide(C.Arrows[I],true);
+        lv_obj_remove_local_style_prop(C.Rows[I],LV_STYLE_TEXT_FONT,0);
+        lv_obj_remove_local_style_prop(C.Rows[I],LV_STYLE_TEXT_LETTER_SPACE,0);
+        lv_obj_remove_local_style_prop(C.Rows[I],LV_STYLE_TEXT_ALIGN,0);
+    }
+    if (State==kSearch) {
+        lv_label_set_text_static(C.Hint,"A:ADD B:DEL ST:DONE");
+        /* Row 0: the query; row 2: the letter wheel, current letter in brackets. */
+        char Line[48];
+        snprintf(Line,sizeof(Line),"%s_",C.Query);
+        Hide(C.Rows[0],false);
+        lv_obj_set_pos(C.Rows[0],6,8); lv_obj_set_size(C.Rows[0],116,12);
+        lv_obj_set_style_text_font(C.Rows[0],&chromatic_banner,0);
+        lv_label_set_long_mode(C.Rows[0],LV_LABEL_LONG_CLIP);
+        lv_obj_set_style_text_align(C.Rows[0],LV_TEXT_ALIGN_LEFT,0);
+        lv_label_set_text(C.Rows[0],Line);
+        lv_obj_set_style_text_color(C.Rows[0],lv_color_white(),0);
+        /* The letter wheel: two letters either side, the chosen one in brackets. */
+        const unsigned Chars = sizeof(kSearchChars) - 1;
+        char Wheel[40]; size_t N=0;
+        for (int Offset=-2; Offset<=2; ++Offset) {
+            const char Ch = kSearchChars[(C.SearchChar + Chars + Offset) % Chars];
+            const char Shown = Ch == ' ' ? '_' : Ch;
+            if (Offset > -2) { Wheel[N++]=' '; Wheel[N++]=' '; }
+            if (!Offset) { Wheel[N++]='['; Wheel[N++]=Shown; Wheel[N++]=']'; } else Wheel[N++]=Shown;
+        }
+        Wheel[N]='\0';
+        Hide(C.Rows[2],false);
+        lv_obj_set_pos(C.Rows[2],0,35); lv_obj_set_size(C.Rows[2],128,12);
+        lv_obj_set_style_text_font(C.Rows[2],&chromatic_banner,0);
+        lv_label_set_long_mode(C.Rows[2],LV_LABEL_LONG_CLIP);
+        lv_obj_set_style_text_align(C.Rows[2],LV_TEXT_ALIGN_CENTER,0);
+        lv_label_set_text(C.Rows[2],Wheel);
+        lv_obj_set_style_text_color(C.Rows[2],lv_color_black(),0);
+        Hide(C.Rows[4],false);
+        lv_obj_set_pos(C.Rows[4],0,56); lv_obj_set_size(C.Rows[4],128,10);
+        lv_label_set_long_mode(C.Rows[4],LV_LABEL_LONG_CLIP);
+        lv_obj_set_style_text_align(C.Rows[4],LV_TEXT_ALIGN_CENTER,0);
+        lv_label_set_text_static(C.Rows[4],"<> LETTER  UP/DN JUMP");
+        lv_obj_set_style_text_color(C.Rows[4],lv_color_hex(0x888888),0);
+        lv_obj_set_size(C.Selection,128,18); lv_obj_set_pos(C.Selection,0,31);
+        return;
+    }
+    lv_label_set_text_static(C.Hint,C.ViewBusy?"PLEASE WAIT":"A:SELECT B:BACK");
+    static const char *const kLabels[kOptRows]={"SEARCH","SHOW","FAVOURITE","CLEAR ALL"};
+    const bool Game=C.Count && !Directory(C.Selected);
+    for (unsigned I=0;I<kOptRows;++I) {
+        const bool Selected=I==C.OptRow;
+        Hide(C.Rows[I],false); Hide(C.Arrows[I],I==kOptClear);
+        lv_obj_set_pos(C.Rows[I],6,5+I*16); lv_obj_set_size(C.Rows[I],56,10);
+        lv_label_set_long_mode(C.Rows[I],LV_LABEL_LONG_CLIP);
+        lv_label_set_text_static(C.Rows[I],kLabels[I]);
+        lv_obj_set_pos(C.Arrows[I],62,5+I*16); lv_obj_set_width(C.Arrows[I],62);
+        lv_label_set_long_mode(C.Arrows[I],LV_LABEL_LONG_CLIP);
+        lv_obj_set_style_text_align(C.Arrows[I],LV_TEXT_ALIGN_RIGHT,0);
+        if (I==kOptSearch) lv_label_set_text(C.Arrows[I],C.Query[0]?C.Query:"-");
+        else if (I==kOptShow) lv_label_set_text_fmt(C.Arrows[I],"<%s>",RomView_FilterName(C.Filter));
+        else if (I==kOptFavourite) lv_label_set_text_static(C.Arrows[I],!Game?"-":C.Source.IsFavorite && C.Source.IsFavorite(C.Selected)?"ON":"OFF");
+        lv_obj_set_style_text_color(C.Rows[I],Selected?lv_color_black():lv_color_white(),0);
+        lv_obj_set_style_text_color(C.Arrows[I],Selected?lv_color_black():Draw->AccentColor,0);
+        if (Selected) { lv_obj_set_size(C.Selection,128,14); lv_obj_set_pos(C.Selection,0,3+I*16); }
+    }
+}
+
 void RomBrowserUI_RegisterDataSource(const RomBrowserDataSource_t *Source) { if (Source) C.Source = *Source; }
 void RomBrowserUI_RegisterAsync(const RomBrowserAsync_t *Backend) { C.Async = Backend ? *Backend : (RomBrowserAsync_t){0}; }
 void RomBrowserUI_SetProgress(uint32_t Completed, uint32_t Total) {
@@ -437,6 +647,10 @@ static void Create(lv_obj_t *Screen, lv_color_t Accent) {
     C.RenderValid = false;
 }
 static void TickSelection(uint64_t Time) {
+    {   /* Halcyon: alternate the hint line every 3 s (the panel's name / the active view). */
+        const unsigned Phase = (unsigned)((Time / 3000u) & 1u);
+        if (Phase != C.HintPhase) { C.HintPhase = Phase; C.RenderValid = false; }
+    }
     size_t Systems[kSystems];
     if (SystemPicker(Systems,NULL)) {
         if (C.SystemPending) {
@@ -570,6 +784,8 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
         RomBrowserJobResult_t Job;
         if (C.Async.Poll(&Job)) {
             if (Job.Action >= kRomActionCheatsOpen) CheatResult(Job.Error,&Job.Cheats);
+            else if (Job.Action == kRomActionView) ViewResult(Job.Error, Job.Count, Job.Selected);
+            else if (Job.Action == kRomActionFavorite) FavoriteResult(Job.Error);
             else if (Job.Action == kRomActionStart) { if (Job.Error != ESP_OK) RomBrowserUI_SetError(Job.Error); }
             else SetCatalog(Job.Error, Job.Count, Job.Selected);
         }
@@ -584,6 +800,7 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
     char Error[56]; memcpy(Error, C.Error, sizeof(Error));
     portEXIT_CRITICAL(&ContextLock);
     if (!Dirty) return kOSD_Result_Ok;
+    if (State==kOptions || State==kSearch) { DrawOptions(Draw,State); return kOSD_Result_Ok; }
     if(State==kCheats || State==kCheatBusy) {
         Hide(C.Headline,false); Hide(C.Systems,true); Hide(C.Loading,true); Hide(C.Cover,true); Hide(C.Badge,true);
         lv_obj_set_pos(C.Headline,16,25); lv_obj_set_size(C.Headline,128,18);
@@ -758,6 +975,14 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
         Hide(C.Placeholder, Overlay || C.Fast || C.ArtValid ||
             (!Directory(C.Selected) && !C.ArtResolved));
         lv_label_set_text_static(C.Placeholder, Directory(C.Selected) ? "FOLDER" : "NO COVER");
+        if (Game && C.HintPhase && InGameFolder()) {
+            /* Halcyon: every other few seconds the hint names Start's panel, or the active view. */
+            char Hint[40];
+            if (C.Query[0]) snprintf(Hint, sizeof(Hint), "FIND: %.12s", C.Query);
+            else if (C.Filter != kRomFilterAll) snprintf(Hint, sizeof(Hint), "SHOW: %s", RomView_FilterName(C.Filter));
+            else snprintf(Hint, sizeof(Hint), "%s", "START: FIND/FAVS");
+            lv_label_set_text(C.Hint, Hint);
+        } else
         lv_label_set_text_static(C.Hint,Game ? (GameList_IsListOnly() ? "<>:A-Z A:PLAY" : "<>:A-Z A:PREVIEW") : Picker ? (C.SystemFocus?"UP/DN:CHOOSE A:OPEN":"<>:TABS A:CHOOSE") : AtRoot()?"A:OPEN":"A:OPEN B:BACK");
         lv_label_set_text_fmt(C.Position, "%u/%u", (unsigned)C.Selected + 1, (unsigned)C.Count);
     } else {
@@ -767,7 +992,8 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
             AtRoot() ? "A: REFRESH" : "A: REFRESH B: UP");
         switch (State) {
             case kCatalog: lv_label_set_text_static(C.Status, "READING LIBRARY..."); break;
-            case kEmpty: lv_label_set_text_static(C.Status, AtRoot() ? "NO GAMES\nON SD CARD" : "EMPTY FOLDER"); break;
+            case kEmpty: lv_label_set_text_static(C.Status, ViewActive() ? "NO MATCHES\nSTART: CHANGE  B: CLEAR" :
+                                                  AtRoot() ? "NO GAMES\nON SD CARD" : "EMPTY FOLDER"); break;
             case kLoading:
                 lv_label_set_text_static(C.LoadingText, Progress == 100 ? "STARTING GAME" : "LOADING GAME");
                 lv_label_set_text_fmt(C.Percent, "%u%%", (unsigned)Progress);
@@ -788,6 +1014,12 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
 }
 bool RomBrowserUI_HandleHorizontal(Button_t Button, ButtonState_t State) {
     if(C.State==kCheats || C.State==kCheatBusy) return true;
+    if(C.State==kOptions || C.State==kSearch) {
+        if((Button==kButton_Left || Button==kButton_Right) && State==kButtonState_Pressed && !FilesBusy()) {
+            if(C.State==kOptions) OptionsButton(Button); else SearchButton(Button);
+        }
+        return true;
+    }
     size_t Systems[kSystems];
     if (Button!=kButton_Left && Button!=kButton_Right) return false;
     if (FilesBusy()) return false;
@@ -818,6 +1050,17 @@ OSD_Result_t RomBrowserUI_OnButton(Button_t Button, ButtonState_t State, void *A
     (void)Arg;
     if (State != kButtonState_Pressed || FilesBusy()) return kOSD_Result_Ok;
     if(C.State==kCheatBusy) return kOSD_Result_Ok;
+    if(C.State==kOptions) { OptionsButton(Button); return kOSD_Result_Ok; }
+    if(C.State==kSearch) { SearchButton(Button); return kOSD_Result_Ok; }
+    /* Halcyon: Start opens search & filters in a game folder (or on an empty result). */
+    if(Button==kButton_Start) {
+        if((C.State==kSelecting || (C.State==kEmpty && ViewActive())) && InGameFolder()) OpenOptions();
+        return kOSD_Result_Ok;
+    }
+    /* B on an empty result clears the search and filter instead of leaving the folder. */
+    if(Button==kButton_B && C.State==kEmpty && ViewActive()) {
+        C.Filter=kRomFilterAll; C.Query[0]='\0'; C.State=kCatalog; ApplyView(); return kOSD_Result_Ok;
+    }
     if(C.State==kCheats) {
         if(Button==kButton_B) {
             ResetScroll();

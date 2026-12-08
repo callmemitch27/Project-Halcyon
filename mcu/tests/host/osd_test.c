@@ -161,6 +161,15 @@ static bool JobReady, ArtReady, ArtRequested, ArtMissing;
 static bool ArtMargin, VideoMargin, VideoEdgePixel;
 static unsigned ArtRequests;
 static uint32_t ArtToken;
+
+/* Halcyon: view and favourites fixtures for the Start panel. */
+static RomFilter_t LastFilter; static char LastQuery[32]; static unsigned Views, Toggles; static size_t FavIndex=(size_t)-1;
+static esp_err_t SetViewFixture(RomFilter_t Filter, const char *Query, size_t Selected, size_t *pCount, size_t *pSelected) {
+    ++Views; LastFilter=Filter; snprintf(LastQuery,sizeof(LastQuery),"%s",Query?Query:"");
+    *pCount = LastQuery[0] ? 2 : Filter ? 1 : Count; *pSelected = Selected < *pCount ? Selected : 0; return ESP_OK;
+}
+static bool IsFavoriteFixture(size_t Index) { return Index==FavIndex; }
+static esp_err_t ToggleFavoriteFixture(size_t Index) { ++Toggles; FavIndex = FavIndex==Index ? (size_t)-1 : Index; return ESP_OK; }
 static unsigned AsyncBegins, AsyncCancels;
 static size_t AsyncIndex;
 static RomBrowserAction_t AsyncAction;
@@ -798,6 +807,47 @@ int main(void) {
     assert(Text(Screen,"NO CHEATS\nFOR THIS GAME")); Snapshot("cheats-unavailable");
     Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
     CheatError=ESP_OK; assert(Starts==BeforeCheatStarts);
+    {   /* Halcyon: Start opens find & filter in a game folder; nothing at the root. */
+        RomBrowserDataSource_t Viewing=Source;
+        Viewing.SetView=SetViewFixture; Viewing.IsFavorite=IsFavoriteFixture; Viewing.ToggleFavorite=ToggleFavoriteFixture;
+        RomBrowserUI_RegisterDataSource(&Viewing);
+        Menu.fnOnButton(kButton_Start,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(!VisibleText(Screen,"FIND & FILTER"));                /* fixture is at the root */
+        Depth=1;
+        Menu.fnOnButton(kButton_Start,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(Text(Screen,"FIND & FILTER") && Text(Screen,"SEARCH") && Text(Screen,"<ALL>") && Text(Screen,"7 GAMES"));
+        Snapshot("halcyon-options");
+        Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(LastFilter==kRomFilterFavorites && Text(Screen,"<FAVOURITES>") && Text(Screen,"1 GAME"));
+        assert(RomBrowserUI_HandleHorizontal(kButton_Right,kButtonState_Pressed)); DrawScreen(&Menu,Screen);
+        assert(LastFilter==kRomFilterSaves && Text(Screen,"<HAS SAVES>"));
+        assert(RomBrowserUI_HandleHorizontal(kButton_Left,kButtonState_Pressed));
+        assert(RomBrowserUI_HandleHorizontal(kButton_Left,kButtonState_Pressed)); DrawScreen(&Menu,Screen);
+        assert(LastFilter==kRomFilterAll && Text(Screen,"<ALL>"));
+        Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(Text(Screen,"OFF"));
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(Toggles==1 && Text(Screen,"ON"));
+        Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL); Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL);
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(Text(Screen,"SEARCH") && Text(Screen,"_") && Text(Screen,"9  _  [A]  B  C"));
+        Snapshot("halcyon-search");
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);
+        assert(RomBrowserUI_HandleHorizontal(kButton_Right,kButtonState_Pressed));
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(!strcmp(LastQuery,"AB") && Text(Screen,"AB_") && Text(Screen,"2 GAMES"));
+        Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL); assert(!strcmp(LastQuery,"A"));
+        Menu.fnOnButton(kButton_Start,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(!VisibleText(Screen,"FIND & FILTER") && (Text(Screen,"1/2") || Text(Screen,"2/2")));  /* list shows the 2 matches */
+        Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); ClockMs+=400; DrawScreen(&Menu,Screen); Snapshot("halcyon-filtered-list");
+        Menu.fnOnButton(kButton_Start,kButtonState_Pressed,NULL);
+        for (unsigned I=0;I<3;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(LastFilter==kRomFilterAll && !LastQuery[0] && !VisibleText(Screen,"FIND & FILTER"));
+        Depth=0; FavIndex=(size_t)-1;
+        RomBrowserUI_RegisterDataSource(&Source);
+    }
     Menu.fnOnTransition(NULL);
     RomBrowserUI_RegisterAsync(&Async);
     DrawScreen(&Menu,Screen); JobReady=true; DrawScreen(&Menu,Screen);

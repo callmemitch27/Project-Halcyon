@@ -3,6 +3,7 @@
 #include "esp_err.h"
 #include "osd_shared.h"
 #include "cheat_types.h"
+#include "rom_view.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -29,10 +30,15 @@ typedef struct RomBrowserDataSource {
     RomPlatform_t (*FolderPlatform)(size_t Index);
     esp_err_t (*Cheats)(CheatAction_t Action, size_t Index, CheatView_t *View);
     void (*CloseCheats)(void);
+    /* Halcyon: search, filters and favourites (all optional). */
+    esp_err_t (*SetView)(RomFilter_t Filter, const char *Query, size_t Selected, size_t *pCount, size_t *pSelected);
+    bool (*IsFavorite)(size_t Index);
+    esp_err_t (*ToggleFavorite)(size_t Index);
 } RomBrowserDataSource_t;
 
 typedef enum {
     kRomActionOpen, kRomActionEnter, kRomActionParent, kRomActionStart, kRomActionClose,
+    kRomActionView, kRomActionFavorite,   /* Halcyon; must stay before the cheat actions */
     kRomActionCheatsOpen, kRomActionCheatsView, kRomActionCheatsToggle, kRomActionCheatsDisableAll
 } RomBrowserAction_t;
 typedef struct {
@@ -52,6 +58,8 @@ typedef struct {
     bool (*CopyVideo)(uint32_t Token, uint8_t *Pixels, bool *Valid);
     void (*RequestBadge)(const char *RomPath, uint32_t Token);
     bool (*CopyBadge)(uint32_t Token, CheatBadge_t *Badge);
+    /* Halcyon: apply a filter and search query on the worker (may read the SD card). */
+    esp_err_t (*BeginView)(RomFilter_t Filter, const char *Query, size_t Selected);
 } RomBrowserAsync_t;
 void RomBrowserUI_RegisterAsync(const RomBrowserAsync_t *Backend);
 /* Horizontal input belongs to the system picker while it has focus. */
