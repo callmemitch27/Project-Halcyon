@@ -163,9 +163,9 @@ static unsigned ArtRequests;
 static uint32_t ArtToken;
 
 /* Halcyon: view and favourites fixtures for the Start panel. */
-static RomFilter_t LastFilter; static char LastQuery[32]; static unsigned Views, Toggles; static size_t FavIndex=(size_t)-1;
-static esp_err_t SetViewFixture(RomFilter_t Filter, const char *Query, size_t Selected, size_t *pCount, size_t *pSelected) {
-    ++Views; LastFilter=Filter; snprintf(LastQuery,sizeof(LastQuery),"%s",Query?Query:"");
+static RomFilter_t LastFilter; static RomSort_t LastSort; static char LastQuery[32]; static unsigned Views, Toggles; static size_t FavIndex=(size_t)-1;
+static esp_err_t SetViewFixture(RomFilter_t Filter, RomSort_t Sort, const char *Query, size_t Selected, size_t *pCount, size_t *pSelected) {
+    ++Views; LastFilter=Filter; LastSort=Sort; snprintf(LastQuery,sizeof(LastQuery),"%s",Query?Query:"");
     *pCount = LastQuery[0] ? 2 : Filter ? 1 : Count; *pSelected = Selected < *pCount ? Selected : 0; return ESP_OK;
 }
 static bool IsFavoriteFixture(size_t Index) { return Index==FavIndex; }
@@ -825,11 +825,31 @@ int main(void) {
         assert(RomBrowserUI_HandleHorizontal(kButton_Left,kButtonState_Pressed));
         assert(RomBrowserUI_HandleHorizontal(kButton_Left,kButtonState_Pressed)); DrawScreen(&Menu,Screen);
         assert(LastFilter==kRomFilterAll && Text(Screen,"<ALL>"));
+        /* SHOW also offers TRANSLATED and UNLICENSED (Left wraps to the last one). */
+        assert(RomBrowserUI_HandleHorizontal(kButton_Left,kButtonState_Pressed)); DrawScreen(&Menu,Screen);
+        assert(LastFilter==kRomFilterUnlicensed && Text(Screen,"<UNLICENSED>"));
+        assert(RomBrowserUI_HandleHorizontal(kButton_Left,kButtonState_Pressed)); DrawScreen(&Menu,Screen);
+        assert(LastFilter==kRomFilterTranslations && Text(Screen,"<TRANSLATED>"));
+        assert(RomBrowserUI_HandleHorizontal(kButton_Right,kButtonState_Pressed));
+        assert(RomBrowserUI_HandleHorizontal(kButton_Right,kButtonState_Pressed)); DrawScreen(&Menu,Screen);
+        assert(LastFilter==kRomFilterAll);
+        /* SORT: name, last played, most played; the filter and query go along. */
+        Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(Text(Screen,"SORT") && Text(Screen,"<NAME>"));
+        const unsigned ViewsBeforeSort=Views;
+        assert(RomBrowserUI_HandleHorizontal(kButton_Right,kButtonState_Pressed)); DrawScreen(&Menu,Screen);
+        assert(LastSort==kRomSortLast && Views==ViewsBeforeSort+1 && Text(Screen,"<LAST PLAYED>"));
+        Snapshot("halcyon-sort");
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(LastSort==kRomSortMost && Text(Screen,"<MOST PLAYED>"));
+        assert(RomBrowserUI_HandleHorizontal(kButton_Right,kButtonState_Pressed)); DrawScreen(&Menu,Screen);
+        assert(LastSort==kRomSortName && LastFilter==kRomFilterAll);
         Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
         assert(Text(Screen,"OFF"));
         Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
         assert(Toggles==1 && Text(Screen,"ON"));
         Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL); Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL);
+        Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL);
         Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
         assert(Text(Screen,"SEARCH") && Text(Screen,"_") && VisibleText(Screen,"K L M N O P Q R S T"));
         Snapshot("halcyon-search");
@@ -850,10 +870,17 @@ int main(void) {
         Menu.fnOnButton(kButton_Start,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
         assert(!VisibleText(Screen,"FIND & FILTER") && (Text(Screen,"1/2") || Text(Screen,"2/2")));  /* list shows the 2 matches */
         Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); ClockMs+=400; DrawScreen(&Menu,Screen); Snapshot("halcyon-filtered-list");
+        /* Sorted list: the hint names the sort; CLEAR ALL resets it with the search. */
         Menu.fnOnButton(kButton_Start,kButtonState_Pressed,NULL);
-        for (unsigned I=0;I<3;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+        for (unsigned I=0;I<2;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+        assert(RomBrowserUI_HandleHorizontal(kButton_Left,kButtonState_Pressed)); assert(LastSort==kRomSortMost);
+        Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL);
+        for (unsigned I=0;I<8;++I) { ClockMs+=1000; DrawScreen(&Menu,Screen); if (Text(Screen,"FIND: A")) break; }
+        assert(Text(Screen,"FIND: A"));   /* the query outranks the sort in the hint */
+        Menu.fnOnButton(kButton_Start,kButtonState_Pressed,NULL);
+        for (unsigned I=0;I<4;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
         Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
-        assert(LastFilter==kRomFilterAll && !LastQuery[0] && !VisibleText(Screen,"FIND & FILTER"));
+        assert(LastFilter==kRomFilterAll && LastSort==kRomSortName && !LastQuery[0] && !VisibleText(Screen,"FIND & FILTER"));
         Depth=0; FavIndex=(size_t)-1;
         RomBrowserUI_RegisterDataSource(&Source);
     }

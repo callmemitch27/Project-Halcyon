@@ -7,6 +7,7 @@
 #include "rom_browser_ui.h"
 #include "sd_card.h"
 #include "recent_games.h"
+#include "play_counts.h"
 
 static RomBrowserDataSource_t Source;
 static RecentGames_t History[3];
@@ -70,30 +71,30 @@ static void TestViewsAndFavorites(void) {
     assert(Count == 4); Row(0, "Sub", true);                  /* no favourites yet: no Favourites folder */
     const size_t Beta = FindRow("Beta (USA).gb");
     /* Filters hide folders and keep the selected game when it still shows. */
-    assert(Source.SetView(kRomFilterSaves, "", Beta, &Count, &Selected) == ESP_OK && Count == 1 && Selected == 0);
+    assert(Source.SetView(kRomFilterSaves, kRomSortName, "", Beta, &Count, &Selected) == ESP_OK && Count == 1 && Selected == 0);
     Row(0, "Alpha (USA).gb", false);
     assert(Source.RomPath(0, Path, sizeof(Path)) && !strcmp(Path, ROM_BROWSER_ROOT "/GB/Alpha (USA).gb"));
-    assert(Source.SetView(kRomFilterCheats, "", 0, &Count, &Selected) == ESP_OK && Count == 1);
+    assert(Source.SetView(kRomFilterCheats, kRomSortName, "", 0, &Count, &Selected) == ESP_OK && Count == 1);
     Row(0, "Beta (USA).gb", false);
     /* Search also covers subfolders (GB/Sub), sorted by title with the folder's own games. */
-    assert(Source.SetView(kRomFilterAll, "a", 0, &Count, &Selected) == ESP_OK && Count == 4 && Selected == 1);
+    assert(Source.SetView(kRomFilterAll, kRomSortName, "a", 0, &Count, &Selected) == ESP_OK && Count == 4 && Selected == 1);
     Row(0, "Alpha (USA).gb", false); Row(1, "Beta (USA).gb", false); Row(2, "Delta.gb", false); Row(3, "Gamma (Japan).gb", false);
     assert(Source.RomPath(2, Path, sizeof(Path)) && !strcmp(Path, ROM_BROWSER_ROOT "/GB/Sub/Delta.gb"));
-    assert(Source.SetView(kRomFilterAll, "del", 2, &Count, &Selected) == ESP_OK && Count == 1 && Selected == 0);
+    assert(Source.SetView(kRomFilterAll, kRomSortName, "del", 2, &Count, &Selected) == ESP_OK && Count == 1 && Selected == 0);
     assert(Source.StartIndex(0) == ESP_OK && !strcmp(StartedPath, ROM_BROWSER_ROOT "/GB/Sub/Delta.gb"));
     /* A favourite in a subfolder shows under the Favourites filter of the system folder. */
     assert(Source.ToggleFavorite(0) == ESP_OK);
-    assert(Source.SetView(kRomFilterFavorites, "", 0, &Count, &Selected) == ESP_OK && Count == 1);
+    assert(Source.SetView(kRomFilterFavorites, kRomSortName, "", 0, &Count, &Selected) == ESP_OK && Count == 1);
     Row(0, "Delta.gb", false); assert(Source.IsFavorite(0));
     assert(Source.ToggleFavorite(0) == ESP_OK && !Source.IsFavorite(0));
-    assert(Source.SetView(kRomFilterAll, "amm", 0, &Count, &Selected) == ESP_OK && Count == 1);
+    assert(Source.SetView(kRomFilterAll, kRomSortName, "amm", 0, &Count, &Selected) == ESP_OK && Count == 1);
     Row(0, "Gamma (Japan).gb", false);
-    assert(Source.SetView(kRomFilterAll, "zzz", 0, &Count, &Selected) == ESP_OK && Count == 0 && !Source.NameAt(0));
-    assert(Source.SetView(kRomFilterAll, "", 0, &Count, &Selected) == ESP_OK && Count == 4);
+    assert(Source.SetView(kRomFilterAll, kRomSortName, "zzz", 0, &Count, &Selected) == ESP_OK && Count == 0 && !Source.NameAt(0));
+    assert(Source.SetView(kRomFilterAll, kRomSortName, "", 0, &Count, &Selected) == ESP_OK && Count == 4);
     /* Favourite a game from a search result: the view index maps to the real game. */
-    assert(Source.SetView(kRomFilterAll, "gamma", 0, &Count, &Selected) == ESP_OK && Count == 1);
+    assert(Source.SetView(kRomFilterAll, kRomSortName, "gamma", 0, &Count, &Selected) == ESP_OK && Count == 1);
     assert(!Source.IsFavorite(0) && Source.ToggleFavorite(0) == ESP_OK && Source.IsFavorite(0));
-    assert(Source.SetView(kRomFilterFavorites, "", 0, &Count, &Selected) == ESP_OK && Count == 1);
+    assert(Source.SetView(kRomFilterFavorites, kRomSortName, "", 0, &Count, &Selected) == ESP_OK && Count == 1);
     Row(0, "Gamma (Japan).gb", false);
     /* Re-reading the folder shows the virtual Favourites folder first and marks the game. */
     assert(Source.Parent(&Count, &Selected) == ESP_OK && Source.Enter(FindRow("GB"), &Count) == ESP_OK);
@@ -122,6 +123,59 @@ static void TestViewsAndFavorites(void) {
     }
     assert(rmdir(ROM_BROWSER_ROOT "/GB/Sub") == 0 && rmdir(ROM_BROWSER_ROOT "/GB") == 0);
     assert(remove(ROM_BROWSER_FAVORITES) == 0);
+}
+
+/* Halcyon: Translated / Unlicensed filters (folder names and file name tags)
+ * and the played sorts (play counts file). */
+static void TestTagsAndSort(void) {
+    size_t Count = 0, Selected = 0;
+    char Path[320];
+    (void)remove(PLAY_COUNTS_FILE);
+    assert(mkdir(ROM_BROWSER_ROOT "/GBC", 0700) == 0);
+    assert(mkdir(ROM_BROWSER_ROOT "/GBC/Fan Translations", 0700) == 0);
+    assert(mkdir(ROM_BROWSER_ROOT "/GBC/Unlicensed", 0700) == 0);
+    const char *const Files[] = {"/GBC/Apple (USA).gbc", "/GBC/Berry (Japan) [T+Eng].gbc", "/GBC/Cherry (USA) (Unl).gbc",
+                                 "/GBC/Fan Translations/Date (Japan).gbc", "/GBC/Unlicensed/Elder (Asia).gbc"};
+    enum { kFiles = sizeof(Files) / sizeof(Files[0]) };
+    for (size_t I = 0; I < kFiles; ++I) { snprintf(Path, sizeof(Path), "%s%s", ROM_BROWSER_ROOT, Files[I]); FileAt(Path); }
+    assert(Source.Open(&Count) == ESP_OK && Source.Enter(FindRow("GBC"), &Count) == ESP_OK && Count == 5);
+    assert(Source.SetView(kRomFilterTranslations, kRomSortName, "", 0, &Count, &Selected) == ESP_OK && Count == 2);
+    Row(0, "Berry (Japan) [T+Eng].gbc", false); Row(1, "Date (Japan).gbc", false);
+    assert(Source.SetView(kRomFilterUnlicensed, kRomSortName, "", 0, &Count, &Selected) == ESP_OK && Count == 2);
+    Row(0, "Cherry (USA) (Unl).gbc", false); Row(1, "Elder (Asia).gbc", false);
+    assert(Source.SetView(kRomFilterUnlicensed, kRomSortName, "eld", 0, &Count, &Selected) == ESP_OK && Count == 1);
+    /* No play counts yet: a played sort lists every game (subfolders too) by title. */
+    assert(Source.SetView(kRomFilterAll, kRomSortMost, "", 0, &Count, &Selected) == ESP_OK && Count == 5);
+    Row(0, "Apple (USA).gbc", false); Row(4, "Elder (Asia).gbc", false);
+    /* Elder twice, then Cherry once, then Apple once (Apple is the latest). */
+    const char *const Plays[] = {"/GBC/Unlicensed/Elder (Asia).gbc", "/GBC/Cherry (USA) (Unl).gbc",
+                                 "/GBC/Unlicensed/Elder (Asia).gbc", "/GBC/Apple (USA).gbc"};
+    for (size_t I = 0; I < sizeof(Plays) / sizeof(Plays[0]); ++I) {
+        snprintf(Path, sizeof(Path), "%s%s", ROM_BROWSER_ROOT, Plays[I]); assert(PlayCounts_Record(Path) == ESP_OK);
+    }
+    assert(Source.SetView(kRomFilterAll, kRomSortMost, "", 0, &Count, &Selected) == ESP_OK && Count == 5);
+    Row(0, "Elder (Asia).gbc", false); Row(1, "Apple (USA).gbc", false); Row(2, "Cherry (USA) (Unl).gbc", false);
+    Row(3, "Berry (Japan) [T+Eng].gbc", false); Row(4, "Date (Japan).gbc", false);   /* never played: by title */
+    assert(Source.RomPath(0, Path, sizeof(Path)) && !strcmp(Path, ROM_BROWSER_ROOT "/GBC/Unlicensed/Elder (Asia).gbc"));
+    assert(Source.SetView(kRomFilterAll, kRomSortLast, "", 2, &Count, &Selected) == ESP_OK && Count == 5);
+    Row(0, "Apple (USA).gbc", false); Row(1, "Elder (Asia).gbc", false); Row(2, "Cherry (USA) (Unl).gbc", false);
+    assert(Selected == 2);   /* Cherry stayed selected */
+    /* Sort and filter together. */
+    assert(Source.SetView(kRomFilterUnlicensed, kRomSortLast, "", 0, &Count, &Selected) == ESP_OK && Count == 2);
+    Row(0, "Elder (Asia).gbc", false); Row(1, "Cherry (USA) (Unl).gbc", false);
+    /* Back to by name: the folder as read, folders shown again. */
+    assert(Source.SetView(kRomFilterAll, kRomSortName, "", 0, &Count, &Selected) == ESP_OK && Count == 5);
+    Row(0, "Fan Translations", true);
+    /* A damaged play counts file never stops the folder from sorting by name. */
+    FILE *pFile = fopen(PLAY_COUNTS_FILE, "wb"); assert(pFile); fputs("junk", pFile); fclose(pFile);
+    assert(Source.SetView(kRomFilterAll, kRomSortMost, "", 0, &Count, &Selected) == ESP_OK && Count == 5);
+    Row(0, "Apple (USA).gbc", false);
+    assert(Source.Parent(&Count, &Selected) == ESP_OK);
+    Source.Close();
+    assert(Mounts == Unmounts && !Mounted);
+    for (size_t I = 0; I < kFiles; ++I) { snprintf(Path, sizeof(Path), "%s%s", ROM_BROWSER_ROOT, Files[I]); assert(unlink(Path) == 0); }
+    assert(rmdir(ROM_BROWSER_ROOT "/GBC/Fan Translations") == 0 && rmdir(ROM_BROWSER_ROOT "/GBC/Unlicensed") == 0);
+    assert(rmdir(ROM_BROWSER_ROOT "/GBC") == 0 && remove(PLAY_COUNTS_FILE) == 0);
 }
 
 int main(void) {
@@ -462,6 +516,7 @@ int main(void) {
     for (unsigned I=0;I<600;++I) { snprintf(BigName,sizeof(BigName),ROM_BROWSER_ROOT "/Big/g%03u.gb",I); assert(unlink(BigName)==0); }
     assert(rmdir(ROM_BROWSER_ROOT "/Big/Hacks")==0 && rmdir(ROM_BROWSER_ROOT "/Big")==0);
     TestViewsAndFavorites();
+    TestTagsAndSort();
     assert(rmdir(ROM_BROWSER_ROOT) == 0);
     assert(Mounts == Unmounts && !Mounted);
     puts("PASS: real folder enumeration, full ROM paths, back selection, SD ownership and path limits");

@@ -60,6 +60,7 @@ typedef struct {
     char CurrentName[256], Error[56];
     /* Halcyon: search, filter and favourites panel. */
     RomFilter_t Filter;
+    RomSort_t Sort;
     char Query[kRomQuerySize], Note[24];
     unsigned OptRow, KeyRow, KeyCol, HintPhase;
     bool ViewBusy;
@@ -269,7 +270,7 @@ static void TickCheats(void) {
 static void Begin(RomBrowserAction_t Action) {
     ResetScroll(); ForgetArt(); C.RenderValid = false;
     /* A new folder listing starts unfiltered (the data source drops its view too). */
-    if (Action != kRomActionStart) { C.Filter = kRomFilterAll; C.Query[0] = '\0'; }
+    if (Action != kRomActionStart) { C.Filter = kRomFilterAll; C.Sort = kRomSortName; C.Query[0] = '\0'; }
     if (Action == kRomActionStart) {
         lv_img_cache_invalidate_src(&C.Art);
         free(C.Pixels); C.Pixels = NULL; C.Art = (lv_img_dsc_t){0};
@@ -314,8 +315,9 @@ static const char *const kKeys[kKeyRows][kKeyCols] = {
     {"U","V","W","X","Y","Z","0","1","2","3"},
     {"4","5","6","7","8","9","_","<","OK","OK"},
 };
-enum { kOptSearch, kOptShow, kOptFavourite, kOptClear, kOptRows };
-static bool ViewActive(void) { return C.Filter != kRomFilterAll || C.Query[0]; }
+enum { kOptSearch, kOptShow, kOptSort, kOptFavourite, kOptClear, kOptRows };
+static bool ViewActive(void) { return C.Filter != kRomFilterAll || C.Sort != kRomSortName || C.Query[0]; }
+static void ClearView(void) { C.Filter = kRomFilterAll; C.Sort = kRomSortName; C.Query[0] = '\0'; }
 static bool InGameFolder(void) {
     size_t Systems[kSystems];
     return !AtRoot() && !SystemPicker(Systems, NULL) && C.Source.SetView;
@@ -324,7 +326,7 @@ static void ViewResult(esp_err_t Error, size_t Count, size_t Selected) {
     C.ViewBusy = false; C.RenderValid = false;
     if (Error != ESP_OK) {
         snprintf(C.Note, sizeof(C.Note), "%s", "COULD NOT FILTER");
-        C.Filter = kRomFilterAll; C.Query[0] = '\0';
+        ClearView();
     }
     if (C.State == kSearch || C.State == kOptions) {
         /* Results update under the open panel; the list shows when it closes. */
@@ -339,12 +341,12 @@ static void ApplyView(void) {
     if (!C.Source.SetView) return;
     if (C.Async.BeginView) {
         C.ViewBusy = true;
-        const esp_err_t Error = C.Async.BeginView(C.Filter, C.Query, C.Selected);
+        const esp_err_t Error = C.Async.BeginView(C.Filter, C.Sort, C.Query, C.Selected);
         if (Error != ESP_OK) ViewResult(Error, 0, 0);
         return;
     }
     size_t Count = 0, Selected = 0;
-    const esp_err_t Error = C.Source.SetView(C.Filter, C.Query, C.Selected, &Count, &Selected);
+    const esp_err_t Error = C.Source.SetView(C.Filter, C.Sort, C.Query, C.Selected, &Count, &Selected);
     ViewResult(Error, Count, Selected);
 }
 static void FavoriteResult(esp_err_t Error) {
@@ -382,6 +384,10 @@ static void CycleFilter(int Step) {
     C.Filter = (RomFilter_t)((C.Filter + kRomFilterCount + Step) % kRomFilterCount);
     ApplyView();
 }
+static void CycleSort(int Step) {
+    C.Sort = (RomSort_t)((C.Sort + kRomSortCount + Step) % kRomSortCount);
+    ApplyView();
+}
 static void OptionsButton(Button_t Button) {
     if (C.ViewBusy && Button != kButton_B) return;
     switch (Button) {
@@ -389,12 +395,14 @@ static void OptionsButton(Button_t Button) {
         case kButton_Down: C.OptRow = (C.OptRow + 1) % kOptRows; break;
         case kButton_Left: case kButton_Right:
             if (C.OptRow == kOptShow) CycleFilter(Button == kButton_Right ? 1 : -1);
+            else if (C.OptRow == kOptSort) CycleSort(Button == kButton_Right ? 1 : -1);
             break;
         case kButton_A:
             if (C.OptRow == kOptSearch) { C.State = kSearch; C.KeyRow = C.KeyCol = 0; }
             else if (C.OptRow == kOptShow) CycleFilter(1);
+            else if (C.OptRow == kOptSort) CycleSort(1);
             else if (C.OptRow == kOptFavourite) ToggleFavorite();
-            else { C.Filter = kRomFilterAll; C.Query[0] = '\0'; ApplyView(); CloseOptions(); return; }
+            else { ClearView(); ApplyView(); CloseOptions(); return; }
             break;
         case kButton_B: case kButton_Start: CloseOptions(); return;
         default: return;
@@ -513,23 +521,26 @@ static void DrawOptions(const Tab_DrawCtx_t *Draw, State_t State) {
 
     }
     lv_label_set_text_static(C.Hint,C.ViewBusy?"PLEASE WAIT":"A:SELECT B:BACK");
-    static const char *const kLabels[kOptRows]={"SEARCH","SHOW","FAVOURITE","CLEAR ALL"};
+    static const char *const kLabels[kOptRows]={"SEARCH","SHOW","SORT","FAVOURITE","CLEAR ALL"};
     const bool Game=C.Count && !Directory(C.Selected);
     for (unsigned I=0;I<kOptRows;++I) {
         const bool Selected=I==C.OptRow;
         Hide(C.Rows[I],false); Hide(C.Arrows[I],I==kOptClear);
-        lv_obj_set_pos(C.Rows[I],6,5+I*16); lv_obj_set_size(C.Rows[I],56,10);
+        /* SHOW and SORT have short labels and long values: their values start further left. */
+        const lv_coord_t ValueX=I==kOptShow || I==kOptSort ? 30 : 62;
+        lv_obj_set_pos(C.Rows[I],6,4+I*13); lv_obj_set_size(C.Rows[I],56,10);
         lv_label_set_long_mode(C.Rows[I],LV_LABEL_LONG_CLIP);
         lv_label_set_text_static(C.Rows[I],kLabels[I]);
-        lv_obj_set_pos(C.Arrows[I],62,5+I*16); lv_obj_set_width(C.Arrows[I],62);
+        lv_obj_set_pos(C.Arrows[I],ValueX,4+I*13); lv_obj_set_width(C.Arrows[I],124-ValueX);
         lv_label_set_long_mode(C.Arrows[I],LV_LABEL_LONG_CLIP);
         lv_obj_set_style_text_align(C.Arrows[I],LV_TEXT_ALIGN_RIGHT,0);
         if (I==kOptSearch) lv_label_set_text(C.Arrows[I],C.Query[0]?C.Query:"-");
         else if (I==kOptShow) lv_label_set_text_fmt(C.Arrows[I],"<%s>",RomView_FilterName(C.Filter));
+        else if (I==kOptSort) lv_label_set_text_fmt(C.Arrows[I],"<%s>",RomView_SortName(C.Sort));
         else if (I==kOptFavourite) lv_label_set_text_static(C.Arrows[I],!Game?"-":C.Source.IsFavorite && C.Source.IsFavorite(C.Selected)?"ON":"OFF");
         lv_obj_set_style_text_color(C.Rows[I],Selected?lv_color_black():lv_color_white(),0);
         lv_obj_set_style_text_color(C.Arrows[I],Selected?lv_color_black():Draw->AccentColor,0);
-        if (Selected) { lv_obj_set_size(C.Selection,128,14); lv_obj_set_pos(C.Selection,0,3+I*16); }
+        if (Selected) { lv_obj_set_size(C.Selection,128,13); lv_obj_set_pos(C.Selection,0,2+I*13); }
     }
 }
 
@@ -1013,6 +1024,7 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
             char Hint[40];
             if (C.Query[0]) snprintf(Hint, sizeof(Hint), "FIND: %.12s", C.Query);
             else if (C.Filter != kRomFilterAll) snprintf(Hint, sizeof(Hint), "SHOW: %s", RomView_FilterName(C.Filter));
+            else if (C.Sort != kRomSortName) snprintf(Hint, sizeof(Hint), "SORT: %s", RomView_SortName(C.Sort));
             else snprintf(Hint, sizeof(Hint), "%s", "START: FIND/FAVS");
             lv_label_set_text(C.Hint, Hint);
         } else
@@ -1092,7 +1104,7 @@ OSD_Result_t RomBrowserUI_OnButton(Button_t Button, ButtonState_t State, void *A
     }
     /* B on an empty result clears the search and filter instead of leaving the folder. */
     if(Button==kButton_B && C.State==kEmpty && ViewActive()) {
-        C.Filter=kRomFilterAll; C.Query[0]='\0'; C.State=kCatalog; ApplyView(); return kOSD_Result_Ok;
+        ClearView(); C.State=kCatalog; ApplyView(); return kOSD_Result_Ok;
     }
     if(C.State==kCheats) {
         if(Button==kButton_B) {

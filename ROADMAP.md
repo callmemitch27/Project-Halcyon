@@ -32,9 +32,10 @@ The vendored core in `fpga/esp32t/src/Gameboy_MiSTer` matches upstream `44f43d5`
 
 - ~~Jump to letter~~: done, Left/Right in a game folder (see CHANGES.md)
 - ~~Search with an on-screen keyboard that filters as you type~~: done (Start; the open system folder and its subfolders)
-- ~~Filters: Favourites, Has saves, Has cheats~~: done. Still to do: Fan translations / Unlicensed tags
+- ~~Filters: Favourites, Has saves, Has cheats, Translated, Unlicensed~~: done (translated / unlicensed by folder name or file name tag, see `docs/game-browser.md`)
 - ~~On-device favourites~~: done (`CHROMAGIC/FAVORITES.TXT`, virtual Favourites folder per system)
-- Sort by name, last played, most played
+- ~~Sort by name, last played, most played~~: done (play counts in `CHROMAGIC/PLAYS.BIN`)
+- Index file: the installer writes it (`CHROMAGIC/INDEX/<SYSTEM>.TXT`, format in `docs/game-browser.md`). Still to do: the browser reading it, so big folders (over 600 games) open as one list. The planned paging design is in `docs/game-browser.md`.
 
 **Design rule:** the installer's SD card library writes an index file to the card (title, system, path, flags). The browser pages through that index instead of scanning folders, which keeps RAM use flat. With no index, the browser falls back to today's folder view.
 
