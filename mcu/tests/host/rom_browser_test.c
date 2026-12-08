@@ -12,7 +12,9 @@
 static RomBrowserDataSource_t Source;
 static RecentGames_t History[3];
 static char CheatPath[320];
-esp_err_t RecentGames_Read(RecentSystem_t System,RecentGames_t *Games) { assert(System==kRecentGB || System==kRecentGBC || System==kRecentGG); *Games=History[System-1]; return ESP_OK; }
+esp_err_t RecentGames_Read(RecentSystem_t System,RecentGames_t *Games) {
+    if (System==kRecentSG) { memset(Games,0,sizeof(*Games)); return ESP_OK; }   /* SG folder: no history */
+    assert(System==kRecentGB || System==kRecentGBC || System==kRecentGG); *Games=History[System-1]; return ESP_OK; }
 static bool Mounted;
 static unsigned Mounts, Unmounts, Starts;
 static esp_err_t MountResult;
@@ -332,6 +334,18 @@ int main(void) {
     assert(Source.Parent(&Count, &Selected) == ESP_OK);
     assert(Source.FolderPlatform(0) == kRomPlatformGB);
     Source.Close();
+    /* An SG folder is the SG-1000 system, and lists .sg games. */
+    assert(mkdir(ROM_BROWSER_ROOT "/SG", 0700) == 0);
+    FileAt(ROM_BROWSER_ROOT "/SG/Flicky.sg");
+    assert(Source.Open(&Count) == ESP_OK && Count == 3);
+    {
+        size_t Sg = Count;
+        for (size_t I = 0; I < Count; ++I) if (!strcmp(Source.NameAt(I), "SG")) Sg = I;
+        assert(Sg < Count && Source.FolderPlatform(Sg) == kRomPlatformSG);
+        assert(Source.Enter(Sg, &Count) == ESP_OK && Count == 1 && !strcmp(Source.NameAt(0), "Flicky.sg"));
+    }
+    Source.Close();
+    assert(unlink(ROM_BROWSER_ROOT "/SG/Flicky.sg") == 0 && rmdir(ROM_BROWSER_ROOT "/SG") == 0);
     /* Recent is first, newest-first across real folders, and keeps full paths
      * even when two games have identical filenames. */
     FileAt(ROM_BROWSER_ROOT "/gb/0-F/Nested/Game.gb");
