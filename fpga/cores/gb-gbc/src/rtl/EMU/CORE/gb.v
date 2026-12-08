@@ -159,9 +159,9 @@ wire [4:0] Savestate_RAMRWrEn;
 localparam SAVESTATE_MODULES    = 8;
 wire [63:0] SaveStateBus_wired_or[0:SAVESTATE_MODULES-1];
 
-wire [56:0] SS_Top;
-wire [56:0] SS_Top_BACK;
-eReg_SavestateV #(0, 31, 56, 0, 64'h0000000000800000) iREG_SAVESTATE_Top (clk_sys, SaveStateBus_Din, SaveStateBus_Adr, SaveStateBus_wren, SaveStateBus_rst, SaveStateBus_wired_or[6], SS_Top_BACK, SS_Top);  
+wire [60:0] SS_Top;
+wire [60:0] SS_Top_BACK;
+eReg_SavestateV #(0, 31, 60, 0, 64'h1000000000800000) iREG_SAVESTATE_Top (clk_sys, SaveStateBus_Din, SaveStateBus_Adr, SaveStateBus_wren, SaveStateBus_rst, SaveStateBus_wired_or[6], SS_Top_BACK, SS_Top);  
 
 wire [10:0] SS_Top2;
 wire [10:0] SS_Top2_BACK;
@@ -259,6 +259,7 @@ reg [2:0] wram_bank; //1-7 FF70 - SVBK
 reg vram_bank; //0-1 FF4F - VBK
 
 wire [7:0] hdma_do;
+wire hdma_rd;
 
 reg cpu_speed; // - 0 Normal mode (4MHz) - 1 Double Speed Mode (8MHz)
 reg prepare_switch; // set to 1 to toggle speed
@@ -353,11 +354,10 @@ wire cpu_m1_n;
 wire cpu_mreq_n;
 
 wire ce_cpu = cpu_speed ? ce_2x:ce;
-// when hdma is enabled stop CPU (GBC). Finish read/write before stopping CPU
-wire hdma_cpu_stop = (isGBC & hdma_active & cpu_rd_n & cpu_wr_n);
+// when hdma is enabled stop CPU (GBC).
+wire hdma_cpu_stop = (isGBC & hdma_rd);
 wire cpu_clken = ~hdma_cpu_stop & ce_cpu;
 wire dma_cart_wait = cart_wait & DMA_on;
-wire ce_cpu_dma_ready = ce_cpu & ~dma_cart_wait;
 wire cpu_cart_owned_by_dma = virtual_cart_mode && DMA_on &&
                             (sel_rom || sel_cram) && !sel_boot_rom;
 wire cpu_cart_wait = (cart_wait && !DMA_on) || cpu_cart_owned_by_dma;
@@ -373,6 +373,55 @@ always  @ (posedge clk_sys) begin
     if(ce)
         reset_r <= reset;
 end
+
+// Generate PHI signal. Normally the CPU runs from the PHI signal but the current CPU does not use it.
+// So here we sync to the CPU Tstates. (MiSTer Gameboy c01e0da, "Sync DMA/HDMA to PHI")
+// Chromatic: an HDMA from an SD (virtual) cartridge can wait for PSRAM, so PHI is held at the
+// last tick of a byte until that byte has really been written to VRAM (phi_hold below).
+wire phi_hold;
+wire phi_ce = ce_2x & ~phi_hold;
+reg [2:0] phi_clk_div;
+always @(posedge clk_sys) begin
+    if (reset_ss) begin
+        phi_clk_div <= SS_Top[59:57]; // 3'd0;
+    end else begin
+        if (phi_ce) begin
+            phi_clk_div <= phi_clk_div + 1'b1;
+        end
+
+        if (cpu_clken & cpu_halt) begin
+            if (TSTATEo == 3'd4) begin
+                if (cpu_speed) begin
+                    phi_clk_div[1:0] <= 2'd1;
+                end else begin
+                    phi_clk_div <= 3'd2;
+                end
+            end
+        end
+    end
+end
+
+wire phi_1m = ~phi_clk_div[2];
+wire phi_2m = ~phi_clk_div[1];
+
+wire cpu_phi = (cpu_speed ? phi_2m : phi_1m) | ~cpu_halt;
+
+reg cpu_phi_d;
+
+assign SS_Top_BACK[59:57] = phi_clk_div;
+assign SS_Top_BACK[   60] = cpu_phi_d;
+
+always @(posedge clk_sys) begin
+    if(reset_ss) cpu_phi_d <= SS_Top[60]; // 1'b1
+    else if (phi_ce) cpu_phi_d <= cpu_phi;
+end
+
+wire cpu_phi_r_ce = phi_ce & cpu_halt & (cpu_speed ? (phi_clk_div[1:0] == 2'd3) : (phi_clk_div == 3'd7) );
+// There is an issue with falling edge missing when going out of Halt with the current CPU so do it another way.
+wire cpu_phi_f_ce = phi_ce & cpu_phi_d & ~cpu_phi;
+
+wire hdma_phi_r_ce = phi_ce & (phi_clk_div[1:0] == 2'd3);
+wire hdma_phi_f_ce = phi_ce & (phi_clk_div[1:0] == 2'd1);
 
 reg old_cpu_wr_n;
 
@@ -822,6 +871,10 @@ video video (
     .cpu_wr      ( !cpu_wr_n_edge ),
     .cpu_di      ( cpu_do        ),
     .cpu_do      ( video_do      ),
+
+    .cpu_phi      ( cpu_phi       ),
+    .cpu_phi_r_ce ( cpu_phi_r_ce  ),
+    .cpu_phi_f_ce ( cpu_phi_f_ce  ),
     
     .lcd_on      ( lcd_on_int        ),
     .lcd_clkena  ( lcd_clkena_int),
@@ -891,14 +944,14 @@ videoBypass videoBypass (.ss_din(SaveStateBus_Din),.ss_adr(SaveStateBus_Adr),.ss
 // total 8k/16k (CGB) vram from $8000 to $9fff
 wire cpu_wr_vram = sel_vram && !cpu_wr_n && vram_cpu_allow;
 
-wire hdma_rd;
 wire hdma_read_wram_bus;
 wire hdma_read_ext_bus;
 wire [7:0] vram_di = (hdma_read_wram_bus) ? wram_do :
                         (hdma_read_ext_bus) ? ext_bus_di :
                         cpu_do;
 
-wire vram_write_ready = (hdma_rd && isGBC) ? !dma_cart_wait : cpu_wr_vram;
+wire hdma_vram_write = hdma_rd && isGBC && !phi_2m && !dma_cart_wait;
+wire vram_write_ready = (hdma_rd && isGBC) ? hdma_vram_write : cpu_wr_vram;
 wire vram_wren = video_rd?1'b0:!vram_bank&&vram_write_ready;
 wire vram1_wren = video_rd?1'b0:vram_bank&&vram_write_ready;
 
@@ -960,18 +1013,26 @@ end
 // -------------------------- HDMA engine(GBC) ------------------------
 // --------------------------------------------------------------------
 
-wire hdma_vram_wait = virtual_cart_mode && hdma_rd && video_rd;
-wire hdma_cpu_write = sel_hdma && !cpu_wr_n_edge;
 wire hdma_cpu_bus_wait = virtual_cart_mode && !hdma_rd &&
                         (sel_rom || sel_cram) && !sel_boot_rom &&
                         (!cpu_rd_n || !cpu_wr_n);
-(* syn_keep = 1 *) wire hdma_ce = (ce_cpu_dma_ready && !hdma_vram_wait && !hdma_cpu_bus_wait)
-                              || (ce_cpu && hdma_cpu_write);
+// Virtual (SD) cartridge: hold PHI on the last tick of an HDMA byte until the byte
+// has been written (PSRAM wait or a VRAM read by the PPU), and do not start an HDMA
+// while the CPU has a cartridge access in flight.
+reg hdma_byte_written;
+wire hdma_byte_write_now = ce_cpu && hdma_vram_write && !video_rd;
+assign phi_hold = virtual_cart_mode && isGBC && hdma_rd && (phi_clk_div[1:0] == 2'd3) &&
+                  !(hdma_byte_written || hdma_byte_write_now);
+always @(posedge clk_sys) begin
+    if (reset_ss || !hdma_rd || hdma_phi_r_ce) hdma_byte_written <= 1'b0;
+    else if (hdma_byte_write_now) hdma_byte_written <= 1'b1;
+end
+assign hdma_active = hdma_rd;
 
 hdma hdma(
     .reset            ( reset_ss         ),
     .clk                  ( clk_sys       ),
-    .ce                ( hdma_ce ),
+    .ce                ( ce_cpu        ),
     .speed               ( cpu_speed     ),
     
     // cpu register interface
@@ -981,11 +1042,15 @@ hdma hdma(
     .dout                  ( hdma_do       ),
     .din               ( cpu_do        ),
     
+    .cpu_phi_r_ce      ( cpu_phi_r_ce & ~hdma_cpu_bus_wait ),
+    .cpu_phi_f_ce      ( cpu_phi_f_ce  ),
+    .hdma_phi_r_ce     ( hdma_phi_r_ce ),
+    .hdma_phi_f_ce     ( hdma_phi_f_ce ),
+
     .lcd_mode          ( lcd_mode_int     ),
     
     // dma connection
     .hdma_rd           ( hdma_rd          ),
-    .hdma_active       ( hdma_active      ),
     .hdma_source_addr  ( hdma_source_addr ),
     .hdma_target_addr  ( hdma_target_addr ),
     
