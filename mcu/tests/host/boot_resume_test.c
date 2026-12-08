@@ -64,7 +64,7 @@ static void CardHide(void) { ++CardHides; }
 static uint16_t Held;
 static bool Bulk, Entered, ReadFailed, ExitFailed, UnstableHeader;
 static uint8_t EmptyValue;
-/* A dedicated Magic Trick cart and its directory (games on it). */
+/* A dedicated Halcyon cart and its directory (games on it). */
 static bool MagicCart; static size_t CartGames; static unsigned DirectoryReads;
 esp_err_t CartStore_AutoBootPath(char *pPath, size_t Size) {
     assert(!Bulk && SwitchTarget); ++DirectoryReads;
@@ -214,7 +214,7 @@ int main(void) {
     Reset();strcpy(SwitchPath,Game);SwitchResult=ESP_OK;SwitchTarget=false;
     Skipped();assert(MenuOpens==1 && !SwitchPath[0]);
     Reset();SwitchResult=ESP_FAIL;Skipped();assert(MenuOpens==1);
-    /* A dedicated Magic Trick cart boots its one game after the B window,
+    /* A dedicated Halcyon cart boots its one game after the B window,
      * instead of the last SD game or the cart's explanation program. */
     Reset(); Present=MagicCart=true; Run();
     assert(Starts==1 && Active && !MenuOpens && !strcmp(StartedPath,"/cart/Sonic.gg"));

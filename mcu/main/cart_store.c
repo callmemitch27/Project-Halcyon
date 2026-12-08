@@ -41,6 +41,7 @@ enum {
     kRecordMagic = 0x3147544d, /* "MTG1" */
 };
 
+/* On-cart markers keep their upstream names so existing carts still load. */
 static const char kDirMagic[16] = "MAGICTRICKCART01";
 static const char kDir2Magic[16] = "MAGICTRICKCART02";
 static const char kEntry2Magic[4] = {'M', 'T', 'E', '2'};
@@ -382,7 +383,7 @@ static esp_err_t ScanFn(void *pContext)
     if (Result == ESP_OK) OwnNameFromHeader(pBlock, Own, sizeof(Own));
     const uint32_t Spans = Result == ESP_OK && pBlock[0x148] <= 8 ? 0x8000u << pBlock[0x148] : 0;
     /* Reading a cart into memory and writing its save back assume MBC5-style
-     * banking (ModRetro and flash carts). A plain cart (no Magic Trick games)
+     * banking (ModRetro and flash carts). A plain cart (no Halcyon games)
      * is listed only when its header says so, or that it doesn't bank. */
     const uint8_t Mapper = Result == ESP_OK ? pBlock[0x147] : 0xff;
     const bool PlainOk = Own[0] && strncmp(Own, "MAGIC TRICK", 11) &&
@@ -406,7 +407,7 @@ static esp_err_t ScanFn(void *pContext)
         }
         OwnArtOffset = OwnArtSize = OwnArtCrc = 0; /* only from the directory that counts */
     }
-    /* A plain cart (no Magic Trick directory): its own game still goes in the
+    /* A plain cart (no Halcyon directory): its own game still goes in the
      * Cartridge list, so it can be picked (save states) with or without a card. */
     if (Result == ESP_OK && !DirFound && PlainOk)
     {
@@ -568,7 +569,7 @@ esp_err_t CartStore_RestartCart(void)
  * cartridge session (CartStore_FlashEnd); it only reads two flags and NVS. */
 bool CartStore_HasGames(void)
 {
-    /* Anything for the Cartridge list: Magic Trick games or the cart's own game. */
+    /* Anything for the Cartridge list: Halcyon games or the cart's own game. */
     bool Has = Scanned && (EntryCount > 0 || OwnName[0]);
     if (!Scanned)
     {
@@ -1674,7 +1675,7 @@ static int PeekCommand(int argc, char **argv)
 
 /* ---------------------------------------------- whole-cart service commands
  * Back up, erase and rewrite a cartridge's flash (e.g. to turn a cart into a
- * dedicated Magic Trick cart and back). The cart's save memory is separate
+ * dedicated Halcyon cart and back). The cart's save memory is separate
  * and untouched. */
 
 typedef struct { uint32_t Start, Blocks; } DumpRequest_t;
@@ -1884,7 +1885,7 @@ esp_err_t CartStore_FlashBegin(uint32_t *pCapacity)
     const bool Entered = Result == ESP_OK;
     if (Result == ESP_OK) Result = IdentifyChip(&FlashCapacity, &FlashMode, pFlashScratch);
     /* Save memory size from the cart's header; ModRetro carts have 32 KiB,
-     * and a header without RAM (e.g. a Magic Trick cart) still has the chip. */
+     * and a header without RAM (e.g. a Halcyon cart) still has the chip. */
     if (Result == ESP_OK && CartBulk_ReadBlock(0, pFlashScratch) == ESP_OK)
     {
         static const uint32_t kSizes[] = {0, 2048, 8192, 32768, 131072, 65536};
@@ -2175,7 +2176,7 @@ esp_err_t CartStore_RegisterConsoleCommands(void)
 {
     const esp_console_cmd_t Commands[] = {
         {.command = "cartpeek", .help = "Read one cartridge block (diagnostics)", .hint = "<address> [bank]", .func = PeekCommand},
-        {.command = "cartdir", .help = "List the Magic Trick games on the inserted cartridge", .func = DirCommand},
+        {.command = "cartdir", .help = "List the Halcyon cart games on the inserted cartridge", .func = DirCommand},
         {.command = "cartadd", .help = "Add SD games to the cartridge's free (erased) flash",
          .hint = "</sdcard/...> [...]", .func = AddCommand},
         {.command = "cartdump", .help = "Print the cartridge flash as hex lines (backup)", .hint = "[start] [blocks]", .func = DumpCommand},
