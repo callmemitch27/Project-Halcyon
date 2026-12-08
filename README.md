@@ -21,6 +21,7 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 | Double speed for SD games (hold to fast-forward) | FPGA + MCU | Planned |
 | Wireless link cable over Wi-Fi | FPGA + MCU | Planned |
 | Installer: Wi-Fi box art and cheat uploads no longer re-read the folder after every file | Installer | Done |
+| Installer: Project Halcyon branding and a redesigned interface | Installer | Done |
 
 Details, risks and test plans are in [ROADMAP.md](ROADMAP.md).
 
@@ -41,6 +42,10 @@ Full provenance: [NOTICE](NOTICE) and [CREDITS.md](CREDITS.md).
 ## Install
 
 There is no Halcyon release yet. Until there is, use the [Magic Trick installer](https://github.com/agentichunter-blip/magic-trick/releases). Halcyon releases will ship the same way: one installer that backs up your Chromatic first and can restore stock firmware.
+
+The [Project Halcyon installer](installer/README.md) in this repository is Magic Trick's installer with Halcyon's name and a new look. Until Halcyon has a firmware release it installs the same Magic Trick 1.0 beta firmware, and says so.
+
+![The Project Halcyon installer](docs/images/installer/after-home.png)
 
 ## Build from source
 

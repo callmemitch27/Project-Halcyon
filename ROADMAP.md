@@ -70,3 +70,5 @@ Base on Shiny Relay's CWL2 protocol (`docs/PROTOCOL.md` in Shiny Relay): a small
 ## Done
 
 - **Installer, Wi-Fi uploads:** `Target.write()` no longer drops its cached folder listing after every file. Over Wi-Fi that forced a full re-listing of `CHROMAGIC/ART/<system>` per cover, which slowed down quadratically and timed out the Chromatic's file server around 40 covers in. Offered upstream as an issue.
+- **Installer, branding and look:** renamed to the Project Halcyon Installer and redesigned (palette, typography, buttons, progress and result screens, Credits window). Still installs Magic Trick 1.0 beta until Halcyon has a firmware release.
+- **Housekeeping:** removed Magic Trick's `website/` folder.
