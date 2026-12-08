@@ -71,7 +71,7 @@ typedef struct {
     bool HasContinue, ContinueRunning, ContinueFocus, FreshOpen, Stopping, CheatsFromGame;
 } Context_t;
 static Context_t C;
-static atomic_bool QuitRequested, CheatsRequested;
+static atomic_bool QuitRequested, CheatsRequested, BrowseRequested;
 static portMUX_TYPE ContextLock = portMUX_INITIALIZER_UNLOCKED;
 
 static uint64_t Now(void) { return (uint64_t)esp_timer_get_time() / 1000u; }
@@ -333,7 +333,7 @@ static void Open(void) {
     C.HasContinue = C.ContinueRunning = false;
     if (C.Source.LastGame)
         C.HasContinue = C.Source.LastGame(C.ContinueTitle, sizeof(C.ContinueTitle), &C.ContinueRunning);
-    C.FreshOpen = true;
+    C.FreshOpen = !atomic_exchange(&BrowseRequested, false);
     Begin(kRomActionOpen);
 }
 /* ---- Halcyon: options panel (search, filters, favourites) ---- */
@@ -1185,6 +1185,7 @@ static void StartContinue(void) {
 }
 void RomBrowserUI_RequestQuit(void) { atomic_store(&CheatsRequested, false); atomic_store(&QuitRequested, true); }
 void RomBrowserUI_RequestActiveCheats(void) { atomic_store(&QuitRequested, false); atomic_store(&CheatsRequested, true); }
+void RomBrowserUI_RequestBrowse(void) { atomic_store(&BrowseRequested, true); }
 void RomBrowserUI_Resume(void) { if (C.Source.Resume) C.Source.Resume(); }
 bool RomBrowserUI_RunningGame(char *Title, size_t Size) {
     bool Running = false;
@@ -1292,7 +1293,7 @@ OSD_Result_t RomBrowserUI_OnTransition(void *Arg) {
     portEXIT_CRITICAL(&ContextLock);
     C.Stopping = C.CheatsFromGame = false;
     /* A request never outlives the tab: set it after switching to Games. */
-    atomic_store(&QuitRequested, false); atomic_store(&CheatsRequested, false);
+    atomic_store(&QuitRequested, false); atomic_store(&CheatsRequested, false); atomic_store(&BrowseRequested, false);
     if (C.Async.Cancel) C.Async.Cancel();
     else if (C.CatalogOpen && C.Source.Close) C.Source.Close();
     C.CatalogOpen = false; C.Count = C.Selected = 0;

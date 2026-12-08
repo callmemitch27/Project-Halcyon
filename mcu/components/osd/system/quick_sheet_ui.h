@@ -1,12 +1,12 @@
 #pragma once
 /* Halcyon: the in-game quick sheet. Opening the menu while an SD game runs
- * shows it over the menu: Resume, save or load a state, the game's cheats and
- * Quit. B (or Resume's neighbours) gives the full menu underneath. */
+ * shows it over the menu: Resume, save or load a state, all games (switch
+ * without quitting), the game's cheats and Quit. B (or Resume's neighbours) gives the full menu underneath. */
 #include "osd_shared.h"
 #include "lvgl.h"
 #include <stdbool.h>
 
-typedef enum { kQuickSheetRequestNone, kQuickSheetRequestQuit, kQuickSheetRequestCheats } QuickSheetRequest_t;
+typedef enum { kQuickSheetRequestNone, kQuickSheetRequestQuit, kQuickSheetRequestCheats, kQuickSheetRequestGames } QuickSheetRequest_t;
 
 /* Opens the sheet when an SD game is running; returns whether it opened. */
 bool QuickSheetUI_OpenIfPlaying(void);
@@ -14,6 +14,6 @@ bool QuickSheetUI_IsOpen(void);
 void QuickSheetUI_Close(void);
 void QuickSheetUI_Draw(lv_obj_t *Screen);
 OSD_Result_t QuickSheetUI_OnButton(Button_t Button, ButtonState_t State);
-/* Quit and Cheats happen in the Games tab: the menu manager takes the request,
+/* All games, Quit and Cheats happen in the Games tab: the menu manager takes the request,
  * switches to that tab and hands it to the games browser. */
 QuickSheetRequest_t QuickSheetUI_TakeRequest(void);

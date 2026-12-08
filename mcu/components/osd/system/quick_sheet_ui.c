@@ -6,8 +6,8 @@
 
 LV_FONT_DECLARE(chromatic_banner);
 
-enum { kRowResume, kRowSave, kRowLoad, kRowCheats, kRowQuit, kRows,
-       kPanelX = 14, kPanelY = 27, kPanelW = 132, kPanelH = 110, kRowY = 17, kRowH = 15 };
+enum { kRowResume, kRowSave, kRowLoad, kRowGames, kRowCheats, kRowQuit, kRows,
+       kPanelX = 14, kPanelY = 27, kPanelW = 132, kPanelH = 110, kRowY = 16, kRowH = 12 };
 static const uint32_t Accent = 0x66ff66;   /* the Games tab's green */
 
 static struct {
@@ -66,14 +66,14 @@ static void Create(lv_obj_t *Screen) {
     for (unsigned I = 0; I < kRows; ++I) {
         /* The games list's bold font, on a bar like its selection. */
         Q.Rows[I] = Label(kRowY + I * kRowH, false);
-        lv_obj_set_pos(Q.Rows[I], 3, kRowY + I * kRowH); lv_obj_set_size(Q.Rows[I], kPanelW - 6, kRowH - 2);
+        lv_obj_set_pos(Q.Rows[I], 3, kRowY + I * kRowH); lv_obj_set_size(Q.Rows[I], kPanelW - 6, kRowH - 1);
         lv_obj_set_style_text_font(Q.Rows[I], &chromatic_banner, 0);
         lv_obj_set_style_text_letter_space(Q.Rows[I], -1, 0);
-        lv_obj_set_style_pad_left(Q.Rows[I], 5, 0); lv_obj_set_style_pad_top(Q.Rows[I], 2, 0);
+        lv_obj_set_style_pad_left(Q.Rows[I], 5, 0); lv_obj_set_style_pad_top(Q.Rows[I], 1, 0);
         lv_obj_set_style_bg_color(Q.Rows[I], lv_color_hex(Accent), 0);
         lv_label_set_recolor(Q.Rows[I], true);
     }
-    Q.Status = Label(kRowY + kRows * kRowH - 2, false);
+    Q.Status = Label(kRowY + kRows * kRowH + 1, false);
     lv_obj_set_style_pad_left(Q.Status, 4, 0);
     Q.Footer = Label(kPanelH - 9, false);
     lv_obj_set_style_text_align(Q.Footer, LV_TEXT_ALIGN_CENTER, 0);
@@ -97,6 +97,7 @@ void QuickSheetUI_Draw(lv_obj_t *Screen) {
             case kRowResume: snprintf(Text, sizeof(Text), "RESUME"); break;
             case kRowSave: snprintf(Text, sizeof(Text), "SAVE STATE  %s%u%s", On ? Slot : "", Q.Slot, On ? End : ""); break;
             case kRowLoad: snprintf(Text, sizeof(Text), "LOAD STATE  %s%u%s", On ? Slot : "", Q.Slot, On ? End : ""); break;
+            case kRowGames: snprintf(Text, sizeof(Text), "ALL GAMES"); break;
             case kRowCheats: snprintf(Text, sizeof(Text), "CHEATS"); break;
             default: snprintf(Text, sizeof(Text), "%s", Q.ConfirmQuit ? "QUIT? A: YES" : "QUIT GAME"); break;
         }
@@ -116,6 +117,7 @@ void QuickSheetUI_Draw(lv_obj_t *Screen) {
     else if (Q.Choice == kRowSave || Q.Choice == kRowLoad)
         Status = !States(&S) ? (S.Supported ? "STATES UNAVAILABLE" : "NO STATES FOR THIS GAME")
                : Q.Choice == kRowLoad && !SlotSaved(&S, Q.Slot) ? "SLOT IS EMPTY  <>: SLOT" : "<>: CHANGE SLOT";
+    else if (Q.Choice == kRowGames) Status = "THIS GAME SAVES IF YOU SWITCH";
     else if (Q.Choice == kRowCheats) Status = "CHANGES APPLY NEXT START";
     else if (Q.Choice == kRowQuit) Status = "SAVES THE GAME FIRST";
     else Status = "";
@@ -146,6 +148,7 @@ OSD_Result_t QuickSheetUI_OnButton(Button_t Button, ButtonState_t State) {
                 case kRowSave: if (Enabled(&S, kRowSave)) Q.Acted = NativeStateUI_Request(false, Q.Slot); break;
                 /* A successful load closes the menu by itself (save-state controller). */
                 case kRowLoad: if (Enabled(&S, kRowLoad)) Q.Acted = NativeStateUI_Request(true, Q.Slot); break;
+                case kRowGames: QuickSheetUI_Close(); Q.Request = kQuickSheetRequestGames; break;
                 case kRowCheats: QuickSheetUI_Close(); Q.Request = kQuickSheetRequestCheats; break;
                 default:
                     if (!Q.ConfirmQuit) Q.ConfirmQuit = true;

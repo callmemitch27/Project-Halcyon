@@ -1210,7 +1210,14 @@ int main(void) {
         Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); assert(Resumes==1 && !QuickSheetUI_IsOpen());
         /* Cheats: the running game's list in the Games tab; B returns to the library. */
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
+        /* All games: the library on the systems, the running game still on its card. */
         for (unsigned I=0;I<3;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen); DrawScreen(&Menu,Screen);
+        lv_refr_now(NULL);
+        assert(!QuickSheetUI_IsOpen() && VisibleText(Screen,"GAMES") && VisibleText(Screen,"RESUME") && RomBrowserUI_HasPickerFocus());
+        assert(Stops==0); Snapshot("quick-sheet-all-games");
+        MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
+        for (unsigned I=0;I<4;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
         Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen); DrawScreen(&Menu,Screen);
         lv_refr_now(NULL);
         assert(ActiveCheatOpens==1 && VisibleText(Screen,"CHEATS") && VisibleText(Screen,"INFINITE LIVES"));

@@ -229,10 +229,11 @@ static OSD_Result_t MenuMgr_Draw(void* arg)
     _Ctx.WasVisible=Visible;
     const QuickSheetRequest_t Request=QuickSheetUI_TakeRequest();
     if(Request!=kQuickSheetRequestNone && _Ctx.pMenus[kTabID_Backups]) {
-        /* Quit and Cheats run in the Games tab: switch, then hand the request over. */
+        /* All games, Quit and Cheats run in the Games tab: switch, then hand the request over. */
         MenuMgr_OnTransition(NULL);_Ctx.eCurTab=kTabID_Backups;
         if(Request==kQuickSheetRequestQuit)RomBrowserUI_RequestQuit();
-        else RomBrowserUI_RequestActiveCheats();
+        else if(Request==kQuickSheetRequestCheats)RomBrowserUI_RequestActiveCheats();
+        else RomBrowserUI_RequestBrowse();
     }
 
     /* The game can change between a Game Boy and a color game while the menu

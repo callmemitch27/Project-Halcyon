@@ -92,6 +92,8 @@ bool RomBrowserUI_HasPickerFocus(void);
  * game (saving it) or opens the running game's cheat list. */
 void RomBrowserUI_RequestQuit(void);
 void RomBrowserUI_RequestActiveCheats(void);
+/* The library opens on the systems, not the Continue card (quick sheet's All games). */
+void RomBrowserUI_RequestBrowse(void);
 /* Close the menu and return to the running game (no-op without a data source hook). */
 void RomBrowserUI_Resume(void);
 /* True with the title when an SD game is running (the quick sheet's cue). */
