@@ -10,10 +10,6 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 
 ## Recent features and fixes
 
-**Look and feel**
-- **Boot intro:** an animated Halcyon visor HUD replaces the Magic Trick logo (any button skips it).
-- **Halcyon name throughout:** the Wi-Fi Files page, messages to PC apps and the docs now say Halcyon.
-
 **Game browser**
 - **Jump to letter:** Left/Right in a game folder moves to the previous or next letter.
 - **Find & Filter (Start):** live search with an on-screen keyboard, covering the folder and its subfolders.
@@ -27,7 +23,7 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 - `installer/halcyon_mcu.py` installs a Halcyon build on a Chromatic already running Magic Trick 1.0: verified backup first, then the MCU app only.
 
 **Installer**
-- Project Halcyon branding and a redesigned interface that follows the system's light or dark mode.
+- **UX pass:** a redesigned interface with a cleaner home screen, automatic light and dark mode, clearer empty and error states, and text that passes contrast checks in both modes.
 - The SD card library writes a game index to the card for faster browsing in a future update.
 - Wi-Fi box art and cheat uploads no longer stall after about 40 files.
 
