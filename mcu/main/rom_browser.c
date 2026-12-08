@@ -55,7 +55,7 @@ static bool RecentView;
 #endif
 static bool FavoritesView;
 static const char kFavoritesFolder[] = "Favourites";
-/* The inserted cartridge's Magic Trick games (cart_store.c), shown as a
+/* The inserted cartridge's Halcyon games (cart_store.c), shown as a
  * "Cartridge" folder at the library root. */
 static bool CartView;
 static const char kCartFolder[] = "Cartridge";
@@ -395,7 +395,7 @@ static esp_err_t ReadCatalog(size_t *pCount, bool ResumeLocation)
     TraceCatalog("mount", ESP_OK);
 
     /* Read the cartridge's directory first: with no microSD card, a cartridge
-     * carrying Magic Trick games gets the internal store (sd_card.h). */
+     * carrying Halcyon games gets the internal store (sd_card.h). */
     (void)CartStore_Refresh(false);
     sdmmc_card_t *pCard = NULL;
     esp_err_t Result = SDCard_Mount(&pCard);
@@ -525,7 +525,7 @@ static esp_err_t ReadCatalog(size_t *pCount, bool ResumeLocation)
     }
     if (Result==ESP_OK && !Range.Active) Result=AppendRecent();
     if (Result==ESP_OK && !Range.Active) Result=AppendFavorites();
-    /* The cartridge folder, when the inserted cart carries Magic Trick games
+    /* The cartridge folder, when the inserted cart carries Halcyon games
      * or a game of its own. */
     char OwnPath[kPathSize];
     if (Result == ESP_OK && AtRoot() && (CartStore_Refresh(false) > 0 || CartStore_OwnGame(OwnPath, sizeof(OwnPath)))) {

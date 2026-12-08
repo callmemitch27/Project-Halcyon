@@ -865,7 +865,7 @@ def _ssl_context():
 def fetch(url, attempts=3):
     for attempt in range(attempts):
         try:
-            req = urllib.request.Request(url, headers={'User-Agent': 'MagicTrickInstaller'})
+            req = urllib.request.Request(url, headers={'User-Agent': 'ProjectHalcyonInstaller'})
             with urllib.request.urlopen(req, timeout=60, context=_ssl_context()) as r:
                 return r.read()
         except urllib.error.HTTPError as exc:

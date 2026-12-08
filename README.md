@@ -26,8 +26,16 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 - `installer/halcyon_mcu.py` installs a Halcyon build on a Chromatic already running Magic Trick 1.0: verified backup first, then the MCU app only.
 
 **Installer**
+- **UX pass:** a redesigned interface with a cleaner home screen, automatic light and dark mode, clearer empty and error states, and text that passes contrast checks in both modes.
 - The SD card library writes a game index to the card for faster browsing in a future update.
 - Wi-Fi box art and cheat uploads no longer stall after about 40 files.
+
+**Built, in review** (not on main yet)
+- **Wireless link cable over Wi-Fi** for two-player Game Boy games (experimental, [#11](https://github.com/callmemitch27/Project-Halcyon/pull/11)).
+- **Color Temp for original Game Boy games**, ported from Shiny Relay ([#8](https://github.com/callmemitch27/Project-Halcyon/pull/8)).
+- **Upstream MiSTer Game Boy core fixes** as an opt-in core ([#9](https://github.com/callmemitch27/Project-Halcyon/pull/9)).
+
+These change the FPGA cores, which can only be built with Gowin EDA on an x86 machine, so none are tested on hardware yet.
 
 Browser controls: [docs/game-browser.md](docs/game-browser.md).
 
@@ -46,6 +54,10 @@ Full provenance: [NOTICE](NOTICE) and [CREDITS.md](CREDITS.md).
 ## Install
 
 There is no packaged Halcyon release yet. To try a build: install [Magic Trick 1.0.0-beta.28](https://github.com/agentichunter-blip/magic-trick/releases) first, then put Halcyon on with `installer/halcyon_mcu.py` (see [docs/building.md](docs/building.md)). Halcyon releases will ship as one installer that backs up your Chromatic first and can restore stock firmware.
+
+The [Project Halcyon installer](installer/README.md) in this repository (version 0.1.0) is Magic Trick's installer with Halcyon's name and a new look that follows the system's light or dark mode. It bundles the halcyon-0.1.0 MCU firmware with Magic Trick's four FPGA cores. A downloadable release follows once it has been tested end to end on hardware.
+
+![The Project Halcyon installer](docs/images/installer/after-home-light.png)
 
 ## Build from source
 

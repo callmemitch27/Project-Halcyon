@@ -690,7 +690,7 @@ static esp_err_t UploadLynx(FILE *pRom, const VirtualCartInfo_t *pInfo, const ch
     if (!Bios && !pInfo->LynxRom.Bs93)
     {
         /* No boot ROM: decrypt the cartridge's loader here and boot it with
-         * Magic Trick's replacement stub (lynx_hle.c). */
+         * Halcyon's replacement stub (lynx_hle.c). */
         /* 512 bytes: the loader and, for two-stage loaders, the second chunk. */
         uint8_t Page[512];
         memset(Page, 0, sizeof(Page));
