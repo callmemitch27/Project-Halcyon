@@ -124,7 +124,14 @@ class Target:
         folder, name = rel.rsplit('/', 1)
         folder = self.ensure_dir(folder)
         self.put(folder + '/' + name, data, replace)
-        self.forget(folder)
+        # Keep the cached listing current instead of dropping it: over Wi-Fi a re-listing per
+        # file re-reads the whole folder from the Chromatic and stalls big transfers.
+        if folder in self._listings:
+            entries = [e for e in self._listings[folder] if e[0].lower() != name.lower()]
+            entries.append((name, False, len(data)))
+            self._listings[folder] = entries
+        else:
+            self.forget(folder)
 
     def crc(self, rel):
         """(crc32, size) of a file on the card, or None if this target can't do it quickly."""
