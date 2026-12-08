@@ -68,6 +68,12 @@ Physical cartridges stay at 1x: bus timing at 2x is unsafe, and 4x for CGB doubl
 
 Base on Shiny Relay's CWL2 protocol (`docs/PROTOCOL.md` in Shiny Relay): a small FPGA link-port bridge plus the ESP32 link task. This is the largest item and goes last, after items 1 to 4 show how much FPGA and RAM headroom remains. Being protocol-compatible with Shiny Relay lets a Halcyon Chromatic link with a Shiny Relay one.
 
+## Before the first release
+
+- **Installer: bundle the halcyon-0.1.0 MCU image.** The installer says Project Halcyon 0.1.0 (`APP_VERSION` in `installer/app.py`), matching `halcyon-0.1.0` in `mcu/sdkconfig.wifi.defaults` (PR #5). Its `installer/firmware/` still holds Magic Trick's 1.0 beta MCU image (`1.0.0-beta.17`, see `core.RELEASE`). The release build must bundle the halcyon-0.1.0 MCU image from PR #5 before it ships.
+
 ## Done
 
 - **Installer, Wi-Fi uploads:** `Target.write()` no longer drops its cached folder listing after every file. Over Wi-Fi that forced a full re-listing of `CHROMAGIC/ART/<system>` per cover, which slowed down quadratically and timed out the Chromatic's file server around 40 covers in. Offered upstream as an issue.
+- **Installer, branding and look:** renamed to the Project Halcyon Installer 0.1.0 and redesigned in the Reprint Paper palette (light and dark, following the system live), with WCAG AA contrast checked by `installer/tests/test_theme.py`.
+- **Housekeeping:** removed Magic Trick's `website/` folder.

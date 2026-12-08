@@ -23,6 +23,7 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 - `installer/halcyon_mcu.py` installs a Halcyon build on a Chromatic already running Magic Trick 1.0: verified backup first, then the MCU app only.
 
 **Installer**
+- Project Halcyon branding and a redesigned interface that follows the system's light or dark mode.
 - The SD card library writes a game index to the card for faster browsing in a future update.
 - Wi-Fi box art and cheat uploads no longer stall after about 40 files.
 
@@ -43,6 +44,10 @@ Full provenance: [NOTICE](NOTICE) and [CREDITS.md](CREDITS.md).
 ## Install
 
 There is no packaged Halcyon release yet. To try a build: install [Magic Trick 1.0.0-beta.28](https://github.com/agentichunter-blip/magic-trick/releases) first, then put Halcyon on with `installer/halcyon_mcu.py` (see [docs/building.md](docs/building.md)). Halcyon releases will ship as one installer that backs up your Chromatic first and can restore stock firmware.
+
+The [Project Halcyon installer](installer/README.md) in this repository (version 0.1.0) is Magic Trick's installer with Halcyon's name and a new look that follows the system's light or dark mode. Its release build must bundle the halcyon-0.1.0 MCU image (PR #5) before it ships; until then the bundled image is Magic Trick's 1.0 beta build.
+
+![The Project Halcyon installer](docs/images/installer/after-home-light.png)
 
 ## Build from source
 
