@@ -1,4 +1,4 @@
-import contextlib, datetime, io, json, math, os, queue, re, subprocess, sys, threading, time, webbrowser
+import contextlib, datetime, io, json, math, os, queue, re, shutil, subprocess, sys, threading, time, webbrowser
 from pathlib import Path
 try:
     import tkinter as tk
@@ -8,26 +8,120 @@ except ImportError:   # command-line mode does not need a window
 import core, fpga, library, cartridge, cart_backups
 import cart_game_saves, cart_replacement, cheat_packs
 
+
+class Modal:
+    """messagebox and filedialog, counting the native dialogs open (Modal.depth): a light or dark switch
+    waits until they close, so nothing is rebuilt under a question that is still being asked."""
+    depth = 0
+
+    def __init__(self, module):
+        self.module = module
+
+    def __getattr__(self, name):
+        value = getattr(self.module, name)
+        if not callable(value):
+            return value
+
+        def call(*args, **kwargs):
+            Modal.depth += 1
+            try:
+                return value(*args, **kwargs)
+            finally:
+                Modal.depth -= 1
+        return call
+
+
+if tk:
+    messagebox, filedialog = Modal(messagebox), Modal(filedialog)
+
 APP_NAME = 'Project Halcyon Installer'
-HALCYON = 'https://github.com/callmemitch27/Project-Halcyon'
-DOCS = HALCYON + '/blob/main/docs/recovery.md'
-SOURCE = HALCYON
-ISSUES = HALCYON + '/issues/new'
-MAGIC_TRICK = 'https://github.com/agentichunter-blip/magic-trick'
-MAGIC_TRICK_KOFI = 'https://ko-fi.com/ryansag'
-CHROMAGIC = 'https://github.com/cursedtoast2/ChroMagic'
-# Until Project Halcyon has a firmware release, the bundled firmware is Magic Trick's. Say so wherever it matters.
-FIRMWARE = 'Magic Trick 1.0 beta'
-FIRMWARE_NOTE = ('Installs ' + FIRMWARE + ' firmware (MCU ' + core.RELEASE + '), the base Halcyon builds on. '
-                 'Project Halcyon builds are coming.')
+# The one place the version lives. It matches the MCU image version halcyon-0.1.0 (mcu/sdkconfig.wifi.defaults).
+# The release build must bundle that MCU image before it ships: see installer/README.md and ROADMAP.md.
+APP_VERSION = '0.1.0'
+PRODUCT = 'Project Halcyon ' + APP_VERSION
+DOCS = 'https://github.com/callmemitch27/Project-Halcyon/blob/main/docs/recovery.md'
 ASSETS = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'assets'
 
-# Halcyon palette: a calm sea at dusk, with the kingfisher's blue and orange used sparingly.
-BG, PANEL, PANEL_2, LINE, LINE_2 = '#0b1419', '#111e25', '#182a33', '#223640', '#2f4a57'
-INK, MUTED, FAINT = '#e9f1f4', '#98adb7', '#5f7682'
-ACCENT, ACCENT_HOVER, ACCENT_INK, BLUE = '#3bb3e0', '#6cc8ea', '#06202b', '#1f6f91'
-GREEN, AMBER, RED, LILAC = '#4fcca3', '#f2a65a', '#ef6b6b', '#86d3c7'   # LILAC: seafoam, the library's colour
-SUN = '#f28c4a'
+# Reprint Paper: the owner's design tokens (light and dark), used exactly. Teal is the only accent;
+# flag, down and up are for status only.
+THEMES = {
+    'light': dict(bg='#F1EDE4', surface='#FDFCF9', fill='#EBE6DC', ink='#1A1A1A', mid='#3A3832', dim='#5A564C',
+                  rule='#C0B9AC', accent='#0F766E', on_accent='#FDFCF9', flag='#92400E', down='#B3261E',
+                  up='#3D6A3F', sheet='#F1EDE4', track='#E2DBCE', thumb='#FDFCF9'),
+    'dark': dict(bg='#000000', surface='#1D1A16', fill='#2E2A24', ink='#EFE9DD', mid='#C9C1B2', dim='#9B9384',
+                 rule='#4C4840', accent='#4FB3A3', on_accent='#000000', flag='#E0A54A', down='#EF6B5E',
+                 up='#9CC59A', sheet='#141210', track='#2E2A24', thumb='#665E52'),
+}
+# One radius scale: cards and panels 22, pills (buttons, status, progress) fully round, small marks 6.
+R_CARD, R_SMALL = 22, 6
+THEME_POLL_MS = 2000   # how often the window checks the system's light or dark setting
+
+
+def mix(a, b, t):
+    """The colour t of the way from a to b (both '#rrggbb')."""
+    a, b = [[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in (a, b)]
+    return '#%02X%02X%02X' % tuple(round(x + (y - x) * t) for x, y in zip(a, b))
+
+
+class Theme:
+    """The colours in use, read whenever something is drawn: T.ink, T.accent and so on."""
+    def __init__(self, mode='light'):
+        self.use(mode)
+
+    def use(self, mode):
+        self.mode = mode
+        self.__dict__.update(THEMES[mode])
+        # Derived, never used for text: a softer teal for alternate cart segments and the pulsing step mark.
+        self.accent_soft = mix(self.accent, self.surface, 0.5)
+
+    def __getitem__(self, role):
+        return getattr(self, role)
+
+    @staticmethod
+    def pressed(colour):
+        """Buttons get darker (light mode) or lighter (dark mode) as they are hovered and pressed."""
+        return mix(colour, T.ink, 0.22)
+
+    @staticmethod
+    def hover(colour):
+        return mix(colour, T.ink, 0.1)
+
+    @staticmethod
+    def lip(colour):
+        return mix(colour, '#000000', 0.3 if T.mode == 'light' else 0.5)   # a shade under the button
+
+
+T = Theme()
+
+
+def system_theme(root=None):
+    """'light' or 'dark', as the system is set now (HALCYON_THEME=light|dark overrides it, for screenshots).
+    Cheap enough to ask every couple of seconds: macOS and Windows answer in-process."""
+    forced = os.environ.get('HALCYON_THEME', '').lower()
+    if forced in THEMES:
+        return forced
+    try:
+        if sys.platform == 'darwin':
+            if root is not None:
+                try:
+                    return 'dark' if int(root.tk.call('::tk::unsupported::MacWindowStyle', 'isdark', root._w)) else 'light'
+                except (tk.TclError, ValueError):
+                    pass
+            out = subprocess.run(['defaults', 'read', '-g', 'AppleInterfaceStyle'], capture_output=True, text=True,
+                                 timeout=2).stdout
+            return 'dark' if 'dark' in out.lower() else 'light'
+        if sys.platform == 'win32':
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                r'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize') as key:
+                return 'light' if winreg.QueryValueEx(key, 'AppsUseLightTheme')[0] else 'dark'
+        if not shutil.which('gsettings'):
+            return 'light'
+        out = subprocess.run(['gsettings', 'get', 'org.gnome.desktop.interface', 'color-scheme'],
+                             capture_output=True, text=True, timeout=2).stdout
+        return 'dark' if 'prefer-dark' in out else 'light'
+    except Exception:   # no setting to read (or no gsettings): light
+        return 'light'
 
 # Steps the core reports (core.emit), with a short label, what's happening in plain words,
 # and a rough duration in minutes used for the progress bar and the time-left estimate.
@@ -35,7 +129,7 @@ STEPS = {
     'check': ('Check', 'Making sure your Chromatic is connected and the firmware files are intact.', 0.5),
     'backup': ('Back up', 'Saving a full copy of your MCU, so you can always go back. This is the longest step.', 6),
     'precopy': ('Safety copy', 'Saving a copy of what is on the MCU right now, just in case.', 6),
-    'mcu': ('MCU app', 'Writing the Magic Trick app to the MCU.', 1.5),
+    'mcu': ('MCU app', 'Writing the Project Halcyon app to the MCU.', 1.5),
     'fpga_chromagic': ('FPGA prep', 'Putting the ChroMagic core in place so the FPGA can be written safely.', 2.5),
     'fpga_gg': ('Game Gear core', 'Writing the Game Gear core to the FPGA.', 2.5),
     'fpga_nes': ('NES core', 'Writing the NES core to the FPGA.', 2.5),
@@ -204,30 +298,71 @@ def rounded_points(x0, y0, x1, y1, r):
             x0, y1 - r, x0, y0 + r, x0, y0 + r, x0, y0]
 
 
-def rounded(canvas, x0, y0, x1, y1, r, fill, **kw):
-    return canvas.create_polygon(rounded_points(x0, y0, x1, y1, r), smooth=True, fill=fill, outline='', **kw)
+def rounded(canvas, x0, y0, x1, y1, r, fill, outline='', width=1, **kw):
+    return canvas.create_polygon(rounded_points(x0, y0, x1, y1, r), smooth=True, fill=fill, outline=outline,
+                                 width=width, **kw)
+
+
+class Card(tk.Frame if tk else object):
+    """A rounded panel (radius R_CARD). Its content goes in self.body, which sets the card's size like any
+    frame; the rounded shape is drawn on a canvas placed underneath it."""
+    def __init__(self, master, fill=None, outline=None, line=1, pad=(20, 16)):
+        super().__init__(master, bg=master.cget('bg'))
+        self.fill, self.outline, self.line = fill or T.surface, outline or T.rule, line
+        self.shape = tk.Canvas(self, bg=master.cget('bg'), highlightthickness=0, borderwidth=0, width=1, height=1)
+        self.shape.place(x=0, y=0, relwidth=1, relheight=1)
+        self.shape.bind('<Configure>', lambda e: self.draw())
+        # The padding keeps the body's square corners inside the round ones (radius 22).
+        self.body = tk.Frame(self, bg=self.fill)
+        self.body.pack(fill='both', expand=True, padx=pad[0], pady=pad[1])
+
+    def draw(self):
+        self.shape.delete('all')
+        w, h, i = self.shape.winfo_width(), self.shape.winfo_height(), self.line / 2
+        rounded(self.shape, i, i, w - i, h - i, R_CARD, self.fill, self.outline, self.line)
+
+    def set_outline(self, outline, line=1):
+        self.outline, self.line = outline, line
+        self.draw()
+
+
+class Pill(tk.Canvas if tk else object):
+    """The status in the header: a few words in a rounded outline, coloured by what is going on."""
+    def __init__(self, master, font):
+        super().__init__(master, bg=master.cget('bg'), highlightthickness=0, borderwidth=0, width=1, height=1)
+        self.font = tkfont.Font(root=master, font=font)
+
+    def set(self, role, text):
+        self.delete('all')
+        w, h = self.font.measure(text) + 34, self.font.metrics('linespace') + 14
+        self.configure(width=w, height=h)
+        rounded(self, 0.5, 0.5, w - 0.5, h - 0.5, h / 2, T.surface, T.rule)
+        self.create_text(w / 2, h / 2, text=text, font=self.font, fill=T[role])
 
 
 class PixelButton(tk.Canvas if tk else object):
-    """A rounded button that looks the same on every platform (native buttons ignore colours on macOS).
-    It acts when the mouse button is released over it (on_click), or on Return/space when focused.
-    The name is historical: it was a pixel-font button in Magic Trick's installer."""
-    KINDS = {   # fill, text, hover fill
-        'primary': (ACCENT, ACCENT_INK, ACCENT_HOVER),
-        'secondary': (PANEL_2, INK, LINE_2),
-        'danger': (RED, '#2a0a0d', '#f48a8a'),
-        'quiet': (None, ACCENT, None),   # text only, for small inline actions
+    """A pill-shaped button that looks the same on every platform (native buttons ignore colours on macOS).
+    It stands on a darker lip and sinks onto it while pressed. It acts when the mouse button is released over
+    it (on_click), or on Return/space when focused. The name is historical: Magic Trick's pixel-font button."""
+    KINDS = {   # theme roles: fill, text, outline
+        'primary': ('accent', 'on_accent', None),
+        'secondary': ('fill', 'ink', 'rule'),
+        'danger': ('down', 'on_accent', None),
+        'quiet': (None, 'accent', None),   # text only, for small inline actions
     }
+    LIP = 3
 
     def __init__(self, master, text, command, font, kind='primary', **kw):
-        self.fill, self.ink, self.hover_fill = self.KINDS[kind]
         self.kind, self.text, self.font = kind, text, tkfont.Font(root=master, font=font)
-        pad_x, pad_y = (4, 2) if kind == 'quiet' else (16, 9)
+        pad_x, pad_y = (4, 2) if kind == 'quiet' else (20, 8)
         self.w = self.font.measure(text) + 2 * pad_x
-        self.h = self.font.metrics('linespace') + 2 * pad_y
+        self.h = self.font.metrics('linespace') + 2 * pad_y + (0 if kind == 'quiet' else self.LIP)
         super().__init__(master, width=self.w, height=self.h, bg=master.cget('bg'), highlightthickness=0,
                          borderwidth=0, cursor='hand2', takefocus=1, **kw)
-        self.command, self.enabled, self.hovered, self.focused = command, True, False, False
+        self.command, self.enabled, self.hovered, self.focused, self.pressed = command, True, False, False, False
+        # The pressed look first: on_click's release may replace the whole screen.
+        self.bind('<ButtonPress-1>', lambda e: self.set_pressed(True), add='+')
+        self.bind('<ButtonRelease-1>', lambda e: self.set_pressed(False), add='+')
         on_click(self, lambda e: self.invoke())
         self.bind('<Return>', lambda e: self.invoke())
         self.bind('<space>', lambda e: self.invoke())
@@ -240,19 +375,34 @@ class PixelButton(tk.Canvas if tk else object):
     def draw(self):
         self.delete('all')
         w, h = self.w, self.h
+        fill_role, text_role, outline_role = self.KINDS[self.kind]
+        pressed = self.pressed and self.enabled
         if self.kind == 'quiet':
-            colour = (ACCENT_HOVER if self.hovered else self.ink) if self.enabled else FAINT
-        else:
-            if self.focused and self.enabled:
-                rounded(self, 0, 0, w, h, 9, INK)
-            fill = (self.hover_fill if self.hovered else self.fill) if self.enabled else PANEL
-            inset = 2 if self.focused and self.enabled else 0
-            rounded(self, inset, inset, w - inset, h - inset, 8 - inset, fill)
-            colour = self.ink if self.enabled else FAINT
-        self.create_text(w / 2, h / 2, text=self.text, font=self.font, fill=colour)
+            colour = (T.ink if self.hovered or pressed else T.accent) if self.enabled else T.dim
+            self.create_text(w / 2, h / 2 + (1 if pressed else 0), text=self.text, font=self.font, fill=colour)
+            return
+        base = T[fill_role] if self.enabled else T.fill
+        face = T.pressed(base) if pressed else (T.hover(base) if self.hovered else base)
+        face_h, top = h - self.LIP, self.LIP if pressed else 0
+        if self.enabled and not pressed:
+            rounded(self, 0, self.LIP, w, h, face_h / 2, T.lip(base))
+        outline, line = (T[outline_role] if outline_role else ''), 1
+        if self.focused and self.enabled:
+            outline, line = T.ink, 2
+        i = line / 2 if outline else 0
+        rounded(self, i, top + i, w - i, top + face_h - i, face_h / 2 - i, face, outline, line)
+        self.create_text(w / 2, top + face_h / 2, text=self.text, font=self.font,
+                         fill=T[text_role] if self.enabled else T.dim)
+
+    def set_pressed(self, on):
+        self.pressed = on
+        if self.winfo_exists():
+            self.draw()
 
     def set_hover(self, on):
         self.hovered = on and self.enabled
+        if not on:
+            self.pressed = False   # dragged off: releasing now does nothing, so stop looking pressed
         self.draw()
 
     def set_focus(self, on):
@@ -266,7 +416,7 @@ class PixelButton(tk.Canvas if tk else object):
     def set_enabled(self, enabled):
         self.enabled = enabled
         if not enabled:
-            self.hovered = False
+            self.hovered = self.pressed = False
         self.configure(cursor='hand2' if enabled else 'arrow')
         self.draw()
 
@@ -275,11 +425,11 @@ class Indicator(tk.Canvas if tk else object):
     """The round (radio) or square (check) mark in front of an option."""
     def __init__(self, master, kind='radio', size=18):
         super().__init__(master, width=size, height=size, bg=master.cget('bg'), highlightthickness=0, borderwidth=0)
-        self.kind, self.size, self.on, self.colour = kind, size, False, ACCENT
+        self.kind, self.size, self.on = kind, size, False
         self.draw()
 
-    def set(self, on, colour=ACCENT):
-        self.on, self.colour = on, colour
+    def set(self, on):
+        self.on = on
         self.configure(bg=self.master.cget('bg'))
         self.draw()
 
@@ -287,42 +437,88 @@ class Indicator(tk.Canvas if tk else object):
         self.delete('all')
         s = self.size
         if self.kind == 'radio':
-            self.create_oval(1, 1, s - 1, s - 1, outline=self.colour if self.on else LINE_2, width=2)
+            self.create_oval(1, 1, s - 1, s - 1, outline=T.accent if self.on else T.dim, width=2)
             if self.on:
-                self.create_oval(5, 5, s - 5, s - 5, fill=self.colour, outline='')
+                self.create_oval(5, 5, s - 5, s - 5, fill=T.accent, outline='')
+        elif self.on:
+            rounded(self, 0, 0, s, s, R_SMALL, T.accent)
+            self.create_line(s * 0.26, s * 0.52, s * 0.43, s * 0.7, s * 0.76, s * 0.3, fill=T.on_accent,
+                             width=2.2, capstyle='round', joinstyle='round')
         else:
-            rounded(self, 0, 0, s, s, 5, self.colour if self.on else LINE_2)
-            if not self.on:
-                rounded(self, 2, 2, s - 2, s - 2, 3, self.master.cget('bg'))
-            else:
-                self.create_line(s * 0.26, s * 0.52, s * 0.43, s * 0.7, s * 0.76, s * 0.3, fill=ACCENT_INK,
-                                 width=2.2, capstyle='round', joinstyle='round')
+            rounded(self, 1, 1, s - 1, s - 1, R_SMALL, self.master.cget('bg'), T.dim, 2)
 
 
-class OptionTile(tk.Frame if tk else object):
+class OptionTile(Card):
     """A selectable card: a radio mark, a name and a short note. Clicking anywhere on it picks it."""
-    def __init__(self, app, master, name, note, command, note_fg=MUTED, wrap=230):
-        super().__init__(master, bg=PANEL, highlightthickness=1, highlightbackground=LINE, cursor='hand2')
-        head = tk.Frame(self, bg=PANEL); head.pack(fill='x', padx=14, pady=(12, 0))
+    def __init__(self, app, master, name, note, command, note_fg=None, wrap=230):
+        super().__init__(master, pad=(18, 14))
+        head = tk.Frame(self.body, bg=self.fill); head.pack(fill='x')
         self.mark = Indicator(head); self.mark.pack(side='left')
-        self.name = app.label(head, name, app.f_title_small, INK); self.name.pack(side='left', padx=(9, 0))
-        self.note = app.label(self, note, app.f_small, note_fg, wrap=wrap)
-        self.note.pack(anchor='w', padx=14, pady=(6, 12))
-        self.parts = (self, head, self.mark, self.name, self.note)
-        for w in self.parts:
+        self.name = app.label(head, name, app.f_title_small, T.mid); self.name.pack(side='left', padx=(10, 0))
+        self.note = app.label(self.body, note, app.f_small, note_fg or T.mid, wrap=wrap)
+        self.note.pack(anchor='w', pady=(6, 0))
+        for w in (self, self.shape, self.body, head, self.mark, self.name, self.note):
+            w.configure(cursor='hand2')
             on_click(w, lambda e: command())
         self.selected = None
 
-    def set(self, on, colour=ACCENT):
+    def set(self, on):
         if on == self.selected:
             return
         self.selected = on
-        bg = PANEL_2 if on else PANEL
-        for w in self.parts:
-            w.configure(bg=bg)
-        self.configure(highlightbackground=colour if on else LINE)
-        self.mark.set(on, colour)
-        self.name.configure(fg=INK if on else MUTED)
+        self.set_outline(T.accent if on else T.rule, 2 if on else 1)
+        self.mark.set(on)
+        self.name.configure(fg=T.ink if on else T.mid)
+
+
+class ScrollBar(tk.Canvas if tk else object):
+    """A slim scroll bar in the theme's track and thumb colours (native ones ignore colours on macOS).
+    Works like tk.Scrollbar for the widget it scrolls: pass that widget's yview (or xview) as command, and
+    use this bar's set as the widget's yscrollcommand (or xscrollcommand)."""
+    def __init__(self, master, command, orient='vertical', size=10):
+        self.vertical = orient == 'vertical'
+        super().__init__(master, bg=master.cget('bg'), highlightthickness=0, borderwidth=0,
+                         **({'width': size, 'height': 1} if self.vertical else {'width': 1, 'height': size}))
+        self.command, self.lo, self.hi, self.grab = command, 0.0, 1.0, None
+        self.bind('<Configure>', lambda e: self.draw())
+        self.bind('<ButtonPress-1>', self.press)
+        self.bind('<B1-Motion>', self.drag)
+        self.bind('<ButtonRelease-1>', lambda e: setattr(self, 'grab', None))
+
+    def set(self, lo, hi):
+        self.lo, self.hi = float(lo), float(hi)
+        self.draw()
+
+    def get(self):
+        return self.lo, self.hi
+
+    def length(self):
+        return max(1, self.winfo_height() if self.vertical else self.winfo_width())
+
+    def draw(self):
+        self.delete('all')
+        w, h = self.winfo_width(), self.winfo_height()
+        r = min(w, h) / 2
+        rounded(self, 0, 0, w, h, r, T.track)
+        n = self.length()
+        a = self.lo * n
+        b = min(n, max(self.hi * n, a + 2 * r + 8))
+        if self.vertical:
+            rounded(self, 1, a + 1, w - 1, b - 1, r - 1, T.thumb, T.dim)
+        else:
+            rounded(self, a + 1, 1, b - 1, h - 1, r - 1, T.thumb, T.dim)
+
+    def press(self, event):
+        at = (event.y if self.vertical else event.x) / self.length()
+        if self.lo <= at <= self.hi:
+            self.grab = at - self.lo
+        else:
+            self.command('scroll', -1 if at < self.lo else 1, 'pages')
+
+    def drag(self, event):
+        if self.grab is not None:
+            at = (event.y if self.vertical else event.x) / self.length()
+            self.command('moveto', max(0.0, at - self.grab))
 
 
 class CheckRow(tk.Frame if tk else object):
@@ -330,13 +526,13 @@ class CheckRow(tk.Frame if tk else object):
     def __init__(self, app, master, text, command, wrap=760, font=None):
         super().__init__(master, bg=master.cget('bg'), cursor='hand2')
         self.mark = Indicator(self, 'check'); self.mark.pack(side='left', anchor='n', pady=(1, 0))
-        self.text = app.label(self, text, font or app.f_body_strong, INK, wrap=wrap)
+        self.text = app.label(self, text, font or app.f_body_strong, T.ink, wrap=wrap)
         self.text.pack(side='left', padx=(10, 0))
         for w in (self, self.mark, self.text):
             on_click(w, lambda e: command())
 
-    def set(self, on, text=None, colour=ACCENT):
-        self.mark.set(on, colour)
+    def set(self, on, text=None):
+        self.mark.set(on)
         if text is not None:
             self.text.configure(text=text)
 
@@ -346,12 +542,14 @@ class App:
         self.root = tk.Tk()
         self.root.title(APP_NAME)
         self.root.geometry('920x720'); self.root.minsize(840, 660)
-        self.root.configure(bg=BG)
+        T.use(system_theme(self.root))
+        self.root.configure(bg=T.bg)
         try:
             self.icon = tk.PhotoImage(file=str(ASSETS / 'halcyon-icon.png'))
             self.root.iconphoto(True, self.icon)
         except tk.TclError:
             self.icon = None
+        # The system's own interface font everywhere (Segoe UI on Windows, the system font on macOS and Linux).
         families = set(tkfont.families(self.root))
         if sys.platform == 'win32' and 'Segoe UI' in families:
             body = 'Segoe UI'
@@ -368,196 +566,188 @@ class App:
         self.f_body_strong = (body, 13, 'bold')
         self.f_body_big = (body, 15)
         self.f_small = (body, 12)
+        self.f_small_strong = (body, 12, 'bold')
         self.f_tiny = (body, 11)
         self.f_mono = (mono, 11)
         self.events = queue.Queue(); self.busy = False; self.history = []
         self.operation = None; self.folder = None; self.tick = 0
         self.cart = None   # the cart read in the Cartridge tab
+        self.mode = None
+        self.status = ('flag', 'Looking for your Chromatic')
         core.EVENT_HOOK = lambda kind, data: self.events.put(('event', (kind, data)))
 
-        self.build_header()
-        self.build_footer()   # packed before the screen so a short window squeezes the screen, not the footer
-        self.build_scroller()
+        self.build_chrome()
         self.show_home()
         self.root.protocol('WM_DELETE_WINDOW', self.close)
         self.root.after(100, self.poll)
         self.root.after(200, self.animate)
         self.root.after(250, self.animate_smooth)
+        self.root.after(THEME_POLL_MS, self.watch_theme)
+
+    def build_chrome(self):
+        """Everything around the screen: header, footer and the scrolling area the screens are drawn in."""
+        self.build_header()
+        self.build_footer()   # packed before the screen so a short window squeezes the screen, not the footer
+        self.build_scroller()
+
+    # ---------- light and dark ----------
+    def watch_theme(self):
+        """Follow the system's light or dark setting while the window is open. A switch waits while a dialog
+        is open, then the window is drawn again from the tokens."""
+        try:
+            if not self.root.winfo_exists():
+                return   # the window is gone (T is shared, so a closed window must not change it)
+        except tk.TclError:
+            return
+        try:
+            mode = system_theme(self.root)
+            if mode != T.mode and self.can_repaint():
+                self.apply_theme(mode)
+        finally:
+            self.root.after(THEME_POLL_MS, self.watch_theme)
+
+    def can_repaint(self):
+        if Modal.depth or self.root.grab_current() is not None:
+            return False
+        return not any(isinstance(w, tk.Toplevel) for w in self.root.winfo_children())
+
+    def apply_theme(self, mode):
+        T.use(mode)
+        self.root.configure(bg=T.bg)
+        for child in self.root.winfo_children():
+            child.destroy()
+        self.scroller_asks = self.screen_layout = None
+        self.build_chrome()
+        self.redraw()
+
+    def redraw(self):
+        """Draw the current screen again (after a light or dark switch); what it shows is kept."""
+        screens = {'library': self.show_library, 'cartridge': self.show_cartridge,
+                   'running': lambda: self.show_running(again=True), 'finished': self.show_result}
+        screens.get(self.mode, self.show_home)()
 
     # ---------- shared pieces ----------
-    def label(self, master, text='', font=None, fg=INK, bg=None, wrap=0, **kw):
-        return tk.Label(master, text=text, font=font or self.f_body, fg=fg, bg=bg or master['bg'],
+    def label(self, master, text='', font=None, fg=None, bg=None, wrap=0, **kw):
+        return tk.Label(master, text=text, font=font or self.f_body, fg=fg or T.ink, bg=bg or master['bg'],
                         wraplength=wrap, justify='left', anchor='w', **kw)
 
     def button(self, master, text, command, kind='secondary'):
         return PixelButton(master, text, command, self.f_button, kind)
 
-    def link(self, master, text, command, fg=MUTED, font=None, hover=ACCENT):
+    def link(self, master, text, command, fg=None, font=None, hover=None):
+        fg, hover = fg or T.mid, hover or T.accent
         link = self.label(master, text, font or self.f_small, fg, cursor='hand2')
         on_click(link, lambda e: command())
         link.bind('<Enter>', lambda e: link.configure(fg=hover))
         link.bind('<Leave>', lambda e: link.configure(fg=fg))
         return link
 
-    def eyebrow(self, master, text, colour=ACCENT, pady=(16, 7)):
-        """A small capitalised section heading."""
+    def eyebrow(self, master, text, pady=(18, 8)):
+        """A small capitalised section heading with a hairline after it."""
         row = tk.Frame(master, bg=master['bg']); row.pack(fill='x', pady=pady)
-        self.label(row, text.upper(), self.f_eyebrow, colour).pack(side='left')
-        tk.Frame(row, bg=LINE, height=1).pack(side='left', fill='x', expand=True, padx=(12, 0), pady=(2, 0))
+        self.label(row, text.upper(), self.f_eyebrow, T.dim).pack(side='left')
+        tk.Frame(row, bg=T.rule, height=1).pack(side='left', fill='x', expand=True, padx=(12, 0), pady=(2, 0))
         return row
 
-    def card(self, master, accent=None, bg=PANEL, **pack):
-        """A flat panel with a hairline edge; accent adds a coloured strip down its left side.
-        Returns the frame to put things in."""
-        outer = tk.Frame(master, bg=bg, highlightthickness=1, highlightbackground=LINE)
-        outer.pack(**({'fill': 'x', 'pady': 5} | pack))
-        if accent:
-            tk.Frame(outer, bg=accent, width=4).pack(side='left', fill='y')
-        return outer
+    def card(self, master, outline=None, line=1, pad=(20, 16), **pack):
+        """A rounded card; returns the frame to put things in."""
+        card = Card(master, outline=outline, line=line, pad=pad)
+        card.pack(**({'fill': 'x', 'pady': 5} | pack))
+        return card.body
 
-    def action_card(self, master, title, text, title_colour=INK, accent=None, wrap=560, **pack):
-        """A card with a title and a sentence on the left; returns (card, the frame for buttons on the right)."""
-        tile = self.card(master, accent, **pack)
-        words = tk.Frame(tile, bg=PANEL); words.pack(side='left', fill='x', expand=True, padx=18, pady=13)
-        self.label(words, title, self.f_title, title_colour).pack(anchor='w')
-        self.label(words, text, self.f_body, MUTED, wrap=wrap).pack(anchor='w', pady=(4, 0))
-        buttons = tk.Frame(tile, bg=PANEL); buttons.pack(side='right', padx=(0, 18))
-        return tile, buttons, words
+    def action_card(self, master, title, text, wrap=560, **pack):
+        """A card with a title and a sentence on the left; returns (card body, the frame for buttons, the words)."""
+        body = self.card(master, **pack)
+        words = tk.Frame(body, bg=T.surface); words.pack(side='left', fill='x', expand=True)
+        self.label(words, title, self.f_title, T.ink).pack(anchor='w')
+        self.label(words, text, self.f_body, T.mid, wrap=wrap).pack(anchor='w', pady=(4, 0))
+        buttons = tk.Frame(body, bg=T.surface); buttons.pack(side='right', padx=(16, 0))
+        return body, buttons, words
 
-    def column_cards(self, master, cards, stripe=False):
-        """Cards side by side, each with a title, a sentence and a button under them. Returns {key: button}."""
+    def column_cards(self, master, cards):
+        """Cards side by side, each with a title and a button over a sentence. Returns {key: button}."""
         row = tk.Frame(master, bg=master['bg']); row.pack(fill='x', pady=5)
         buttons = {}
-        for column, (key, title, text, colour, label, command) in enumerate(cards):
+        for column, (key, title, text, label, command) in enumerate(cards):
             row.columnconfigure(column, weight=1, uniform='cards')
-            tile = tk.Frame(row, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
+            tile = Card(row)
             tile.grid(row=0, column=column, sticky='nsew', padx=(0 if column == 0 else 5, 5 if column < len(cards) - 1 else 0))
-            if stripe:
-                tk.Frame(tile, bg=colour, height=3).pack(fill='x')
-            head = tk.Frame(tile, bg=PANEL); head.pack(fill='x', padx=(18, 14), pady=(12, 0))
-            self.label(head, title, self.f_title, colour).pack(side='left')
+            head = tk.Frame(tile.body, bg=T.surface); head.pack(fill='x')
+            self.label(head, title, self.f_title, T.ink).pack(side='left')
             buttons[key] = self.button(head, label, command)
             buttons[key].pack(side='right')
-            self.label(tile, text, self.f_body, MUTED, wrap=370).pack(anchor='w', padx=18, pady=(2, 14))
+            self.label(tile.body, text, self.f_body, T.mid, wrap=360).pack(anchor='w', pady=(4, 0))
         return buttons
 
-    def notice(self, master, text, colour=AMBER, title=None, wrap=780):
-        """A tinted note with a coloured edge: warnings (amber) and information (blue)."""
-        box = self.card(master, colour, bg=PANEL)
-        inner = tk.Frame(box, bg=PANEL); inner.pack(side='left', fill='x', expand=True, padx=16, pady=11)
+    def notice(self, master, text, role=None, title=None, wrap=780):
+        """A note in a card: a warning (role 'flag': outlined and titled in the warning colour) or information."""
+        inner = self.card(master, T[role] if role else None, 2 if role else 1, pad=(20, 14))
         if title:
-            self.label(inner, title, self.f_title_small, colour).pack(anchor='w')
-        self.label(inner, text, self.f_body, INK if title else MUTED, wrap=wrap).pack(anchor='w', pady=(3 if title else 0, 0))
+            self.label(inner, title, self.f_title_small, T[role] if role else T.ink).pack(anchor='w')
+        self.label(inner, text, self.f_body, T.ink if title else T.mid, wrap=wrap).pack(anchor='w', pady=(4 if title else 0, 0))
         return inner
 
-    def screen_title(self, title, back=None, colour=INK, subtitle=None, extra=()):
-        """The heading row of a screen: title (and subtitle) on the left, BACK and other buttons on the right."""
-        top = tk.Frame(self.screen, bg=BG); top.pack(fill='x', pady=(6, 4))
-        words = tk.Frame(top, bg=BG); words.pack(side='left', fill='x', expand=True)
-        heading = self.label(words, title, self.f_display, colour); heading.pack(anchor='w')
+    def screen_title(self, title, back=None, subtitle=None, extra=()):
+        """The heading row of a screen: title (and subtitle) on the left, Back and other buttons on the right."""
+        top = tk.Frame(self.screen, bg=T.bg); top.pack(fill='x', pady=(6, 4))
+        words = tk.Frame(top, bg=T.bg); words.pack(side='left', fill='x', expand=True)
+        heading = self.label(words, title, self.f_display, T.ink); heading.pack(anchor='w')
         if subtitle:
-            self.label(words, subtitle, self.f_body_big, MUTED, wrap=640).pack(anchor='w', pady=(4, 0))
+            self.label(words, subtitle, self.f_body_big, T.mid, wrap=640).pack(anchor='w', pady=(4, 0))
         if back:
             self.button(top, '← Back', back).pack(side='right', anchor='n', pady=(4, 0))
         for text, command in extra:
             self.button(top, text, command).pack(side='right', anchor='n', pady=(4, 0), padx=(0, 8))
         return heading
 
-    def set_status(self, colour, text):
-        """The pill in the header: a coloured dot and a few words about what's going on."""
-        self.status_colour = colour
-        self.status_dot.delete('all')
-        self.status_dot.create_oval(2, 2, 10, 10, fill=colour, outline='')
-        self.status_text.configure(text=text)
+    def set_status(self, role, text):
+        """The pill in the header: a few words about what is going on, coloured by state (a theme role:
+        'up' ready or done, 'flag' needs you, 'down' stopped, 'accent' working, 'mid' just the screen's name)."""
+        self.status = (role, text)
+        self.status_pill.set(role, text)
 
     def build_header(self):
-        bar = tk.Frame(self.root, bg=BG)
+        bar = tk.Frame(self.root, bg=T.bg)
         bar.pack(fill='x', padx=28, pady=(20, 0))
         try:
             self.logo = tk.PhotoImage(file=str(ASSETS / 'halcyon-mark.png'))
-            tk.Label(bar, image=self.logo, bg=BG).pack(side='left', padx=(0, 14))
+            tk.Label(bar, image=self.logo, bg=T.bg).pack(side='left', padx=(0, 14))
         except tk.TclError:
             self.logo = None
-        words = tk.Frame(bar, bg=BG); words.pack(side='left')
-        name = tk.Frame(words, bg=BG); name.pack(anchor='w')
-        self.label(name, 'Project Halcyon', self.f_title, INK).pack(side='left')
-        self.label(name, ' Installer', self.f_title, MUTED).pack(side='left')
-        self.label(words, 'Version %s · bundles %s firmware' % (core.INSTALLER_VERSION, FIRMWARE), self.f_tiny,
-                   FAINT).pack(anchor='w', pady=(2, 0))
-        self.status_box = tk.Frame(bar, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
-        self.status_box.pack(side='right')
-        self.status_dot = tk.Canvas(self.status_box, width=12, height=12, bg=PANEL, highlightthickness=0)
-        self.status_dot.pack(side='left', padx=(12, 8), pady=8)
-        self.status_text = self.label(self.status_box, '', self.f_small, INK, PANEL)
-        self.status_text.pack(side='left', padx=(0, 14), pady=6)
-        self.set_status(AMBER, 'Looking for your Chromatic…')
-        tk.Frame(self.root, bg=LINE, height=1).pack(fill='x', padx=28, pady=(16, 0))
+        name = tk.Frame(bar, bg=T.bg); name.pack(side='left')
+        self.label(name, 'Project Halcyon', self.f_title, T.ink).pack(side='left')
+        self.label(name, ' Installer', self.f_title, T.mid).pack(side='left')
+        self.status_pill = Pill(bar, self.f_small_strong)
+        self.status_pill.pack(side='right')
+        self.set_status(*self.status)
+        tk.Frame(self.root, bg=T.rule, height=1).pack(fill='x', padx=28, pady=(16, 0))
 
     def build_footer(self):
-        bar = tk.Frame(self.root, bg=BG); bar.pack(fill='x', side='bottom', padx=28, pady=(8, 14))
-        for text, command in [('Installation & recovery', lambda: webbrowser.open(DOCS)),
-                              ('Source code', lambda: webbrowser.open(SOURCE)),
-                              ('Credits', self.show_credits)]:
-            self.link(bar, text, command).pack(side='left', padx=(0, 20))
+        bar = tk.Frame(self.root, bg=T.bg); bar.pack(fill='x', side='bottom', padx=28, pady=(8, 14))
+        self.link(bar, 'Installation & recovery', lambda: webbrowser.open(DOCS)).pack(side='left')
         self.link(bar, 'Copy log', self.copy_log).pack(side='right')
-        tk.Frame(self.root, bg=LINE, height=1).pack(fill='x', side='bottom', padx=28)
-
-    def show_credits(self):
-        """Who made what: Halcyon is a fork, and the installer and firmware it bundles are other people's work."""
-        win = tk.Toplevel(self.root); win.title('Credits'); win.configure(bg=BG); win.transient(self.root)
-        win.resizable(False, False)
-        body = tk.Frame(win, bg=BG); body.pack(fill='both', expand=True, padx=24, pady=(20, 8))
-        self.label(body, 'Credits', self.f_display, INK).pack(anchor='w')
-        self.label(body, 'Project Halcyon is an independent community fork. It is not made, endorsed or supported '
-                   'by ModRetro.', self.f_body, MUTED, wrap=520).pack(anchor='w', pady=(4, 6))
-        for title, text, links in [
-                ('Magic Trick by Ryan Sag', 'This installer, its safety checks and the firmware it installs today '
-                 'come from Magic Trick (GPL-3.0). Halcyon starts from Magic Trick 1.0 beta.',
-                 [('Magic Trick on GitHub', MAGIC_TRICK), ('Support Magic Trick\'s author', MAGIC_TRICK_KOFI)]),
-                ('ChroMagic by CursedToast', 'The firmware Magic Trick is built on, and the ChroMagic 1.0.1 FPGA '
-                 'image the installer uses for safe FPGA writes and uninstalls. The Windows and Linux FPGA '
-                 'programmer comes from ChroMagician.', [('ChroMagic on GitHub', CHROMAGIC)]),
-                ('ModRetro', 'Open-sourced the Chromatic\'s MCU firmware and FPGA design.', []),
-                ('MiSTer cores and SameBoy', 'Game Boy, SMS / Game Gear, NES and Atari Lynx cores, and the boot '
-                 'ROM sources.', []),
-                ('Bundled tools', 'esptool, openFPGALoader and FFmpeg, each under its own license. Box art: '
-                 'ScreenScraper via the MiSTer Artwork Pack by chipster6502. Cheats: the libretro cheat '
-                 'database.', [])]:
-            box = self.card(body)
-            inner = tk.Frame(box, bg=PANEL); inner.pack(fill='x', padx=16, pady=12)
-            self.label(inner, title, self.f_title_small, INK).pack(anchor='w')
-            self.label(inner, text, self.f_small, MUTED, wrap=500).pack(anchor='w', pady=(3, 0))
-            if links:
-                row = tk.Frame(inner, bg=PANEL); row.pack(anchor='w', pady=(6, 0))
-                for text, url in links:
-                    self.link(row, text + ' ↗', lambda u=url: webbrowser.open(u), ACCENT,
-                              hover=ACCENT_HOVER).pack(side='left', padx=(0, 16))
-        self.label(body, 'Full provenance is in NOTICE and CREDITS.md in the source.', self.f_small, FAINT,
-                   wrap=520).pack(anchor='w', pady=(8, 0))
-        row = tk.Frame(win, bg=BG); row.pack(fill='x', padx=24, pady=(4, 18))
-        self.button(row, 'Close', win.destroy).pack(side='right')
-        self.link(row, 'Project Halcyon on GitHub ↗', lambda: webbrowser.open(HALCYON), ACCENT,
-                  hover=ACCENT_HOVER).pack(side='left')
-        win.bind('<Escape>', lambda e: win.destroy())
+        tk.Frame(self.root, bg=T.rule, height=1).pack(fill='x', side='bottom', padx=28)
 
     def build_scroller(self):
         """self.screen sits in a canvas that scrolls when the window is shorter than the screen's content.
         The canvas asks for the content's size, so fit_window still grows the window to fit; when the
         window is taller, the screen is stretched to fill it, as before (logs and lists expand)."""
-        holder = tk.Frame(self.root, bg=BG)
+        holder = tk.Frame(self.root, bg=T.bg)
         holder.pack(fill='both', expand=True, padx=28, pady=(10, 0))
-        self.scroller = tk.Canvas(holder, bg=BG, highlightthickness=0, borderwidth=0, yscrollincrement=16)
-        self.scroll_bar = tk.Scrollbar(holder, orient='vertical', command=self.scroller.yview)
+        self.scroller = tk.Canvas(holder, bg=T.bg, highlightthickness=0, borderwidth=0, yscrollincrement=16)
+        self.scroll_bar = ScrollBar(holder, self.scroller.yview)
         self.scroller.configure(yscrollcommand=self.scroll_bar.set)
         self.scroller.pack(side='left', fill='both', expand=True)
-        self.screen = tk.Frame(self.scroller, bg=BG)
+        self.screen = tk.Frame(self.scroller, bg=T.bg)
         self.screen_item = self.scroller.create_window(0, 0, window=self.screen, anchor='nw')
         self.scroll_shown = False
         self.screen.bind('<Configure>', lambda e: self.layout_screen())
         self.scroller.bind('<Configure>', lambda e: self.layout_screen())
-        self.root.bind_all('<MouseWheel>', self.wheel, add='+')
-        self.root.bind_all('<Button-4>', self.wheel, add='+')   # Linux (X11) wheel
-        self.root.bind_all('<Button-5>', self.wheel, add='+')
+        if not getattr(self, 'wheel_bound', False):   # once: the scroller is built again after a theme switch
+            self.wheel_bound = True
+            self.root.bind_all('<MouseWheel>', self.wheel, add='+')
+            self.root.bind_all('<Button-4>', self.wheel, add='+')   # Linux (X11) wheel
+            self.root.bind_all('<Button-5>', self.wheel, add='+')
 
     def layout_screen(self):
         need_w, need_h = self.screen.winfo_reqwidth(), self.screen.winfo_reqheight()
@@ -608,43 +798,39 @@ class App:
     # ---------- home ----------
     def show_home(self):
         self.clear(); self.mode = 'home'
-        self.label(self.screen, 'Six systems, one Chromatic.', self.f_display, INK).pack(anchor='w', pady=(4, 0))
-        self.label(self.screen, 'Game Boy, Game Boy Color, Game Gear, Master System, NES and Atari Lynx. '
-                   'What would you like to do?', self.f_body_big, MUTED, wrap=840).pack(anchor='w', pady=(2, 10))
-        warning = self.notice(self.screen, 'It rewrites your Chromatic\'s MCU and FPGA firmware, isn\'t made or '
-                              'supported by ModRetro and may void your warranty. Read "Installation & recovery" first, '
-                              'and keep the backup folder from your first install somewhere safe (not a cloud folder).',
-                              AMBER, 'Beta firmware, installed at your own risk', wrap=800)
+        warning = self.notice(self.screen, 'Installing rewrites your Chromatic\'s MCU and FPGA firmware. Project '
+                              'Halcyon isn\'t made or supported by ModRetro, and installing it may void your warranty. '
+                              'Read "Installation & recovery" first, and keep the backup folder from your first install '
+                              'somewhere safe (not a cloud folder).',
+                              'flag', 'Beta firmware, installed at your own risk', wrap=800)
         if sys.platform == 'win32':
             self.label(warning, 'Windows: before your first install, install ModRetro\'s Chromatic Firmware Updater, '
-                       'run its USB driver setup once, then close it completely.', self.f_body, MUTED,
+                       'run its USB driver setup once, then close it completely.', self.f_body, T.mid,
                        wrap=780).pack(anchor='w', pady=(6, 0))
         self.consent = getattr(self, 'consent', False)
         self.check = CheckRow(self, warning, 'I\'ve backed up my SD card and I accept the risk',
                               self.toggle_consent, font=self.f_body_strong)
-        self.check.pack(anchor='w', pady=(10, 0))
+        self.check.pack(anchor='w', pady=(12, 0))
         self.draw_consent()
-        self.eyebrow(self.screen, 'Firmware', pady=(14, 6))
+        self.eyebrow(self.screen, 'Firmware', pady=(16, 6))
         self.tiles = {}
-        _, buttons, words = self.action_card(self.screen, 'Install or update', 'Put the firmware on your '
-                                             'Chromatic, or update it. Works from stock or ChroMagic firmware. About '
-                                             '15 minutes.', ACCENT, ACCENT, wrap=620)
-        self.label(words, FIRMWARE_NOTE, self.f_small, FAINT, wrap=620).pack(anchor='w', pady=(4, 0))
+        _, buttons, _ = self.action_card(self.screen, 'Install or update', 'Put ' + PRODUCT + ' on your Chromatic, '
+                                         'or update it. Works from stock or ChroMagic firmware. Takes about 15 '
+                                         'minutes.', wrap=620)
         self.tiles['install'] = self.button(buttons, 'Install', lambda: self.begin('install'), 'primary')
         self.tiles['install'].pack(side='right')
         self.tiles.update(self.column_cards(self.screen, [
-            ('uninstall', 'Uninstall', 'Back to the firmware you had before Magic Trick 1.0. ModRetro\'s updater '
-             'can then take you to stock.', INK, 'Uninstall', lambda: self.begin('uninstall')),
-            ('restore', 'Restore backup', 'Won\'t start, or something went wrong? Puts back the backup from your '
-             'first install.', INK, 'Restore', lambda: self.begin('restore'))]))
-        self.eyebrow(self.screen, 'Games and carts', pady=(14, 6))
+            ('uninstall', 'Uninstall', 'Puts back the firmware you had before your first install. ModRetro\'s '
+             'updater can then take you to stock.', 'Uninstall', lambda: self.begin('uninstall')),
+            ('restore', 'Restore backup', 'If the Chromatic won\'t start or an install stopped, this puts back the '
+             'backup from your first install.', 'Restore', lambda: self.begin('restore'))]))
+        self.eyebrow(self.screen, 'Games and carts', pady=(16, 6))
         cards = [('library', 'SD card library', 'Add games, box art, cheats and clips to your SD card. No '
-                  'firmware change, so no backup needed.', LILAC, 'Open', self.show_library)]
+                  'firmware change, so no backup needed.', 'Open', self.show_library)]
         if CARTRIDGE:
             cards.append(('cartridge', 'Cartridge', 'Put games for all six systems on a rewritable Game Boy cart, '
-                          'with box art. They play without an SD card.',
-                          AMBER, 'Open', self.show_cartridge))
-        self.column_cards(self.screen, cards, stripe=True)
+                          'with box art. They play without an SD card.', 'Open', self.show_cartridge))
+        self.column_cards(self.screen, cards)
         self.refresh_device()
         self.fit_window()
 
@@ -653,23 +839,23 @@ class App:
         if self.busy:
             return
         self.clear(); self.mode = 'library'
-        self.set_status(LILAC, 'SD card library')
+        self.set_status('mid', 'SD card library')
         self.route = getattr(self, 'route', 'folder')
         self.replace = getattr(self, 'replace', False)
         self.screen_title('SD card library', self.show_home, subtitle='Add games, box art, cheats and gameplay clips. '
                           'Everything goes in the right folder with the right name. Nothing on the card is deleted '
                           'unless you use Remove games.')
-        self.eyebrow(self.screen, 'Step 1 · How to reach your SD card', LILAC)
-        routes = tk.Frame(self.screen, bg=BG); routes.pack(fill='x')
+        self.eyebrow(self.screen, 'Step 1: How to reach your SD card')
+        routes = tk.Frame(self.screen, bg=T.bg); routes.pack(fill='x')
         self.route_rows = {}
         for column, (key, name, note) in enumerate(ROUTES):
             routes.columnconfigure(column, weight=1, uniform='routes')
             tile = OptionTile(self, routes, name, note, lambda k=key: self.pick_route(k),
-                              AMBER if key == 'usb' else MUTED)
+                              T.flag if key == 'usb' else None)
             tile.grid(row=0, column=column, sticky='nsew', padx=(0 if column == 0 else 5, 0 if column == 2 else 5))
             self.route_rows[key] = tile
         self.draw_routes()
-        self.eyebrow(self.screen, 'Step 2 · What to do', LILAC)
+        self.eyebrow(self.screen, 'Step 2: What to do')
         for key, title, text, buttons in [
                 ('games', 'Add games', 'Pick game files (.gb .gbc .gg .sms .nes .lnx) or a folder of them. Zip files are '
                  'fine. No need to sort them: each game is put in its system\'s folder for you.',
@@ -686,8 +872,8 @@ class App:
                  'saves and save states stay on the card.', [('Choose', None)])]:
             _, row, words = self.action_card(self.screen, title, text, wrap=520)
             if key == 'previews':
-                self.link(words, 'How do I get clips? →', self.clips_help, ACCENT, self.f_small,
-                          ACCENT_HOVER).pack(anchor='w', pady=(6, 0))
+                self.link(words, 'How do I get clips?', self.clips_help, T.accent, self.f_small,
+                          T.ink).pack(anchor='w', pady=(6, 0))
             for label, pick in reversed(buttons):
                 self.button(row, label, (lambda k=key, p=pick: self.begin_library(k, p)),
                             'primary' if key == 'covers' else 'secondary').pack(side='right', padx=(8, 0))
@@ -720,14 +906,14 @@ class App:
 
     def draw_routes(self):
         for key, tile in self.route_rows.items():
-            tile.set(key == self.route, LILAC)
+            tile.set(key == self.route)
 
     def toggle_replace(self):
         self.replace = not self.replace
         self.draw_replace()
 
     def draw_replace(self):
-        self.replace_box.set(self.replace, colour=LILAC)
+        self.replace_box.set(self.replace)
 
     def begin_library(self, operation, pick):
         if self.busy:
@@ -788,26 +974,52 @@ class App:
         answer['done'].wait()
         return answer['paths']
 
+    def field(self, master, variable):
+        """A one-line text box in a rounded outline: dim at rest (3:1 or more against the card), teal while typing."""
+        card = Card(master, outline=T.dim, pad=(18, 8))
+        entry = tk.Entry(card.body, textvariable=variable, font=self.f_body_big, bg=T.surface, fg=T.ink,
+                         insertbackground=T.ink, relief='flat', highlightthickness=0, borderwidth=0,
+                         selectbackground=T.accent, selectforeground=T.on_accent)
+        entry.pack(fill='x', ipady=4)
+        entry.bind('<FocusIn>', lambda e: card.set_outline(T.accent, 2), add='+')
+        entry.bind('<FocusOut>', lambda e: card.set_outline(T.dim, 1), add='+')
+        return card, entry
+
+    def list_card(self, master, horizontal=False, **options):
+        """A list in a rounded outline with slim scroll bars. Returns (card, listbox)."""
+        card = Card(master, outline=T.dim, pad=(14, 12))
+        box = tk.Listbox(card.body, activestyle='none', relief='flat', highlightthickness=0, borderwidth=0,
+                         bg=T.surface, fg=T.ink, selectbackground=T.accent, selectforeground=T.on_accent,
+                         exportselection=False, **options)
+        bar = ScrollBar(card.body, box.yview); box.configure(yscrollcommand=bar.set)
+        if horizontal:
+            across = ScrollBar(card.body, box.xview, 'horizontal'); box.configure(xscrollcommand=across.set)
+            across.pack(side='bottom', fill='x', pady=(6, 0))
+        bar.pack(side='right', fill='y', padx=(8, 0))
+        box.pack(side='left', fill='both', expand=True)
+        return card, box
+
     def pick_games(self, games, answer):
         """Pick games to delete: a filter box and a multi-select list, then a confirmation."""
         rows = sorted(((library.SYSTEM_NAMES.get(system, system), Path(path).name, path)
                        for path, _, system in games), key=lambda r: (r[0], r[1].lower()))
-        win = tk.Toplevel(self.root); win.title('Remove games'); win.configure(bg=BG); win.transient(self.root)
-        self.label(win, 'Remove games', self.f_display, INK).pack(anchor='w', padx=20, pady=(18, 2))
+        win = tk.Toplevel(self.root); win.title('Remove games'); win.configure(bg=T.bg); win.transient(self.root)
+        self.label(win, 'Remove games', self.f_display, T.ink).pack(anchor='w', padx=22, pady=(18, 2))
         self.label(win, 'Pick the games to delete. Click to select or unselect; you can pick several. Type to filter.',
-                   self.f_body, MUTED, wrap=620).pack(anchor='w', padx=20, pady=(0, 10))
+                   self.f_body, T.mid, wrap=620).pack(anchor='w', padx=22, pady=(0, 10))
         search = tk.StringVar()
-        entry = tk.Entry(win, textvariable=search, font=self.f_body_big, bg=PANEL, fg=INK, insertbackground=INK,
-                         relief='flat', highlightthickness=1, highlightbackground=LINE_2, highlightcolor=ACCENT)
-        entry.pack(fill='x', padx=20, ipady=6)
-        frame = tk.Frame(win, bg=BG); frame.pack(fill='both', expand=True, padx=20, pady=10)
-        box = tk.Listbox(frame, selectmode='multiple', activestyle='none', font=self.f_body, width=70, height=18,
-                         bg=PANEL, fg=INK, selectbackground=RED, selectforeground='#2a0a0d', relief='flat',
-                         highlightthickness=1, highlightbackground=LINE, exportselection=False)
-        bar = tk.Scrollbar(frame, command=box.yview); box.configure(yscrollcommand=bar.set)
-        box.pack(side='left', fill='both', expand=True); bar.pack(side='right', fill='y')
-        count = self.label(win, '', self.f_body_strong, MUTED); count.pack(anchor='w', padx=20)
+        field, entry = self.field(win, search)
+        field.pack(fill='x', padx=22)
+        frame = tk.Frame(win, bg=T.bg); frame.pack(fill='both', expand=True, padx=22, pady=10)
+        card, box = self.list_card(frame, selectmode='multiple', font=self.f_body, width=70, height=18)
+        box.configure(selectbackground=T.down, selectforeground=T.on_accent)   # these are about to be deleted
+        card.pack(fill='both', expand=True)
+        empty = self.label(card.body, '', self.f_body, T.mid, bg=T.surface)   # shown over the list when nothing matches
+        count = self.label(win, '', self.f_body_strong, T.mid); count.pack(anchor='w', padx=22)
         picked, shown = set(), []
+
+        def counted():
+            count.configure(text='%d selected' % len(picked), fg=T.down if picked else T.mid)
 
         def refresh(*_):
             words = search.get().lower().split()
@@ -817,13 +1029,19 @@ class App:
                 box.insert('end', '  %-15s %s' % (system, name))
                 if path in picked:
                     box.selection_set(i)
-            count.configure(text='%d selected' % len(picked), fg=RED if picked else MUTED)
+            if shown:
+                empty.place_forget()
+            else:
+                empty.configure(text='No games match "%s". Clear the filter to see all %d.' % (search.get().strip(),
+                                                                                              len(rows)))
+                empty.place(x=8, y=8)
+            counted()
 
         def toggled(_):
             visible = {r[2] for r in shown}
             chosen = {shown[i][2] for i in box.curselection()}
             picked.difference_update(visible - chosen); picked.update(chosen)
-            count.configure(text='%d selected' % len(picked), fg=RED if picked else MUTED)
+            counted()
 
         def finish(paths):
             answer['paths'] = paths; answer['done'].set()
@@ -831,6 +1049,7 @@ class App:
 
         def delete():
             if not picked:
+                messagebox.showinfo('Remove games', 'Click the games to delete first.', parent=win)
                 return
             names = [r[1] for r in rows if r[2] in picked]
             listing = '\n'.join('• ' + n for n in names[:8]) + ('\n…and %d more' % (len(names) - 8) if len(names) > 8 else '')
@@ -841,7 +1060,7 @@ class App:
                 finish([r[2] for r in rows if r[2] in picked])
 
         search.trace_add('write', refresh); box.bind('<<ListboxSelect>>', toggled)
-        row = tk.Frame(win, bg=BG); row.pack(anchor='e', padx=20, pady=(4, 18))
+        row = tk.Frame(win, bg=T.bg); row.pack(anchor='e', padx=22, pady=(4, 18))
         self.button(row, 'Cancel', lambda: finish([])).pack(side='left', padx=(0, 10))
         self.button(row, 'Delete', delete, 'danger').pack(side='left')
         win.protocol('WM_DELETE_WINDOW', lambda: finish([]))
@@ -902,23 +1121,30 @@ class App:
 
     def ask_text(self, title, prompt, parent=None):
         """A one-line question in the installer's own style (Tk's simpledialog fails on some Mac Tk builds)."""
-        win = tk.Toplevel(self.root); win.title(title); win.configure(bg=BG); win.transient(self.root)
+        win = tk.Toplevel(self.root); win.title(title); win.configure(bg=T.bg); win.transient(self.root)
         win.resizable(False, False)
-        self.label(win, title, self.f_title, INK).pack(anchor='w', padx=22, pady=(18, 0))
-        self.label(win, prompt, self.f_body, MUTED, wrap=460).pack(anchor='w', padx=22, pady=(6, 12))
+        self.label(win, title, self.f_title, T.ink).pack(anchor='w', padx=22, pady=(18, 0))
+        self.label(win, prompt, self.f_body, T.mid, wrap=460).pack(anchor='w', padx=22, pady=(6, 12))
         value = tk.StringVar()
-        entry = tk.Entry(win, textvariable=value, font=self.f_body_big, bg=PANEL, fg=INK, insertbackground=INK,
-                         relief='flat', highlightthickness=1, highlightbackground=LINE_2, highlightcolor=ACCENT)
-        entry.pack(fill='x', padx=22, ipady=6)
+        field, entry = self.field(win, value)
+        field.pack(fill='x', padx=22)
+        problem = self.label(win, '', self.f_body, T.down, wrap=460)
+        problem.pack(anchor='w', padx=22, pady=(6, 0))
         answer = {'text': None}
 
         def finish(text):
             answer['text'] = text
             win.grab_release(); win.destroy()
-        row = tk.Frame(win, bg=BG); row.pack(anchor='e', padx=22, pady=(16, 18))
+
+        def ok(*_):
+            if value.get().strip():
+                finish(value.get().strip())
+            else:
+                problem.configure(text='Nothing typed yet. Type it in, or press Cancel.')
+        row = tk.Frame(win, bg=T.bg); row.pack(anchor='e', padx=22, pady=(10, 18))
         self.button(row, 'Cancel', lambda: finish(None)).pack(side='left', padx=(0, 10))
-        self.button(row, 'OK', lambda: finish(value.get().strip() or None), 'primary').pack(side='left')
-        entry.bind('<Return>', lambda e: finish(value.get().strip() or None))
+        self.button(row, 'OK', ok, 'primary').pack(side='left')
+        entry.bind('<Return>', ok)
         win.bind('<Escape>', lambda e: finish(None))
         win.protocol('WM_DELETE_WINDOW', lambda: finish(None))
         win.update_idletasks()
@@ -965,7 +1191,7 @@ class App:
         self.draw_consent()
 
     def draw_consent(self):
-        self.check.set(self.consent, colour=GREEN)
+        self.check.set(self.consent)
 
     def refresh_device(self):
         """Home screen only: show whether a Chromatic is connected. Listing ports doesn't touch the device."""
@@ -977,12 +1203,12 @@ class App:
             ports = []
         self.ports = ports
         if len(ports) == 1:
-            dot, text = GREEN, 'Chromatic connected · ' + Path(ports[0]).name
+            role, text = 'up', 'Chromatic connected on ' + Path(ports[0]).name
         elif len(ports) > 1:
-            dot, text = AMBER, 'Unplug all but one Chromatic'
+            role, text = 'flag', 'Unplug all but one Chromatic'
         else:
-            dot, text = AMBER, 'Plug in and switch on your Chromatic'
-        self.set_status(dot, text)
+            role, text = 'flag', 'Plug in and switch on your Chromatic'
+        self.set_status(role, text)
         for key in ('install', 'uninstall'):
             self.tiles[key].set_enabled(len(ports) == 1)
         self.tiles['restore'].set_enabled(len(ports) <= 1)
@@ -1015,13 +1241,13 @@ class App:
                 'computer (or a USB drive) is safer.\n\nUse this folder anyway?')):
             return
         if operation == 'install':
-            question = ('Install Magic Trick ' + core.RELEASE + '?\n\nThe installer backs up your MCU first, then writes '
-                        'Magic Trick. It takes about 15 minutes. Some steps retry a few times; that\'s normal. Keep '
+            question = ('Install ' + PRODUCT + '?\n\nThe installer backs up your MCU first, then writes the new '
+                        'firmware. It takes about 15 minutes. Some steps retry a few times; that\'s normal. Keep '
                         'the Chromatic on and plugged in. Your SD card isn\'t touched.')
         else:
-            question = ('Uninstall Magic Trick?\n\nThe installer backs up your MCU, puts back the ChroMagic FPGA and '
-                        'switches back to the firmware you had before Magic Trick 1.0. About 10 minutes. To return '
-                        'fully to stock afterwards, use ModRetro\'s official updater.')
+            question = ('Uninstall Project Halcyon?\n\nThe installer backs up your MCU, puts back the ChroMagic FPGA '
+                        'and switches back to the firmware you had before your first install. About 10 minutes. To '
+                        'return fully to stock afterwards, use ModRetro\'s official updater.')
         if not messagebox.askyesno('Project Halcyon', question):
             return
         port = self.ports[0]
@@ -1029,10 +1255,10 @@ class App:
         self.run(operation, lambda: getattr(core, operation)(port, folder, self.log), folder)
 
     def begin_restore(self):
-        """Recovery: put back the backup made before Magic Trick was first installed. Works without
+        """Recovery: put back the backup made before the first install. Works without
         a USB serial port, because the FPGA (which provides it) is repaired first."""
         chosen = ask_open_filename(
-            title='Choose mcu-backup.bin from your FIRST Magic Trick install',
+            title='Choose mcu-backup.bin from your first install',
             filetypes=[('MCU backup', '*.bin'), ('All files', '*')])
         if not chosen:
             return
@@ -1056,7 +1282,8 @@ class App:
         self.plan = list(PLANS[operation]); self.current = None; self.done_steps = set()
         self.step_started = self.started = time.monotonic(); self.step_fraction = None; self.note = ''
         self.transfer_progress = None
-        self.history = [APP_NAME + ' ' + core.INSTALLER_VERSION + ' (firmware: ' + FIRMWARE + ', MCU ' + core.RELEASE + ') on ' + sys.platform,
+        self.history = [APP_NAME + ' ' + APP_VERSION + ' (installer core ' + core.INSTALLER_VERSION + ', MCU image ' +
+                        core.RELEASE + ') on ' + sys.platform,
                         'Started ' + datetime.datetime.now().isoformat(timespec='seconds')]
         self.show_running()
 
@@ -1095,27 +1322,29 @@ class App:
                 self.events.put(('finished', error))
         threading.Thread(target=worker, daemon=True).start()
 
-    def show_running(self):
+    def show_running(self, again=False):
+        """The progress screen. again: drawn again after a light or dark switch, so keep the details open
+        if they were."""
         self.clear(); self.mode = 'running'
-        status = 'Working… keep it plugged in'
+        status = 'Working, keep it plugged in'
         if self.operation in LIBRARY:
-            status = 'Working…'
+            status = 'Working'
         if self.operation in CART_OPS:
-            status = 'Working… leave the cart in'
-        self.set_status(ACCENT, status)
+            status = 'Working, leave the cart in'
+        self.set_status('accent', status)
         self.run_title = self.screen_title(TITLES[self.operation])
-        main = tk.Frame(self.screen, bg=BG); main.pack(fill='x', pady=(14, 0))
-        steps_box = tk.Frame(main, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
-        steps_box.pack(side='left', fill='y')
-        self.label(steps_box, 'STEPS', self.f_eyebrow, FAINT, PANEL).pack(anchor='w', padx=20, pady=(16, 6))
-        self.step_rows = tk.Frame(steps_box, bg=PANEL); self.step_rows.pack(padx=(16, 24), pady=(0, 16), anchor='n')
+        main = tk.Frame(self.screen, bg=T.bg); main.pack(fill='x', pady=(14, 0))
+        steps_card = Card(main, pad=(20, 16))
+        steps_card.pack(side='left', fill='y')
+        self.label(steps_card.body, 'STEPS', self.f_eyebrow, T.dim).pack(anchor='w', pady=(0, 6))
+        self.step_rows = tk.Frame(steps_card.body, bg=T.surface); self.step_rows.pack(padx=(0, 8), anchor='n')
         self.step_widgets = {}
-        right = tk.Frame(main, bg=BG); right.pack(side='left', fill='both', expand=True, padx=(28, 0))
-        self.now_title = self.label(right, '', self.f_display, INK); self.now_title.pack(anchor='w', pady=(6, 0))
-        self.now_text = self.label(right, '', self.f_body_big, MUTED, wrap=470); self.now_text.pack(anchor='w', pady=(8, 0))
-        self.bar = tk.Canvas(right, height=14, bg=BG, highlightthickness=0); self.bar.pack(fill='x', pady=(24, 10))
-        self.stats = self.label(right, '', self.f_body_strong, MUTED); self.stats.pack(anchor='w')
-        self.note_label = self.label(right, '', self.f_body, AMBER, wrap=470); self.note_label.pack(anchor='w', pady=(14, 0))
+        right = tk.Frame(main, bg=T.bg); right.pack(side='left', fill='both', expand=True, padx=(28, 0))
+        self.now_title = self.label(right, '', self.f_display, T.ink); self.now_title.pack(anchor='w', pady=(6, 0))
+        self.now_text = self.label(right, '', self.f_body_big, T.mid, wrap=470); self.now_text.pack(anchor='w', pady=(8, 0))
+        self.bar = tk.Canvas(right, height=14, bg=T.bg, highlightthickness=0); self.bar.pack(fill='x', pady=(24, 10))
+        self.stats = self.label(right, '', self.f_body_strong, T.mid); self.stats.pack(anchor='w')
+        self.note_label = self.label(right, '', self.f_body, T.flag, wrap=470); self.note_label.pack(anchor='w', pady=(14, 0))
         reminder = {'folder': 'Leave the SD card in the reader until it says Done.',
                     'wifi': 'Keep the Chromatic on Wi-Fi Files until it says Done.'}.get(
             getattr(self, 'route', None) if self.operation in LIBRARY else None,
@@ -1124,25 +1353,30 @@ class App:
             reminder = ('Keep Wi-Fi Files open on the Chromatic until this finishes.'
                         if getattr(self, 'cart_route', 'usb') == 'wifi' else
                         'Keep the Chromatic switched on and the USB cable plugged in until this finishes.')
-        self.notice(right, reminder, BLUE, wrap=500).master.pack_configure(pady=(18, 0))
-        self.details_toggle = self.link(self.screen, '▸  Show details', self.toggle_details, MUTED, self.f_small)
+        self.notice(right, reminder, wrap=500).master.pack_configure(pady=(18, 0))
+        self.details_toggle = self.link(self.screen, '▸  Show details', self.toggle_details, T.mid, self.f_small)
         self.details_toggle.pack(anchor='w', pady=(18, 6))
-        self.output = tk.Text(self.screen, height=10, wrap='word', bg=PANEL, fg=MUTED, insertbackground=INK,
-                              relief='flat', font=self.f_mono, highlightthickness=1, highlightbackground=LINE,
-                              padx=10, pady=8)
+        self.output_card = Card(self.screen, pad=(16, 12))
+        self.output = tk.Text(self.output_card.body, height=10, wrap='word', bg=T.surface, fg=T.mid,
+                              insertbackground=T.ink, relief='flat', font=self.f_mono, highlightthickness=0,
+                              borderwidth=0, selectbackground=T.accent, selectforeground=T.on_accent)
+        self.output.pack(fill='both', expand=True)
         self.output.insert('end', '\n'.join(self.history) + '\n'); self.output.configure(state='disabled')
+        shown = again and getattr(self, 'details_shown', False)
         self.details_shown = False
+        if shown:
+            self.toggle_details()
         self.draw_steps(); self.draw_progress()
         self.fit_window()
 
     def toggle_details(self):
         self.details_shown = not self.details_shown
         if self.details_shown:
-            self.output.pack(fill='both', expand=True)
+            self.output_card.pack(fill='both', expand=True)
             self.details_toggle.configure(text='▾  Hide details')
             self.output.see('end')
         else:
-            self.output.pack_forget()
+            self.output_card.pack_forget()
             self.details_toggle.configure(text='▸  Show details')
 
     def step_name(self, key):
@@ -1160,32 +1394,31 @@ class App:
                 child.destroy()
             self.step_widgets = {}
             for key in self.plan:
-                row = tk.Frame(self.step_rows, bg=PANEL); row.pack(anchor='w', fill='x')
-                icon = tk.Canvas(row, width=22, height=30, bg=PANEL, highlightthickness=0)
+                row = tk.Frame(self.step_rows, bg=T.surface); row.pack(anchor='w', fill='x')
+                icon = tk.Canvas(row, width=22, height=30, bg=T.surface, highlightthickness=0)
                 icon.pack(side='left')
-                text = self.label(row, '', self.f_body, FAINT, PANEL); text.pack(side='left', padx=(10, 0))
+                text = self.label(row, '', self.f_body, T.dim); text.pack(side='left', padx=(10, 0))
                 self.step_widgets[key] = (icon, text)
         last = len(self.plan) - 1
         for i, key in enumerate(self.plan):
             icon, text = self.step_widgets[key]
             done, current = key in self.done_steps, key == self.current
             icon.delete('all')
-            above = GREEN if done or current else LINE
-            below = GREEN if done else LINE
+            above = T.up if done or current else T.rule
+            below = T.up if done else T.rule
             if i > 0:
                 icon.create_line(11, 0, 11, 8, fill=above, width=2)
             if i < last:
                 icon.create_line(11, 22, 11, 30, fill=below, width=2)
             if done:
-                icon.create_oval(3, 7, 19, 23, fill=GREEN, outline='')
-                icon.create_line(7, 15, 10, 18, 15, 11, fill=BG, width=2, capstyle='round', joinstyle='round')
+                icon.create_oval(3, 7, 19, 23, fill=T.up, outline='')
+                icon.create_line(7, 15, 10, 18, 15, 11, fill=T.on_accent, width=2, capstyle='round', joinstyle='round')
             elif current:
-                glow = (ACCENT, BLUE)[self.tick % 2]
-                icon.create_oval(3, 7, 19, 23, outline=glow, width=2)
-                icon.create_oval(8, 12, 14, 18, fill=ACCENT, outline='')
+                icon.create_oval(3, 7, 19, 23, outline=(T.accent, T.accent_soft)[self.tick % 2], width=2)
+                icon.create_oval(8, 12, 14, 18, fill=T.accent, outline='')
             else:
-                icon.create_oval(5, 9, 17, 21, outline=LINE_2, width=2)
-            text.configure(text=self.step_name(key), fg=INK if current else (MUTED if done else FAINT),
+                icon.create_oval(5, 9, 17, 21, outline=T.dim, width=2)
+            text.configure(text=self.step_name(key), fg=T.ink if current else (T.mid if done else T.dim),
                            font=self.f_body_strong if current else self.f_body)
 
     def progress(self):
@@ -1205,25 +1438,20 @@ class App:
         return fraction, max(total - done - current, 0)
 
     def draw_bar(self, fraction):
-        """A rounded progress bar with a slow swell of light running along it; with no fraction, a band that
-        drifts back and forth."""
+        """A pill-shaped progress bar; with no fraction, a band that drifts back and forth."""
         self.bar.delete('all')
         # The canvas can reach past the window's right edge when the window is narrower than the screen asks
         # for: draw only within what's visible.
         visible = self.root.winfo_width() - (self.bar.winfo_rootx() - self.root.winfo_rootx()) - 28
         width = max(min(self.bar.winfo_width(), visible), 240); h = 12
-        rounded(self.bar, 0, 1, width, h + 1, h / 2, PANEL_2)
-        phase = time.monotonic() % 2.4 / 2.4
+        rounded(self.bar, 0, 1, width, h + 1, h / 2, T.track)
         if fraction is None:
+            phase = time.monotonic() % 2.4 / 2.4
             band = width * 0.28
             x = (width - band) * (0.5 - 0.5 * math.cos(phase * 2 * math.pi))
-            rounded(self.bar, x, 1, x + band, h + 1, h / 2, ACCENT)
+            rounded(self.bar, x, 1, x + band, h + 1, h / 2, T.accent)
             return
-        end = max(h, width * fraction)
-        rounded(self.bar, 0, 1, end, h + 1, h / 2, ACCENT)
-        if end > 3 * h:   # the swell: a lighter section moving along the filled part
-            x = (end - 2 * h) * phase
-            rounded(self.bar, x, 4, x + 2 * h, h - 2, 3, ACCENT_HOVER)
+        rounded(self.bar, 0, 1, max(h, width * fraction), h + 1, h / 2, T.accent)
 
     def draw_progress(self):
         if self.mode != 'running':
@@ -1235,16 +1463,16 @@ class App:
         clock = '%d:%02d' % divmod(elapsed, 60)
         if is_cart:
             phase = self.plan.index(self.current) + 1 if self.current in self.plan else 1
-            stats = f'Phase {phase} of {len(self.plan)} · {clock} elapsed'
+            stats = f'Phase {phase} of {len(self.plan)}, {clock} elapsed'
             if self.transfer_progress is not None:
                 done, total, units = self.transfer_progress
                 stats += f'\n{done}/{total} {units}'
             self.stats.configure(text=stats)
         else:
-            left_text = 'about %d min left' % max(1, math.ceil(left)) if fraction < 0.95 else 'almost there'
+            left_text = 'about %d min left' % max(1, math.ceil(left)) if fraction < 0.95 else 'finishing'
             if self.current == 'confirm' and time.monotonic() - self.step_started > 75:
-                left_text = 'checking…'
-            self.stats.configure(text='%d%%  ·  %s elapsed  ·  %s' % (int(fraction * 100), clock, left_text))
+                left_text = 'checking'
+            self.stats.configure(text='%d%% done, %s elapsed, %s' % (int(fraction * 100), clock, left_text))
         key = self.current
         if key in STEPS:
             name, text, _ = STEPS[key]
@@ -1296,41 +1524,40 @@ class App:
         if self.busy:
             return
         self.clear(); self.mode = 'cartridge'
-        self.set_status(AMBER, 'Cartridge')
+        self.set_status('mid', 'Cartridge')
         state = getattr(self, 'cart', None)
         # From the editor, BACK goes to the Cartridge start screen (connection, restore); from there, home.
         self.screen_title('Cartridge', self.cart_forget if state else self.show_home,
                           extra=[('Backup history', self.show_cart_backup_history)],
                           subtitle=None if state else
                           'Put Game Gear, Master System, NES, Lynx and Game Boy games on a rewritable Game Boy cart: '
-                          'a ModRetro cart or most flash carts. A Chromatic with Magic Trick firmware lists them under '
+                          'a ModRetro cart or most flash carts. A Chromatic with Project Halcyon lists them under '
                           'Games > Cartridge and plays them, even without an SD card. First the whole cart is copied '
                           'to this computer as a backup.')
         if state:
             return self.cart_editor(state)
         self.cart_route = getattr(self, 'cart_route', 'wifi')
         self.cart_route_picked = getattr(self, 'cart_route_picked', False)
-        self.eyebrow(self.screen, 'How to reach the Chromatic', AMBER)
-        routes = tk.Frame(self.screen, bg=BG); routes.pack(fill='x')
+        self.eyebrow(self.screen, 'How to reach the Chromatic')
+        routes = tk.Frame(self.screen, bg=T.bg); routes.pack(fill='x')
         self.cart_route_rows = {}
         for column, (key, name, note) in enumerate(CART_ROUTES):
             routes.columnconfigure(column, weight=1, uniform='routes')
             tile = OptionTile(self, routes, name, note, lambda k=key: self.pick_cart_route(k), wrap=360)
             tile.grid(row=0, column=column, sticky='nsew', padx=(0 if column == 0 else 5, 0 if column == 1 else 5))
             self.cart_route_rows[key] = tile
-        self.eyebrow(self.screen, 'Before you start, on the Chromatic', AMBER)
-        self.cart_steps = self.label(self.screen, '', self.f_body, MUTED, wrap=820)
+        self.eyebrow(self.screen, 'Before you start, on the Chromatic')
+        self.cart_steps = self.label(self.screen, '', self.f_body, T.mid, wrap=820)
         self.cart_steps.pack(anchor='w')
         self.cart_route_poll = object()
         self.cart_route_auto(self.cart_route_poll)
-        self.eyebrow(self.screen, 'Start', AMBER)
+        self.eyebrow(self.screen, 'Start')
         for title, text, button, command, kind in [
                 ('Read cart', 'Back up the ROM and any save memory, then open the cartridge editor.',
                  'Read cart', self.begin_cart_read, 'primary'),
                 ('Restore a cart backup', 'Write a backup made here back onto the cart, exactly as it was.',
                  'Choose…', self.begin_cart_restore, 'secondary')]:
-            _, buttons, _ = self.action_card(self.screen, title, text, ACCENT if kind == 'primary' else INK,
-                                             ACCENT if kind == 'primary' else None)
+            _, buttons, _ = self.action_card(self.screen, title, text)
             self.button(buttons, button, command, kind).pack(side='right')
         self.fit_window()
 
@@ -1354,7 +1581,7 @@ class App:
 
     def draw_cart_routes(self):
         for key, tile in self.cart_route_rows.items():
-            tile.set(key == self.cart_route, AMBER)
+            tile.set(key == self.cart_route)
         last = ('3. Open Settings > Wi-Fi Files (USB TRANSFERS off). It shows an address and, after you press A, a '
                 'WEB CODE: you\'ll type both here.' if self.cart_route == 'wifi' else
                 '3. Press Menu and open the System tab: set WI-FI off and USB TRANSFERS on. Plug it into this '
@@ -1425,32 +1652,29 @@ class App:
             return
 
         win = tk.Toplevel(self.root)
-        win.title('Backup History')
-        win.configure(bg=BG)
+        win.title('Backup history')
+        win.configure(bg=T.bg)
         win.transient(self.root)
-        self.label(win, 'Backup history', self.f_display, INK).pack(anchor='w', padx=20, pady=(18, 2))
+        self.label(win, 'Backup history', self.f_display, T.ink).pack(anchor='w', padx=22, pady=(18, 2))
         self.label(win, 'Every cart read makes a timestamped backup. Select one to export its save as a .sav file.',
-                   self.f_body, MUTED, wrap=600).pack(anchor='w', padx=20, pady=(0, 6))
+                   self.f_body, T.mid, wrap=600).pack(anchor='w', padx=22, pady=(0, 6))
         if snapshots:
-            frame = tk.Frame(win, bg=BG)
-            frame.pack(fill='both', expand=True, padx=20, pady=(8, 4))
-            box = tk.Listbox(frame, selectmode='browse', activestyle='none', font=self.f_body, width=68,
-                             height=12, bg=PANEL, fg=INK, selectbackground=BLUE, selectforeground=INK,
-                             relief='flat', highlightthickness=1, highlightbackground=LINE, exportselection=False)
-            vertical = tk.Scrollbar(frame, command=box.yview)
-            horizontal = tk.Scrollbar(frame, orient='horizontal', command=box.xview)
-            box.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
-            horizontal.pack(side='bottom', fill='x')
-            vertical.pack(side='right', fill='y')
-            box.pack(side='left', fill='both', expand=True)
+            frame = tk.Frame(win, bg=T.bg)
+            frame.pack(fill='both', expand=True, padx=22, pady=(8, 4))
+            card, box = self.list_card(frame, horizontal=True, selectmode='browse', font=self.f_body, width=68,
+                                       height=12)
+            card.pack(fill='both', expand=True)
             for entry in snapshots:
                 stamp = datetime.datetime.fromtimestamp(entry.modified_ns / 1_000_000_000)
-                box.insert('end', '%s  ·  %s  ·  %s' % (stamp.strftime('%Y-%m-%d %H:%M:%S'),
-                                                       entry.source, entry.path.name))
+                box.insert('end', '%s    %s    %s' % (stamp.strftime('%Y-%m-%d %H:%M:%S'),
+                                                     entry.source, entry.path.name))
             box.selection_set(0)
             box.focus_set()
         else:
-            self.label(win, 'No save snapshots yet.', self.f_body, FAINT).pack(anchor='w', padx=20, pady=(14, 6))
+            empty = self.card(win, padx=22, pady=(8, 4))
+            self.label(empty, 'No cart backups yet', self.f_title_small, T.ink).pack(anchor='w')
+            self.label(empty, 'Read a cart to make one. Backups are kept in:\n' + str(CART_BACKUPS),
+                       self.f_body, T.mid, wrap=520).pack(anchor='w', pady=(4, 0))
 
         def export():
             selection = box.curselection()
@@ -1472,8 +1696,8 @@ class App:
             else:
                 messagebox.showinfo('Save exported', str(chosen), parent=win)
 
-        actions = tk.Frame(win, bg=BG)
-        actions.pack(fill='x', padx=20, pady=(8, 18))
+        actions = tk.Frame(win, bg=T.bg)
+        actions.pack(fill='x', padx=22, pady=(8, 18))
         self.button(actions, 'Close', win.destroy).pack(side='right')
         if snapshots:
             self.button(actions, 'Export save…', export, 'primary').pack(side='right', padx=(0, 8))
@@ -1503,7 +1727,7 @@ class App:
             self.cart_done(cart, finish)
             library.emit('step', key='cart_backup')
             info = cartridge.parse(image)
-            title = info.own_title or ('Magic-Trick-cart' if info.dedicated else 'cart')
+            title = info.own_title or ('Chromatic-cart' if info.dedicated else 'cart')
             path = cart_backups.create_snapshot(CART_BACKUPS, image, save, title=title)
             print('Backup saved: %s%s' % (path, ' (+ %d KB save memory)' % (len(save) // 1024) if save else ''))
             library.emit('step', key='cart_editor')
@@ -1543,59 +1767,53 @@ class App:
             self.draw_progress()
             self.root.after_idle(self.open_loaded_cart)
             return
-        self.clear(); self.mode = 'finished'; self.finish_colour = None
-        box = tk.Frame(self.screen, bg=BG); box.pack(fill='both', expand=True)
         if error is None:
-            word, colour = 'Done!', GREEN
+            word, role = 'Done', 'up'
             lines = self.cart_result
             extra = ('On the Chromatic, press B to leave Wi-Fi Files, then open Games > Cartridge.'
                      if getattr(self, 'cart_route', 'usb') == 'wifi' else
                      'On the Chromatic, press Menu, turn off USB TRANSFERS in the System tab, then open Games > Cartridge.')
         else:
-            word, colour = 'Stopped', RED
+            word, role = 'Stopped', 'down'
             phase = STEPS[self.current][0].lower() if self.current in STEPS else 'starting'
             lines = f'Stopped while {phase}. {error}'
             extra = ('Read the cartridge again to see what is on it, or restore a backup. Backups are in ' +
                      str(CART_BACKUPS))
-        self.set_status(colour, 'All done' if error is None else 'Stopped')
-        self.finish_colour = colour
-        self.result_header(box, word, lines, colour)
-        self.label(box, extra, self.f_body, MUTED, wrap=820).pack(anchor='w', pady=(14, 0))
-        row = tk.Frame(box, bg=BG); row.pack(anchor='w', pady=(20, 0))
-        if CART_BACKUPS.is_dir():
-            self.button(row, 'Open backups', lambda: self.open_folder(str(CART_BACKUPS))).pack(side='left', padx=(0, 10))
-        self.button(row, 'Copy log', self.copy_log).pack(side='left', padx=(0, 10))
-        self.button(row, 'Back to cartridge', self.show_cartridge, 'primary').pack(side='left')
+        buttons = [('Open backups', lambda: self.open_folder(str(CART_BACKUPS)), 'secondary')] if CART_BACKUPS.is_dir() else []
+        buttons += [('Copy log', self.copy_log, 'secondary'), ('Back to cartridge', self.show_cartridge, 'primary')]
+        self.set_status(role, 'All done' if error is None else 'Stopped')
+        self.result = {'word': word, 'role': role, 'lines': lines, 'extra': extra, 'buttons': buttons, 'note': None}
+        self.show_result()
 
     def open_loaded_cart(self):
         self.cart = self.cart_loaded
         self.busy = False
         self.show_cartridge()
-        self.set_status(GREEN, 'Backup saved')
+        self.set_status('up', 'Backup saved')
 
     # The editor: the cart's games, how full it gets, and WRITE.
     def cart_editor(self, state):
         info = state['info']
         size = '%g MB' % (info.capacity / 1048576)
-        what = info.own_title or ('Magic Trick cart' if info.dedicated else 'no game of its own')
-        head = tk.Frame(self.screen, bg=BG); head.pack(fill='x', pady=(2, 0))
-        self.label(head, '%s cart · %s' % (size, what), self.f_body_big, MUTED).pack(side='left')
-        self.link(head, 'Backup folder →', lambda: self.open_folder(str(state['backup'].parent)), GREEN,
-                  self.f_small, INK).pack(side='right')
-        row = tk.Frame(self.screen, bg=BG); row.pack(fill='x', side='bottom', pady=(14, 0))
+        what = info.own_title or ('Chromatic cart' if info.dedicated else 'no game of its own')
+        head = tk.Frame(self.screen, bg=T.bg); head.pack(fill='x', pady=(2, 0))
+        self.label(head, '%s cart, %s' % (size, what), self.f_body_big, T.mid).pack(side='left')
+        self.link(head, 'Open backup folder', lambda: self.open_folder(str(state['backup'].parent)), T.accent,
+                  self.f_small, T.ink).pack(side='right')
+        row = tk.Frame(self.screen, bg=T.bg); row.pack(fill='x', side='bottom', pady=(14, 0))
         self.cart_write_button = self.button(row, 'Write to cart', self.begin_cart_write, 'primary')
         self.cart_write_button.pack(side='right')
         self.button(row, 'Read again', self.begin_cart_read).pack(side='right', padx=(0, 10))
         self.button(row, 'Restore backup…', self.begin_cart_restore).pack(side='right', padx=(0, 10))
-        self.eyebrow(self.screen, 'What kind of cart', AMBER, pady=(14, 8))
+        self.eyebrow(self.screen, 'What kind of cart', pady=(14, 8))
         self.cart_modes = {}
         own = info.own_title
         options = ([('keep', 'Keep it', 'Keep %s first: it still plays on any Game Boy.' % own)] if own else []) + [
             ('replace', 'Own game', 'Put a Game Boy game of your choice first%s, so any Game Boy plays it. More '
              'games can still go on for the Chromatic.' % (' instead of %s' % own if own else '')),
-            ('magic', 'Magic Trick cart', 'Only games for the Chromatic, behind a title card. With one game, it '
+            ('magic', 'Chromatic cart', 'Only games for the Chromatic, behind a title card. With one game, it '
              'starts straight away.')]
-        self.cart_mode_row = modes = tk.Frame(self.screen, bg=BG); modes.pack(fill='x')
+        self.cart_mode_row = modes = tk.Frame(self.screen, bg=T.bg); modes.pack(fill='x')
         for column, (key, name, text) in enumerate(options):
             modes.columnconfigure(column, weight=1, uniform='modes')
             tile = OptionTile(self, modes, name, text, lambda k=key: self.cart_set_mode(k),
@@ -1603,45 +1821,43 @@ class App:
             tile.grid(row=0, column=column, sticky='nsew',
                       padx=(0 if column == 0 else 5, 0 if column == len(options) - 1 else 5))
             self.cart_modes[key] = tile
-        self.cart_own_row = tk.Frame(self.screen, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
-        pick = tk.Frame(self.cart_own_row, bg=PANEL); pick.pack(fill='x', padx=16, pady=(12, 0))
+        self.cart_own_row = Card(self.screen, pad=(20, 14))
+        pick = tk.Frame(self.cart_own_row.body, bg=T.surface); pick.pack(fill='x')
         self.button(pick, 'Choose game…', self.cart_pick_own).pack(side='left')
-        self.cart_own_label = self.label(pick, '', self.f_body, INK, wrap=560)
+        self.cart_own_label = self.label(pick, '', self.f_body, T.ink, wrap=560)
         self.cart_own_label.pack(side='left', padx=(12, 0))
-        self.cart_save_box = CheckRow(self, self.cart_own_row, '', self.cart_toggle_clear, wrap=700, font=self.f_body)
-        self.cart_save_box.pack(fill='x', padx=16, pady=(10, 12))
+        self.cart_save_box = CheckRow(self, self.cart_own_row.body, '', self.cart_toggle_clear, wrap=700, font=self.f_body)
+        self.cart_save_box.pack(fill='x', pady=(10, 0))
         self.cart_clear_note = self.cart_save_box.text
-        self.cart_games_title = self.eyebrow(self.screen, 'Games on the cart', AMBER, pady=(16, 8)).winfo_children()[0]
-        frame = tk.Frame(self.screen, bg=PANEL, highlightthickness=1, highlightbackground=LINE); frame.pack(fill='x')
-        self.cart_list = tk.Listbox(frame, selectmode='extended', activestyle='none', font=self.f_mono, height=5,
-                                    bg=PANEL, fg=INK, selectbackground=BLUE, selectforeground=INK, relief='flat',
-                                    highlightthickness=0, borderwidth=0, exportselection=False)
-        bar = tk.Scrollbar(frame, command=self.cart_list.yview); self.cart_list.configure(yscrollcommand=bar.set)
-        self.cart_list.pack(side='left', fill='x', expand=True, padx=8, pady=6); bar.pack(side='right', fill='y')
-        buttons = tk.Frame(self.screen, bg=BG); buttons.pack(fill='x', pady=(8, 0))
+        self.cart_games_title = self.eyebrow(self.screen, 'Games on the cart', pady=(16, 8)).winfo_children()[0]
+        card, self.cart_list = self.list_card(self.screen, selectmode='extended', font=self.f_mono, height=5)
+        card.pack(fill='x')
+        self.cart_empty = self.label(card.body, 'No games on the cart yet. Use Add games… to put some on.',
+                                     self.f_body, T.mid, bg=T.surface)
+        buttons = tk.Frame(self.screen, bg=T.bg); buttons.pack(fill='x', pady=(10, 0))
         for text, command in [('Add games…', self.cart_add_games), ('Replace ROM…', self.cart_replace_rom),
                               ('Remove', self.cart_remove)]:
             self.button(buttons, text, command).pack(side='left', padx=(0, 8))
-        tk.Frame(buttons, bg=LINE, width=1, height=24).pack(side='left', padx=(4, 12))
-        self.label(buttons, 'Box art', self.f_small, FAINT).pack(side='left', padx=(0, 8))
+        tk.Frame(buttons, bg=T.rule, width=1, height=24).pack(side='left', padx=(4, 12))
+        self.label(buttons, 'Box art', self.f_small, T.dim).pack(side='left', padx=(0, 8))
         for text, command in [('Find art', self.cart_find_art), ('Pick art…', self.cart_pick_art),
                               ('No art', self.cart_clear_art)]:
             self.button(buttons, text, command).pack(side='left', padx=(0, 8))
-        self.cart_note = self.label(self.screen, '', self.f_body, MUTED, wrap=820)
+        self.cart_note = self.label(self.screen, '', self.f_body, T.mid, wrap=820)
         self.cart_note.pack(anchor='w', pady=(8, 0))
-        self.eyebrow(self.screen, 'Cart space', AMBER, pady=(16, 8))
-        self.cart_bar = tk.Canvas(self.screen, height=20, bg=BG, highlightthickness=0); self.cart_bar.pack(fill='x')
-        legend = tk.Frame(self.screen, bg=BG); legend.pack(fill='x', pady=(6, 0))
-        self.cart_bar_text = self.label(legend, '', self.f_small, MUTED); self.cart_bar_text.pack(side='left')
+        self.eyebrow(self.screen, 'Cart space', pady=(16, 8))
+        self.cart_bar = tk.Canvas(self.screen, height=20, bg=T.bg, highlightthickness=0); self.cart_bar.pack(fill='x')
+        legend = tk.Frame(self.screen, bg=T.bg); legend.pack(fill='x', pady=(6, 0))
+        self.cart_bar_text = self.label(legend, '', self.f_small, T.mid); self.cart_bar_text.pack(side='left')
         self.cart_legend = []
-        for text, colour in [('Box art', LILAC), ('Games', ACCENT), (info.own_title or 'Cart program', FAINT)]:
-            name = self.label(legend, text, self.f_small, MUTED); name.pack(side='right', padx=(0, 14))
-            dot = tk.Canvas(legend, width=10, height=10, bg=BG, highlightthickness=0)
-            dot.create_oval(1, 1, 9, 9, fill=colour, outline=''); dot.pack(side='right', padx=(0, 6))
+        for text, role in [('Box art', 'ink'), ('Games', 'accent'), (info.own_title or 'Cart program', 'dim')]:
+            name = self.label(legend, text, self.f_small, T.mid); name.pack(side='right', padx=(0, 14))
+            swatch = tk.Canvas(legend, width=12, height=12, bg=T.bg, highlightthickness=0)
+            rounded(swatch, 0, 0, 12, 12, 3, T[role]); swatch.pack(side='right', padx=(0, 6))
             self.cart_legend.append(name)
-        self.eyebrow(self.screen, 'Saves and states without an SD card', AMBER, pady=(16, 8))
-        self.store_bar = tk.Canvas(self.screen, height=20, bg=BG, highlightthickness=0); self.store_bar.pack(fill='x')
-        self.store_bar_text = self.label(self.screen, '', self.f_small, MUTED, wrap=820)
+        self.eyebrow(self.screen, 'Saves and states without an SD card', pady=(16, 8))
+        self.store_bar = tk.Canvas(self.screen, height=20, bg=T.bg, highlightthickness=0); self.store_bar.pack(fill='x')
+        self.store_bar_text = self.label(self.screen, '', self.f_small, T.mid, wrap=820)
         self.store_bar_text.pack(anchor='w', pady=(6, 0))
         for canvas in (self.cart_bar, self.store_bar):
             canvas.bind('<Configure>', lambda e: self.draw_cart())
@@ -1735,20 +1951,29 @@ class App:
             return None, str(exc)
 
     def draw_segments(self, canvas, parts, total, colours):
+        """A pill-shaped bar split into parts (label, kind, size), coloured by kind."""
         canvas.delete('all')
         width = max(canvas.winfo_width(), 400)
-        rounded(canvas, 0, 2, width, 18, 8, PANEL_2)
+        y0, y1, r = 2, 18, 8
+        rounded(canvas, 0, y0, width, y1, r, T.track)
         x, n = 0, 0
         for label, kind, size in parts:
             w = width * size / max(total, 1)
             if w <= 0:
                 continue
-            colour = colours.get(kind, PANEL)
+            colour = colours.get(kind, T.dim)
             if kind == 'game':
-                colour, n = (ACCENT, BLUE)[n % 2], n + 1   # tell neighbouring games apart
-            canvas.create_rectangle(x, 2, min(x + w, width), 18, fill=colour, outline=BG)
+                colour, n = (T.accent, T.accent_soft)[n % 2], n + 1   # tell neighbouring games apart
+            canvas.create_rectangle(x, y0, min(x + w, width), y1, fill=colour, outline=T.bg)
             x += w
-
+        # Round the ends: cover the square corners with the background colour.
+        quarter = [(math.cos(math.radians(a)), math.sin(math.radians(a))) for a in range(0, 91, 10)]
+        for cx, cy, sx, sy in ((r, y0 + r, -1, -1), (width - r, y0 + r, 1, -1),
+                               (r, y1 - r, -1, 1), (width - r, y1 - r, 1, 1)):
+            corner = [cx + sx * r, cy + sy * r]
+            for c, sn in quarter:
+                corner += [cx + sx * r * c, cy + sy * r * sn]
+            canvas.create_polygon(corner, fill=T.bg, outline='')
 
     def draw_cart(self):
         if self.mode != 'cartridge' or not getattr(self, 'cart', None):
@@ -1758,13 +1983,13 @@ class App:
         mode = state['mode']
         dedicated = mode == 'magic'
         for key, tile in getattr(self, 'cart_modes', {}).items():
-            tile.set(key == mode, AMBER)
+            tile.set(key == mode)
         own = state.get('own_rom')
         if mode == 'replace':
             self.cart_own_row.pack(fill='x', pady=(10, 0), after=self.cart_mode_row)
             self.cart_own_label.configure(text=('%s (%s)' % (own['title'], own['name'])) if own else 'No game chosen yet.')
             on = state.get('clear_save', True)
-            self.cart_save_box.set(on, colour=AMBER)
+            self.cart_save_box.set(on)
             old = info.own_title or 'the old game'
             new = own['title'] if own else 'the new game'
             self.cart_clear_note.configure(
@@ -1785,33 +2010,37 @@ class App:
             self.cart_list.insert('end', '%-13s %7s  %s  %s' % ('Game Boy', '%d KB' % (first[1] // 1024),
                                                               'ART' if state.get('own_art') else '   ',
                                                               '%s  (first on the cart, stays)' % first[0]))
-            self.cart_list.itemconfig(0, fg=ACCENT)
+            self.cart_list.itemconfig(0, fg=T.accent)
         for g in state['games']:
             self.cart_list.insert('end', '%-13s %7s  %s  %s' % (g.system_name,
                                                                 '%d KB' % (len(g.data) // 1024),
                                                                 'ART' if g.art else '   ', g.name))
-        own_size = len(own['image']) if mode == 'replace' and own else info.own_size
+        if self.cart_list.size():
+            self.cart_empty.place_forget()
+        else:   # an empty list says what to do next
+            self.cart_empty.place(x=4, y=4)
+        own_size =len(own['image']) if mode == 'replace' and own else info.own_size
         self.cart_legend[2].configure(text='Title card' if dedicated else (own['title'] if mode == 'replace' and own
                                                                           else info.own_title or 'Cart program'))
         parts, used = cartridge.usage(info.capacity, state['games'], own=own_size, dedicated=dedicated,
                                       own_art=state.get('own_art'))
-        colours = {'own': FAINT, 'stub': FAINT, 'directory': LINE, 'game': ACCENT, 'art': LILAC}
+        colours = {'own': T.dim, 'stub': T.dim, 'directory': T.rule, 'game': T.accent, 'art': T.ink}
         self.draw_segments(self.cart_bar, parts[:-1], info.capacity, colours)
         free = info.capacity - used
         self.cart_bar_text.configure(
-            text='%d%% full · %.2f MB of %g MB used · %s' % (round(100 * used / info.capacity), used / 1048576,
+            text='%d%% full, %.2f MB of %g MB used, %s' % (round(100 * used / info.capacity), used / 1048576,
                                                              info.capacity / 1048576,
                                                              '%d KB free' % (free // 1024) if free >= 0 else
                                                              '%d KB too much' % (-free // 1024)),
-            fg=RED if free < 0 else MUTED)
+            fg=T.down if free < 0 else T.mid)
         store_parts, store = cartridge.store_usage(state['games'])
         self.draw_segments(self.store_bar, [(n, 'save', b) for n, b in store_parts], cartridge.STORE_BYTES,
-                           {'save': AMBER if store > cartridge.STORE_BYTES else GREEN})
+                           {'save': T.flag if store > cartridge.STORE_BYTES else T.up})
         text = ('Up to %.2f of %.2f MB if every game saves and uses all 3 states%s' %
                 (store / 1048576, cartridge.STORE_BYTES / 1048576,
                  ': without an SD card the newest saves could fail.' if store > cartridge.STORE_BYTES else
                  '. With an SD card in, saves go on the card.'))
-        self.store_bar_text.configure(text=text, fg=AMBER if store > cartridge.STORE_BYTES else MUTED)
+        self.store_bar_text.configure(text=text, fg=T.flag if store > cartridge.STORE_BYTES else T.mid)
         target, problem = self.cart_target()
         changed = target is not None and target != state['image']
         if target is not None:
@@ -1826,7 +2055,7 @@ class App:
         warn = mode == 'replace' and own and own['notes']
         if warn and target is not None:
             note = ' '.join(own['notes']) + ' ' + note
-        self.cart_note.configure(text=note, fg=RED if target is None else (AMBER if warn else MUTED))
+        self.cart_note.configure(text=note, fg=T.down if target is None else (T.flag if warn else T.mid))
         self.cart_write_button.set_enabled(changed)
 
     def cart_selected(self):
@@ -2020,7 +2249,7 @@ class App:
         chosen = self.cart_selected()
         if self.cart_own_selected() and not chosen:
             messagebox.showinfo('Remove games', 'The game that goes first stays on the cart. To change it, choose '
-                                'Own game or Magic Trick cart above.')
+                                'Own game or Chromatic cart above.')
             return
         if not chosen:
             messagebox.showinfo('Remove games', 'Click a game in the list first (Shift or Ctrl/Cmd for several).')
@@ -2069,7 +2298,7 @@ class App:
         if not todo:
             messagebox.showinfo('Box art', 'Every game in the list already has box art.')
             return
-        self.cart_note.configure(text='Looking for box art for %s…' % library.plural(len(todo), 'game'), fg=ACCENT)
+        self.cart_note.configure(text='Looking for box art for %s…' % library.plural(len(todo), 'game'), fg=T.mid)
         found = {}
 
         def work():
@@ -2116,7 +2345,7 @@ class App:
                   for name in replaced]
         own = state.get('own_rom')
         if state['mode'] == 'magic' and state['info'].own_title:
-            lines.insert(0, 'Replace %s with the Magic Trick title card' % state['info'].own_title)
+            lines.insert(0, 'Replace %s with the Chromatic title card' % state['info'].own_title)
         clear = state['mode'] == 'replace' and state.get('clear_save', True)
         replace_own = state['mode'] == 'replace' and own is not None
         if replace_own:
@@ -2146,7 +2375,7 @@ class App:
             return
         image = Path(path).read_bytes()
         info = cartridge.parse(image)
-        what = info.own_title or ('a Magic Trick cart' if info.dedicated else 'a cart')
+        what = info.own_title or ('a Chromatic cart' if info.dedicated else 'a cart')
         save_path = Path(path).with_suffix('.sav')
         save = save_path.read_bytes() if save_path.is_file() else None
         if not messagebox.askyesno('Restore this backup?', '%s\n\n%g MB, %s, %s%s.\n\nEverything on the cart is '
@@ -2164,7 +2393,7 @@ class App:
         """The DONE screen's sentence: what is on the cart now."""
         games = library.plural(len(info.games), 'game')
         if info.dedicated:
-            what = 'is a Magic Trick cart with %s%s' % (games, ', which starts at power-on' if len(info.games) == 1
+            what = 'is a Chromatic cart with %s%s' % (games, ', which starts at power-on' if len(info.games) == 1
                                                         else '')
         elif info.own_title:
             what = 'has ' + info.own_title + (' plus %s for the Chromatic' % games if info.games else
@@ -2308,11 +2537,10 @@ class App:
             stage = json.loads((Path(self.folder) / 'installation.json').read_text()).get('stage')
         except (OSError, ValueError, TypeError):
             pass
-        self.clear(); self.mode = 'finished'
-        box = tk.Frame(self.screen, bg=BG); box.pack(fill='both', expand=True)
         folder = str(self.folder)
+        unconfirmed = error is None and stage == 'complete_unconfirmed'
         if self.operation in LIBRARY:
-            word, colour = ('Done!', GREEN) if error is None else ('Stopped', RED)
+            word, role = ('Done', 'up') if error is None else ('Stopped', 'down')
             if error is None:
                 lines = self.library_result
                 extra = {'folder': 'Next: eject the SD card, put it back in the Chromatic and open BACKUPS.',
@@ -2327,12 +2555,12 @@ class App:
             elif self.operation == 'cheats' or 'cheats ready' in lines:
                 extra += '\n' + cheat_packs.CREDIT
             extra += '\nCopy log lists every file, and anything that wasn\'t found.'
-            self.set_status(colour, 'All done' if error is None else 'Stopped')
-        elif error is None and stage != 'complete_unconfirmed':
-            word, colour = 'Done!', GREEN
-            lines = {'install': FIRMWARE + ' is installed. Turn your Chromatic off and on once, then enjoy.',
-                     'uninstall': 'Magic Trick is uninstalled. Turn your Chromatic off and on. To go all the way back '
-                                  'to stock, use ModRetro\'s updater next.',
+            self.set_status(role, 'All done' if error is None else 'Stopped')
+        elif error is None and not unconfirmed:
+            word, role = 'Done', 'up'
+            lines = {'install': PRODUCT + ' is installed. Turn your Chromatic off and on once.',
+                     'uninstall': 'Project Halcyon is uninstalled. Turn your Chromatic off and on. To go all the way '
+                                  'back to stock, use ModRetro\'s updater next.',
                      'restore': 'Your backup is back on the Chromatic. Turn it off and on. To go all the way back to '
                                 'stock, use ModRetro\'s updater next.'}[self.operation]
             if self.operation == 'restore':
@@ -2340,89 +2568,74 @@ class App:
                          '\nYour original backup stays where it was. Keep both private (not in a cloud folder).')
             else:
                 extra = 'Your backup is in: ' + folder + '\nKeep it somewhere safe and private (not a cloud folder).'
-            self.set_status(GREEN, 'All done')
+            self.set_status('up', 'All done')
         elif error is None:
-            word, colour = 'Almost done', AMBER
+            word, role = 'Almost done', 'flag'
             lines = ('Everything was written and verified. One last step: turn the Chromatic off and on, '
                      'wait for its menu, then press Check again.')
             extra = ('If it doesn\'t start, open the installer again and use Restore backup. Backup: ' + folder)
-            self.set_status(AMBER, 'Check your Chromatic')
+            self.set_status('flag', 'Check your Chromatic')
         else:
-            word, colour = 'Stopped', RED
+            word, role = 'Stopped', 'down'
             lines = 'It stopped before finishing: ' + error
-            extra = ('Don\'t panic: your Chromatic can be recovered. Unplug the USB cable, wait 5 seconds, plug it '
-                     'back in with the Chromatic on, then try again. If it keeps stopping, use Restore backup and '
-                     'read "Installation & recovery". Your backup: ' + folder)
-            self.set_status(RED, 'Stopped')
-        self.finish_colour = colour
-        self.result_header(box, word, lines, colour)
-        self.label(box, extra, self.f_body, MUTED, wrap=820).pack(anchor='w', pady=(14, 0))
-        if error is None and stage != 'complete_unconfirmed' and self.operation == 'install':
-            thanks = tk.Frame(box, bg=BG); thanks.pack(anchor='w', pady=(14, 0))
-            self.label(thanks, 'Project Halcyon builds on Magic Trick by Ryan Sag and ChroMagic by CursedToast.',
-                       self.f_body, MUTED).pack(side='left')
-            self.link(thanks, ' Credits →', self.show_credits, ACCENT, self.f_body, ACCENT_HOVER).pack(side='left')
-        self.recheck_note = self.label(box, '', self.f_body, AMBER, wrap=820)
-        self.recheck_note.pack(anchor='w', pady=(8, 0))
-        row = tk.Frame(box, bg=BG); row.pack(anchor='w', pady=(20, 0))
-        if error is None and stage == 'complete_unconfirmed':
-            self.button(row, 'Check again', self.check_again, 'primary').pack(side='left', padx=(0, 10))
+            extra = ('Your Chromatic can be recovered. Unplug the USB cable, wait 5 seconds, plug it back in with '
+                     'the Chromatic on, then try again. If it keeps stopping, use Restore backup and read '
+                     '"Installation & recovery". Your backup: ' + folder)
+            self.set_status('down', 'Stopped')
+        buttons = []
+        if unconfirmed:
+            buttons.append(('Check again', self.check_again, 'primary'))
         if self.folder and Path(folder).is_dir():
-            self.button(row, 'Open folder', lambda: self.open_folder(folder)).pack(side='left', padx=(0, 10))
-        self.button(row, 'Copy log', self.copy_log).pack(side='left', padx=(0, 10))
+            buttons.append(('Open folder', lambda: self.open_folder(folder), 'secondary'))
+        buttons.append(('Copy log', self.copy_log, 'secondary'))
         if error is not None:
-            self.button(row, 'Help', lambda: webbrowser.open(DOCS)).pack(side='left', padx=(0, 10))
+            buttons.append(('Help', lambda: webbrowser.open(DOCS), 'secondary'))
         if self.operation in LIBRARY:
-            self.button(row, 'Back to library', self.show_library, 'primary').pack(side='left')
-            return
-        self.button(row, 'Start over', self.show_home,
-                    'secondary' if error is None and stage == 'complete_unconfirmed' else 'primary').pack(side='left')
-
-    def result_header(self, box, word, lines, colour):
-        """The top of a DONE / ALMOST DONE / STOPPED screen: a calm horizon, a badge and the headline."""
-        self.sparkles = tk.Canvas(box, height=96, bg=BG, highlightthickness=0); self.sparkles.pack(fill='x')
-        self.sparkles.bind('<Configure>', lambda e: self.draw_horizon())
-        self.draw_horizon()
-        row = tk.Frame(box, bg=BG); row.pack(fill='x', pady=(6, 0))
-        badge = tk.Canvas(row, width=56, height=56, bg=BG, highlightthickness=0); badge.pack(side='left', anchor='n')
-        badge.create_oval(2, 2, 54, 54, fill=colour, outline='')
-        if colour == GREEN:
-            badge.create_line(17, 29, 25, 37, 40, 20, fill=BG, width=5, capstyle='round', joinstyle='round')
-        elif colour == RED:
-            badge.create_line(20, 20, 36, 36, fill=BG, width=5, capstyle='round')
-            badge.create_line(36, 20, 20, 36, fill=BG, width=5, capstyle='round')
+            buttons.append(('Back to library', self.show_library, 'primary'))
         else:
-            badge.create_line(28, 15, 28, 32, fill=BG, width=5, capstyle='round')
-            badge.create_oval(25, 38, 31, 44, fill=BG, outline='')
-        words = tk.Frame(row, bg=BG); words.pack(side='left', fill='x', expand=True, padx=(18, 0))
-        self.label(words, word, self.f_hero, colour).pack(anchor='w')
-        self.label(words, lines, self.f_body_big, INK, wrap=740).pack(anchor='w', pady=(6, 0))
+            buttons.append(('Start over', self.show_home, 'secondary' if unconfirmed else 'primary'))
+        self.result = {'word': word, 'role': role, 'lines': lines, 'extra': extra, 'buttons': buttons, 'note': None}
+        self.show_result()
 
-    def draw_horizon(self):
-        """Gentle waves under a low sun. They drift while the result is a success; otherwise they hold still."""
-        c = getattr(self, 'sparkles', None)
-        if c is None or not c.winfo_exists():
-            return
-        c.delete('all')
-        width, height = max(c.winfo_width(), 600), 96
-        calm = getattr(self, 'finish_colour', None) == GREEN
-        t = time.monotonic() if calm else 0
-        sun = SUN if calm else (AMBER if getattr(self, 'finish_colour', None) == AMBER else LINE_2)
-        c.create_oval(width - 150, 22, width - 86, 86, fill=sun, outline='')
-        c.create_rectangle(width - 160, 54, width - 76, 96, fill=BG, outline='')
-        for i, (y, colour, amp, speed) in enumerate([(56, ACCENT if calm else LINE_2, 3.5, 0.9),
-                                                     (70, BLUE if calm else LINE, 3, 0.6),
-                                                     (84, LINE_2 if calm else LINE, 2.5, 0.4)]):
-            points = []
-            for x in range(0, width + 12, 12):
-                points += [x, y + amp * math.sin(x / 70 + t * speed + i)]
-            c.create_line(*points, fill=colour, width=3 - i * 0.5, smooth=True, capstyle='round')
+    def show_result(self):
+        """The Done, Almost done or Stopped screen, from self.result (so a light or dark switch can draw it
+        again without running the end of the operation twice)."""
+        r = self.result
+        self.clear(); self.mode = 'finished'
+        box = tk.Frame(self.screen, bg=T.bg); box.pack(fill='both', expand=True, pady=(24, 0))
+        row = tk.Frame(box, bg=T.bg); row.pack(fill='x')
+        badge = tk.Canvas(row, width=56, height=56, bg=T.bg, highlightthickness=0); badge.pack(side='left', anchor='n')
+        badge.create_oval(2, 2, 54, 54, fill=T[r['role']], outline='')
+        mark = T.on_accent
+        if r['role'] == 'up':
+            badge.create_line(17, 29, 25, 37, 40, 20, fill=mark, width=5, capstyle='round', joinstyle='round')
+        elif r['role'] == 'down':
+            badge.create_line(20, 20, 36, 36, fill=mark, width=5, capstyle='round')
+            badge.create_line(36, 20, 20, 36, fill=mark, width=5, capstyle='round')
+        else:
+            badge.create_line(28, 15, 28, 32, fill=mark, width=5, capstyle='round')
+            badge.create_oval(25, 38, 31, 44, fill=mark, outline='')
+        words = tk.Frame(row, bg=T.bg); words.pack(side='left', fill='x', expand=True, padx=(18, 0))
+        self.label(words, r['word'], self.f_hero, T[r['role']]).pack(anchor='w')
+        self.label(words, r['lines'], self.f_body_big, T.ink, wrap=740).pack(anchor='w', pady=(6, 0))
+        self.label(box, r['extra'], self.f_body, T.mid, wrap=820).pack(anchor='w', pady=(18, 0))
+        self.recheck_note = self.label(box, '', self.f_body, T.flag, wrap=820)
+        self.recheck_note.pack(anchor='w', pady=(8, 0))
+        if r['note']:
+            self.recheck_note.configure(text=r['note'][1], fg=T[r['note'][0]])
+        buttons = tk.Frame(box, bg=T.bg); buttons.pack(anchor='w', pady=(20, 0))
+        for text, command, kind in r['buttons']:
+            self.button(buttons, text, command, kind).pack(side='left', padx=(0, 10))
+
+    def set_recheck_note(self, role, text):
+        self.result['note'] = (role, text)
+        self.recheck_note.configure(text=text, fg=T[role])
 
     def check_again(self):
         if self.busy:
             return
         self.busy = True
-        self.recheck_note.configure(text='Asking the Chromatic… (up to a minute)', fg=MUTED)
+        self.set_recheck_note('mid', 'Asking the Chromatic. This can take up to a minute.')
         folder = self.folder
 
         def worker():
@@ -2440,11 +2653,11 @@ class App:
             self.save_log(self.folder)
             self.finished(None)
         elif isinstance(found, dict):
-            self.recheck_note.configure(fg=AMBER, text='The Chromatic answered, but with other versions: MCU %s, FPGA %s. '
-                                        'Try Uninstall or Restore backup again.' % (found.get('mcu'), found.get('fpga')))
+            self.set_recheck_note('flag', 'The Chromatic answered, but with other versions: MCU %s, FPGA %s. '
+                                  'Try Uninstall or Restore backup again.' % (found.get('mcu'), found.get('fpga')))
         else:
-            self.recheck_note.configure(fg=AMBER, text='No answer yet. Make sure it is switched on, plugged in and showing '
-                                        'its menu, then press Check again.')
+            self.set_recheck_note('flag', 'No answer yet. Make sure it is switched on, plugged in and showing '
+                                  'its menu, then press Check again.')
 
     def open_folder(self, folder):
         try:
@@ -2542,8 +2755,6 @@ class App:
         try:
             if self.mode == 'running':
                 self.draw_bar(self.step_fraction if self.operation in CART_OPS else self.progress()[0])
-            elif self.mode == 'finished' and getattr(self, 'finish_colour', None) == GREEN:
-                self.draw_horizon()
         finally:
             self.root.after(60, self.animate_smooth)
 
@@ -2571,7 +2782,7 @@ def self_test():
     assert ffmpeg, 'bundled FFmpeg missing'
     out = subprocess.run([ffmpeg, '-hide_banner', '-version'], capture_output=True, text=True, timeout=60).stdout
     assert out.startswith('ffmpeg version'), 'bundled FFmpeg did not run: ' + out[:200]
-    print(APP_NAME + ' ' + core.INSTALLER_VERSION + ' (firmware: ' + FIRMWARE + ', MCU ' + core.RELEASE + '): '
+    print(APP_NAME + ' ' + APP_VERSION + ' (installer core ' + core.INSTALLER_VERSION + ', MCU image ' + core.RELEASE + '): '
           'bundled firmware and dependencies OK')
 
 
