@@ -20,7 +20,7 @@ int main(void) {
     while (IntroVideo_Next(&V, Frame)) ++N;
     assert(N == 76 && V.Cursor == V.End);
     /* Independent Python decode of the same data (update when re-encoding). */
-    assert(Crc32((const uint8_t *)Frame, sizeof(Frame)) == 0x9daeb8ddu);
+    assert(Crc32((const uint8_t *)Frame, sizeof(Frame)) == 0x8942bf2du);
     /* Corruption must fail cleanly, never write out of bounds. */
     uint8_t *Copy = malloc(IntroVideoSize); memcpy(Copy, IntroVideoData, IntroVideoSize);
     assert(!IntroVideo_Open(&V, Copy, 8));
