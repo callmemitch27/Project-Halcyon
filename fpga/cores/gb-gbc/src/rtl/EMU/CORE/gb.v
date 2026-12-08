@@ -540,11 +540,14 @@ end
 // --------------------------------------------------------------------
 
 wire audio_rd = !cpu_rd_n && sel_audio;
-wire audio_wr = !cpu_wr_n_edge && sel_audio;
+// Level, not edge: the APU now runs on the 4 MiHz ce and finds the write edge itself.
+wire audio_wr = !cpu_wr_n && sel_audio;
+wire apu_framecount_en;
 
 gbc_snd audio (
     .clk                ( clk_sys           ),
-    .ce            ( ce_2x           ),
+    .ce            ( ce              ),
+    .apu_framecount_en ( apu_framecount_en ),
     .reset          ( reset_ss          ),
     
     .is_gbc        ( isGBC           ),
@@ -754,6 +757,8 @@ timer timer (
     .reset               ( reset_ss      ),
     .clk_sys               ( clk_sys       ),
     .ce                  ( ce_cpu        ), //2x in fast mode
+    .ce_4MHz             ( ce            ), // always 4 MiHz
+    .cpu_speed           ( cpu_speed     ),
          
     .irq                 ( timer_irq     ),
                  
@@ -762,6 +767,7 @@ timer timer (
     .cpu_wr              ( !cpu_wr_n_edge ),
     .cpu_di              ( cpu_do        ),
     .cpu_do              ( timer_do      ),
+    .apu_framecount_en   ( apu_framecount_en ),
     
     .SaveStateBus_Din  (SaveStateBus_Din ), 
     .SaveStateBus_Adr  (SaveStateBus_Adr ),
