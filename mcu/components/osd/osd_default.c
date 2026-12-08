@@ -39,7 +39,7 @@ LV_IMG_DECLARE(menu_status);
 LV_IMG_DECLARE(menu_display);
 LV_IMG_DECLARE(menu_controls);
 LV_IMG_DECLARE(menu_palette);
-LV_IMG_DECLARE(menu_palette_gbc);
+LV_IMG_DECLARE(menu_colortemp);
 LV_IMG_DECLARE(menu_system);
 
 static void CreateMenuStatus(lv_obj_t *const pScreen);
@@ -48,7 +48,6 @@ static void CreateMenuControls(lv_obj_t *const pScreen);
 static void CreateMenuPalette(lv_obj_t *const pScreen);
 static void CreateMenuColorTemp(lv_obj_t *const pScreen);
 static bool IsPaletteTabActive(void);
-static bool IsColorTempTabActive(void);
 static void CreateMenuSystem(lv_obj_t *const pScreen);
 static void CreateMenuBackups(void);
 
@@ -407,9 +406,12 @@ static void CreateMenuPalette(lv_obj_t *const pScreen)
     }
 }
 
-/* ModRetro v4.6: in color games the Palette tab is replaced by a Color
- * Temp tab. Magic Trick also treats Game Gear games as color games
- * (Style_SetGBCMode is set for them in fpga_rx.c). */
+/* Color Temp (ModRetro v4.6) is one setting for every game. Halcyon shows
+ * the tab in every game, as Shiny Relay 1.1.11 does since FPGA 18.33 warms
+ * Game Boy games too: Game Boy games get Palette and then Color Temp, color
+ * games (Game Boy Color, Game Gear and the other color cores, which
+ * fpga_rx.c puts in GBC mode) only Color Temp. Its page is Shiny Relay's
+ * menu_colortemp picture, whose header says COLOR TEMP, not PALETTE. */
 static void CreateMenuColorTemp(lv_obj_t *const pScreen)
 {
     static TabCollection_t ColorTempList;
@@ -421,9 +423,9 @@ static void CreateMenuColorTemp(lv_obj_t *const pScreen)
             .fnOnButton = Tab_OnButton,
             .fnOnTransition = TabList_OnTransition,
         },
-        .pImageDesc = &menu_palette_gbc,
+        .pImageDesc = &menu_colortemp,
         .Menu = &ColorTempList,
-        .fnIsActive = IsColorTempTabActive,
+        /* No fnIsActive: active in every game. */
     };
 
     OSD_Result_t eResult;
@@ -457,11 +459,6 @@ static void CreateMenuColorTemp(lv_obj_t *const pScreen)
 static bool IsPaletteTabActive(void)
 {
     return !Style_IsGBCMode();
-}
-
-static bool IsColorTempTabActive(void)
-{
-    return Style_IsGBCMode();
 }
 
 static void CreateMenuSystem(lv_obj_t *const pScreen)

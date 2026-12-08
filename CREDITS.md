@@ -18,6 +18,7 @@ The upstream acknowledgments in [NOTICE](NOTICE) are retained:
 - [SameBoy contributors](https://github.com/LIJI32/SameBoy/), whose boot ROM sources were adapted upstream; their MIT notices remain in the relevant source files.
 - **rayjt9**, credited upstream for boot ROM palette improvements.
 - **GOWIN Semiconductor**, acknowledged in the upstream FPGA notices.
+- [Shiny Relay](https://github.com/twodayslate/shinyrelay) by Shiny Gen (GPL-3.0): Halcyon ports Color Temp for Game Boy games (Shiny Relay FPGA 18.33) and its COLOR TEMP menu page picture (firmware 1.1.11). Each port is listed in [CHANGES.md](CHANGES.md).
 
 ## Game Gear core and save states (`fpga/cores`)
 

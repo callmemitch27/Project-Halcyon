@@ -32,6 +32,17 @@ static const lv_img_dsc_t BackupGlyph = {
     .data_size = sizeof(BackupGlyphData),
     .data = BackupGlyphData,
 };
+/* Color Temp: a thermometer, so it differs from Palette beside it in Game Boy games. */
+static const uint8_t ColorTempGlyphData[] = {
+    0x1c,0x00, 0x15,0x00, 0x14,0x00, 0x15,0x00, 0x1c,0x00, 0x3e,0x00, 0x7f,0x00, 0x7f,0x00, 0x3e,0x00,
+};
+static const lv_img_dsc_t ColorTempGlyph = {
+    .header.cf = LV_IMG_CF_ALPHA_1BIT,
+    .header.w = 9,
+    .header.h = 9,
+    .data_size = sizeof(ColorTempGlyphData),
+    .data = ColorTempGlyphData,
+};
 
 typedef struct MenuMgrCtx
 {
@@ -110,20 +121,27 @@ static void PaintTabs(lv_event_t *Event)
     lv_area_t Bounds;lv_obj_get_coords(lv_event_get_target(Event),&Bounds);
     const lv_color_t Accent=_Ctx.pMenus[_Ctx.eCurTab]->Accent;
     const bool PickerFocus=_Ctx.eCurTab==kTabID_Backups && RomBrowserUI_HasPickerFocus();
-    /* Only active tabs are drawn: Palette and Color Temp share one cell. */
+    /* Only active tabs are drawn. Color games have six (no Palette) at an
+     * 18 px pitch; Game Boy games have seven (Palette and Color Temp), drawn
+     * at 15 px so they stay inside this 108 px strip, clear of the compact
+     * battery at x 127. */
+    unsigned Active=0;
+    for(unsigned I=0;I<kNumTabIDs;I++)if(MenuMgr_IsTabActive((TabID_t)I))Active++;
+    const int Pitch=Active>6?15:18;
     for(unsigned I=0,Slot=0;I<kNumTabIDs;I++)
     {
         if(!MenuMgr_IsTabActive((TabID_t)I))continue;
         const bool Selected=I==(unsigned)_Ctx.eCurTab;
-        const int X=Bounds.x1+(Slot++)*18;
-        lv_area_t Cell={X+1,Bounds.y1+1,X+16,Bounds.y1+14};
+        const int X=Bounds.x1+(Slot++)*Pitch;
+        lv_area_t Cell={X+1,Bounds.y1+1,X+Pitch-2,Bounds.y1+14};
         lv_draw_rect_dsc_t Rect;lv_draw_rect_dsc_init(&Rect);
         Rect.bg_color=lv_color_black();Rect.bg_opa=LV_OPA_COVER;
         Rect.border_width=1;Rect.radius=3;
         Rect.border_color=Selected && !PickerFocus?Accent:lv_color_hex(0x666666);
         lv_draw_rect(Context,&Rect,&Cell);
-        const lv_img_dsc_t *Glyph=I==kTabID_Backups?&BackupGlyph:&NativeTabGlyphs[I==kTabID_ColorTemp?kTabID_Palette-1:I>kTabID_ColorTemp?I-2:I-1];
-        lv_area_t Image={X+5,Bounds.y1+(I==kTabID_Backups?3:4),X+5+Glyph->header.w-1,Bounds.y1+(I==kTabID_Backups?3:4)+Glyph->header.h-1};
+        const lv_img_dsc_t *Glyph=I==kTabID_Backups?&BackupGlyph:I==kTabID_ColorTemp?&ColorTempGlyph:&NativeTabGlyphs[I>kTabID_ColorTemp?I-2:I-1];
+        const int GlyphX=X+(Pitch-8)/2; /* 5 at 18 px, 3 at 15 px */
+        lv_area_t Image={GlyphX,Bounds.y1+(I==kTabID_Backups?3:4),GlyphX+Glyph->header.w-1,Bounds.y1+(I==kTabID_Backups?3:4)+Glyph->header.h-1};
         lv_draw_img_dsc_t Ink;lv_draw_img_dsc_init(&Ink);
         Ink.recolor=lv_color_hex(Selected?0xffffff:0x999999);Ink.recolor_opa=LV_OPA_COVER;
         lv_draw_img(Context,&Ink,&Image,Glyph);
@@ -214,8 +232,9 @@ static OSD_Result_t MenuMgr_Draw(void* arg)
         NativeStateUI_Open();
     }
 
-    /* The game can change between a Game Boy and a color game while the menu
-     * was left on Palette or Color Temp: show the counterpart tab. */
+    /* The game can change from a Game Boy to a color game while the menu was
+     * left on Palette: show Color Temp, the tab beside it. (Color Temp is
+     * active in every game, so the other direction no longer happens.) */
     if ((_Ctx.eCurTab == kTabID_Palette || _Ctx.eCurTab == kTabID_ColorTemp)
         && !MenuMgr_IsTabActive(_Ctx.eCurTab))
     {

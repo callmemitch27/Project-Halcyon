@@ -17,6 +17,10 @@ The MiSTer boot ROM sources are adapted from SameBoy:
 https://github.com/LIJI32/SameBoy/
 Their MIT license notices are retained in the source files.
 
+Shiny Relay (GPL-3.0), https://github.com/twodayslate/shinyrelay:
+Color Temp for Game Boy games and the COLOR TEMP menu picture are ported
+from it, as listed in CHANGES.md.
+
 Game Gear core (fpga/cores/game-gear):
 SMS_MiSTer: https://github.com/MiSTer-devel/SMS_MiSTer
 jt89 by Jose Tejada (jotego), GPL-3.0-or-later: https://github.com/jotego/jt89

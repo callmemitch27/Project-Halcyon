@@ -37,6 +37,7 @@ add_executable(osd_test osd_test.c
   "${FW_ROOT}/components/fonts/fingfai.c"
   "${FW_ROOT}/components/fonts/jf_dot_k14.c"
   "${FW_ROOT}/components/images/menu_system.c"
+  "${FW_ROOT}/components/images/menu_colortemp.c"
   "${FW_ROOT}/components/images/menu_backups_accent.c"
   "${FW_ROOT}/components/images/menu_status.c"
   "${FW_ROOT}/components/images/img_chromatic.c"

@@ -40,8 +40,8 @@ The vendored core in `fpga/esp32t/src/Gameboy_MiSTer` matches upstream `44f43d5`
 
 ## 3. Ports from Shiny Relay (GPL-3.0)
 
-- **Color Temp for Game Boy games** (Shiny Relay FPGA 18.33): today only colour games are warmed.
-- **Screen shake fix** for games played from PSRAM (Shiny Relay 18.32). First confirm Magic Trick shows the 1 to 2 pixel shake in Super Mario Land.
+- ~~**Color Temp for Game Boy games**~~ (Shiny Relay FPGA 18.33): done, bitstream not yet built or run on hardware (see CHANGES.md). The Color Temp tab is in every game; Game Boy games keep the Palette tab beside it. Menu+Up/Down still cycles palettes in Game Boy games and changes Color Temp in colour games.
+- **Screen shake fix** for games played from PSRAM (Shiny Relay 18.32): not ported, because the code says our tree doesn't have the cause. Shiny Relay's PSRAM cart stops the whole core's clock enable on a cache miss, so a row's last pixel can reach `ST7785_panel_master.v` after the 16 hClk window that ends the row. Ours only holds the CPU (T80 `WAIT_n` in `gb.v`) and cart DMA; the PPU's clock enable stops only for save states, so the last pixel always arrives about one 4 hClk core step after the mode 3 fall. Still to do: a hardware check with Super Mario Land from SD (moving platforms). If it shakes, port 18.32's row-end change in `ST7785_panel_master.v` (no block RAM).
 
 Each port is credited in CHANGES.md with the Shiny Relay version and file.
 

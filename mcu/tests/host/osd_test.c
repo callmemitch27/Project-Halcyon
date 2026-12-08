@@ -28,6 +28,7 @@ static OSD_Result_t DrawScreen(OSD_Widget_t *Menu, lv_obj_t *Screen)
 }
 
 LV_IMG_DECLARE(menu_system);
+LV_IMG_DECLARE(menu_colortemp);
 static uint64_t ClockMs;
 static bool MenuVisible = true;
 int64_t esp_timer_get_time(void) { return (int64_t)ClockMs * 1000; }
@@ -153,10 +154,25 @@ static void Snapshot(const char *Name) {
     }
     fclose(pFile);
 }
-/* As on the device: Palette in Game Boy games, Color Temp in color games. */
+/* As on the device: Palette in Game Boy games only, Color Temp in every game
+ * (Shiny Relay 18.33). The draw hooks record which of the two was shown. */
 static bool ColorGame;
 static bool PaletteActive(void) { return !ColorGame; }
-static bool ColorTempActive(void) { return ColorGame; }
+static int LastColorTab = -1;
+static OSD_Result_t DrawPaletteTab(void *pArg) { (void)pArg; LastColorTab = kTabID_Palette; return kOSD_Result_Ok; }
+static OSD_Result_t DrawColorTempTab(void *pArg) { (void)pArg; LastColorTab = kTabID_ColorTemp; return kOSD_Result_Ok; }
+/* Tab cells in the strip (y 7-22, x 16-123): each cell's side borders on its
+ * middle row are grey, or the accent on the selected one. */
+static unsigned TabCells(void) {
+    const lv_color_t Grey = lv_color_hex(0x666666), Accent = lv_color_hex(0xff3399);
+    unsigned Borders = 0;
+    for (unsigned X = 16; X < 124; ++X) {
+        const lv_color_t C = Frame[15 * 160 + X];
+        if (C.full == Grey.full || C.full == Accent.full) ++Borders;
+    }
+    assert(Borders % 2 == 0);
+    return Borders / 2;
+}
 static bool JobReady, ArtReady, ArtRequested, ArtMissing;
 static bool ArtMargin, VideoMargin, VideoEdgePixel;
 static unsigned ArtRequests;
@@ -286,7 +302,8 @@ int main(void) {
     MenuTab_t *SystemTab=NULL;
     for (int i = 0; i < kNumTabIDs; ++i) {
         MenuTab_t *pTab = calloc(1, sizeof(*pTab));
-        const MenuTab_t Template = { .pImageDesc = &menu_system };
+        /* Color Temp gets its real page (Shiny Relay's indexed 4-bit menu_colortemp). */
+        const MenuTab_t Template = { .pImageDesc = i == kTabID_ColorTemp ? &menu_colortemp : &menu_system };
         memcpy(pTab, &Template, sizeof(*pTab));
         pTab->Accent = lv_color_hex(0xff3399);
         if (i == kTabID_System) {
@@ -295,8 +312,8 @@ int main(void) {
             pTab->Widget.fnOnTransition = Firmware_OnTransition;
             pTab->Widget.fnOnButton = Firmware_OnButton;
         }
-        if (i == kTabID_Palette) pTab->fnIsActive = PaletteActive;
-        if (i == kTabID_ColorTemp) pTab->fnIsActive = ColorTempActive;
+        if (i == kTabID_Palette) { pTab->fnIsActive = PaletteActive; pTab->Widget.fnDraw = DrawPaletteTab; }
+        if (i == kTabID_ColorTemp) pTab->Widget.fnDraw = DrawColorTempTab;
         if (i == kTabID_Backups) {
             pTab->Accent = lv_color_hex(0x66ff66);
             pTab->Widget.fnDraw = RomBrowserUI_Draw;
@@ -1076,12 +1093,17 @@ int main(void) {
     Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL);
     Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);assert(StateView.Shortcuts && StateSaves==2 && StateLoads==1);
     DrawScreen(&Menu,Screen);Snapshot("state-shortcuts");
-    {   /* Color games swap Palette for Color Temp in the same tab cell and
-         * icon, so the tab bar (rows 7-22) looks the same in both kinds. */
+    {   /* Game Boy games show Palette and Color Temp: seven cells at a 15 px
+         * pitch. Color games show Color Temp only: six cells at 18 px, as
+         * before. Neither strip reaches past x 123 (the compact battery). */
+        assert(TabCells()==7);
         static lv_color_t GameBoyTabs[160*16];
         memcpy(GameBoyTabs,&Frame[7*160],sizeof(GameBoyTabs));
         ColorGame=true;DrawScreen(&Menu,Screen);Snapshot("state-shortcuts-color-game");
-        assert(memcmp(GameBoyTabs,&Frame[7*160],sizeof(GameBoyTabs))==0);
+        assert(TabCells()==6);
+        assert(memcmp(GameBoyTabs,&Frame[7*160],sizeof(GameBoyTabs))!=0);
+        for(unsigned Y=0;Y<16;++Y)
+            assert(memcmp(&GameBoyTabs[Y*160+124],&Frame[(7+Y)*160+124],36*sizeof(lv_color_t))==0);
         ColorGame=false;DrawScreen(&Menu,Screen);
     }
     Menu.fnOnButton(kButton_Left,kButtonState_Pressed,NULL);DrawScreen(&Menu,Screen);assert(NativeStateUI_IsOpen());
@@ -1112,6 +1134,32 @@ int main(void) {
     assert(StateLoads==2 && StateSlot==1);
     StateView.Supported=false;StateView.Valid=false;StateView.ValidMask=0;DrawScreen(&Menu,Screen);Snapshot("state-unsupported");
     Menu.fnOnTransition(NULL);
-    puts("PASS: menu routing, list scrolling, exact file selection, progress, immediate completion, errors, cleanup, firmware layout");
+    {   /* Tab order beside System: Game Boy games ... Controls, Palette, Color
+         * Temp, System; color games ... Controls, Color Temp, System. */
+        for(unsigned I=0;I<4 && NativeStateUI_IsOpen();++I){Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL);DrawScreen(&Menu,Screen);}
+        assert(!NativeStateUI_IsOpen());
+        ColorGame=false;
+#define TAB_STEP(Key,Want) do{LastColorTab=-1;Menu.fnOnButton(Key,kButtonState_Pressed,NULL);DrawScreen(&Menu,Screen);assert(LastColorTab==(Want));}while(0)
+        TAB_STEP(kButton_Left,kTabID_ColorTemp);Snapshot("colortemp-game-boy");
+        {   /* The indexed picture decodes: its purple header band (image rows
+             * 22-29 at y 7, so screen rows 29-36) is on screen. */
+            const lv_color_t Purple=lv_color_hex(0x9050d8);unsigned Header=0;
+            for(unsigned Y=29;Y<=36;++Y)for(unsigned X=18;X<108;++X)if(Frame[Y*160+X].full==Purple.full)++Header;
+            assert(Header>200);
+        }
+        TAB_STEP(kButton_Left,kTabID_Palette);
+        /* A color game starts while the menu shows Palette: Color Temp. */
+        ColorGame=true;LastColorTab=-1;DrawScreen(&Menu,Screen);assert(LastColorTab==kTabID_ColorTemp);
+        TAB_STEP(kButton_Left,-1);            /* Controls */
+        TAB_STEP(kButton_Right,kTabID_ColorTemp);
+        /* Color Temp stays when the game kind changes either way. */
+        ColorGame=false;LastColorTab=-1;DrawScreen(&Menu,Screen);assert(LastColorTab==kTabID_ColorTemp);
+        ColorGame=true;LastColorTab=-1;DrawScreen(&Menu,Screen);assert(LastColorTab==kTabID_ColorTemp);
+        ColorGame=false;
+        TAB_STEP(kButton_Right,-1);           /* System */
+#undef TAB_STEP
+        Menu.fnOnTransition(NULL);
+    }
+    puts("PASS: menu routing, list scrolling, exact file selection, progress, immediate completion, errors, cleanup, firmware layout, color temp tab");
     return 0;
 }
