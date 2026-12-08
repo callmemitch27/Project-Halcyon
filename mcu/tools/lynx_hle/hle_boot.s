@@ -1,4 +1,4 @@
-; Magic Trick Lynx boot stub (original code). Used in place of the Atari boot
+; Halcyon Lynx boot stub (original code). Used in place of the Atari boot
 ; ROM when none is on the SD card. The MCU decrypts the cartridge's loader
 ; (RSA, public key, as the boot ROM would) and patches it into LOADER below,
 ; with the number of encrypted bytes to skip in SKIPLO/SKIPHI. At reset this

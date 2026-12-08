@@ -1,6 +1,6 @@
-# Magic Trick FPGA cores (four systems, MB1)
+# Halcyon FPGA cores (four systems, MB1)
 
-Magic Trick ships three FPGA images that share the Chromatic's 4 MiB FPGA configuration flash. The MCU switches between them when you open a game for another system.
+Halcyon (like Magic Trick before it) ships three FPGA images that share the Chromatic's 4 MiB FPGA configuration flash. The MCU switches between them when you open a game for another system.
 
 | Flash offset | Core | Directory | Boots next |
 |---|---|---|---|

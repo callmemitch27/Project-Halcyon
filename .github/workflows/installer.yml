@@ -1,4 +1,4 @@
-name: Magic Trick Installer
+name: Project Halcyon Installer
 on:
   workflow_dispatch:
   push:
@@ -31,16 +31,16 @@ jobs:
         run: brew install cmake pkg-config
       - run: python prepare_programmer.py
       - run: python app.py --self-test
-      - run: python -m PyInstaller --noconfirm --onedir --windowed --name Magic-Trick-Installer --collect-all esptool --collect-all imageio_ffmpeg --paths ../mcu/tools --hidden-import prepare_cheats --add-data "programmer:programmer" --add-data "firmware:firmware" --add-data "assets:assets" app.py
+      - run: python -m PyInstaller --noconfirm --onedir --windowed --name Project-Halcyon-Installer --collect-all esptool --collect-all imageio_ffmpeg --paths ../mcu/tools --hidden-import prepare_cheats --add-data "programmer:programmer" --add-data "firmware:firmware" --add-data "assets:assets" app.py
       - name: Test packaged app
         shell: bash
         run: |
           if [ "${{ runner.os }}" = "Windows" ]; then
-            dist/Magic-Trick-Installer/Magic-Trick-Installer.exe --self-test
+            dist/Project-Halcyon-Installer/Project-Halcyon-Installer.exe --self-test
           elif [ "${{ runner.os }}" = "macOS" ]; then
-            dist/Magic-Trick-Installer.app/Contents/MacOS/Magic-Trick-Installer --self-test
+            dist/Project-Halcyon-Installer.app/Contents/MacOS/Project-Halcyon-Installer --self-test
           else
-            dist/Magic-Trick-Installer/Magic-Trick-Installer --self-test
+            dist/Project-Halcyon-Installer/Project-Halcyon-Installer --self-test
           fi
       - name: Package
         shell: bash
@@ -49,17 +49,17 @@ jobs:
           cp ../NOTICE dist/NOTICE.txt
           cp README.md dist/README.txt
           if [ "${{ runner.os }}" = "macOS" ]; then
-            rm -rf dist/Magic-Trick-Installer
-            ditto -c -k --sequesterRsrc dist Magic-Trick-${{ matrix.name }}.zip
+            rm -rf dist/Project-Halcyon-Installer
+            ditto -c -k --sequesterRsrc dist Project-Halcyon-${{ matrix.name }}.zip
           elif [ "${{ runner.os }}" = "Linux" ]; then
             # Use the system's fontconfig and freetype: the bundled ones are older than many
             # distributions' /etc/fonts and print dozens of config errors at startup.
-            rm -f dist/Magic-Trick-Installer/_internal/libfontconfig.so.1 dist/Magic-Trick-Installer/_internal/libfreetype.so.6
-            tar -czf Magic-Trick-${{ matrix.name }}.tar.gz -C dist .
+            rm -f dist/Project-Halcyon-Installer/_internal/libfontconfig.so.1 dist/Project-Halcyon-Installer/_internal/libfreetype.so.6
+            tar -czf Project-Halcyon-${{ matrix.name }}.tar.gz -C dist .
           else
-            python -c "import shutil; shutil.make_archive('Magic-Trick-${{ matrix.name }}', 'zip', 'dist')"
+            python -c "import shutil; shutil.make_archive('Project-Halcyon-${{ matrix.name }}', 'zip', 'dist')"
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: Magic-Trick-${{ matrix.name }}
-          path: installer/Magic-Trick-*.*
+          name: Project-Halcyon-${{ matrix.name }}
+          path: installer/Project-Halcyon-*.*
