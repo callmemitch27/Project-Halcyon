@@ -87,7 +87,7 @@ typedef struct RomCatalog {
 static RomCatalog_t Catalog;
 /* Halcyon: search and filters show a subset of the catalog. Indices given to
  * the UI are positions in this view; the catalog itself is unchanged. */
-static struct { size_t *pMap; size_t Count; bool Active; } View;
+static struct { size_t *pMap; size_t Count, Capacity, Base; bool Active; } View;
 static size_t Raw(size_t Index)
 {
     if (!View.Active) return Index;
@@ -101,8 +101,15 @@ static size_t Visible(size_t RawIndex)
 }
 static void ResetView(void)
 {
+    /* Games found in subfolders for a search were appended after the folder's own entries. */
+    if (View.Active)
+        while (Catalog.Count > View.Base) {
+            --Catalog.Count;
+            free(Catalog.pEntries[Catalog.Count].pName);
+            free(Catalog.pEntries[Catalog.Count].pPath);
+        }
     free(View.pMap);
-    View.pMap = NULL; View.Count = 0; View.Active = false;
+    View.pMap = NULL; View.Count = View.Capacity = View.Base = 0; View.Active = false;
 }
 /* Bounded session-only location cache: no flash writes while browsing.
  * Mode: 0 folder, 1 Recent, 2 Favourites. */
@@ -800,14 +807,103 @@ static bool HasCheats(size_t RawIndex, const uint32_t *pPacks, size_t Packs)
     return CheatPackPath(pEntry->pPath, Path, sizeof(Path)) && FileExists(Path);
 }
 
-/* Halcyon: games in this folder that pass Filter and match every word of
- * Query (by display title). Folders are hidden while a view is active.
- * Selected is the UI's current position; *pSelected keeps that game if it
- * is still shown. */
+typedef struct {
+    RomFilter_t Filter;
+    const char *pQuery;
+    uint32_t *pFavorites; size_t Favorites;   /* path hashes, for kRomFilterFavorites */
+} ViewRule_t;
+
+static esp_err_t AddToView(size_t RawIndex)
+{
+    if (View.Count == View.Capacity) {
+        const size_t Capacity = View.Capacity ? View.Capacity * 2 : 64;
+        size_t *pMore = realloc(View.pMap, Capacity * sizeof(*pMore));
+        if (!pMore) return ESP_ERR_NO_MEM;
+        View.pMap = pMore; View.Capacity = Capacity;
+    }
+    View.pMap[View.Count++] = RawIndex;
+    return ESP_OK;
+}
+
+static bool TitleMatches(const char *pName, const char *pQuery)
+{
+    if (!pQuery || !*pQuery) return true;
+    char Title[256];
+    RomTitle_Make(pName, false, Title, sizeof(Title));
+    return RomView_Matches(Title, pQuery);
+}
+
+/* The hash set a filter needs for one folder: save stems beside the games, or
+ * cheat-pack names in the CHEATS mirror of that folder. */
+static uint32_t *FilterSet(RomFilter_t Filter, const char *pFolder, size_t *pCount)
+{
+    *pCount = 0;
+    if (Filter == kRomFilterSaves) {
+        static const char *const kSaves[] = {".sav", ".state", NULL};
+        return FolderStems(pFolder, kSaves, pCount);
+    }
+    if (Filter == kRomFilterCheats) {
+        static const char *const kPacks[] = {".cmc", NULL};
+        char Folder[kPathSize];
+        const int Length = snprintf(Folder, sizeof(Folder), "%s%s", ROM_BROWSER_CHEATS, pFolder + strlen(RomDirectory));
+        return Length > 0 && (size_t)Length < sizeof(Folder) ? FolderStems(Folder, kPacks, pCount) : NULL;
+    }
+    return NULL;
+}
+
+/* Adds the games in a subfolder (and its subfolders, up to Depth more levels)
+ * that pass the rule; each keeps its full path. */
+static esp_err_t ViewSubfolder(const char *pFolder, const ViewRule_t *pRule, unsigned Depth)
+{
+    size_t Hashes = 0;
+    uint32_t *pHashes = FilterSet(pRule->Filter, pFolder, &Hashes);
+    DIR *pDirectory = opendir(pFolder);
+    if (!pDirectory) { free(pHashes); return ESP_OK; }   /* a folder we cannot read adds nothing */
+    esp_err_t Result = ESP_OK;
+    for (struct dirent *pEntry; Result == ESP_OK && (pEntry = readdir(pDirectory)) != NULL;) {
+        if (pEntry->d_name[0] == '.') continue;
+        char Path[kPathSize];
+        const int Length = snprintf(Path, sizeof(Path), "%s/%s", pFolder, pEntry->d_name);
+        if (Length < 0 || (size_t)Length + kSavePathReserve >= sizeof(Path)) continue;
+        if (pEntry->d_type == DT_DIR) {
+            if (Depth) Result = ViewSubfolder(Path, pRule, Depth - 1);
+            continue;
+        }
+        if (!IsRomName(pEntry->d_name) || !TitleMatches(pEntry->d_name, pRule->pQuery)) continue;
+        if (pRule->Filter == kRomFilterFavorites &&
+            !RomView_HasHash(pRule->pFavorites, pRule->Favorites, RomView_Hash(Path, sizeof(Path)))) continue;
+        if (pRule->Filter == kRomFilterSaves &&
+            !RomView_HasHash(pHashes, Hashes, RomView_Hash(pEntry->d_name, RomView_StemLength(pEntry->d_name)))) continue;
+        if (pRule->Filter == kRomFilterCheats &&
+            !RomView_HasHash(pHashes, Hashes, RomView_Hash(pEntry->d_name, (size_t)-1))) continue;
+        if ((Result = AppendName(pEntry->d_name, false)) != ESP_OK) break;
+        RomEntry_t *pAdded = &Catalog.pEntries[Catalog.Count - 1];
+        pAdded->Favorite = pRule->Filter == kRomFilterFavorites;
+        if (!(pAdded->pPath = strdup(Path))) Result = ESP_ERR_NO_MEM;
+        else Result = AddToView(Catalog.Count - 1);
+    }
+    closedir(pDirectory);
+    free(pHashes);
+    return Result;
+}
+
+static int CompareViewTitles(const void *pLeft, const void *pRight)
+{
+    const RomEntry_t *Left = &Catalog.pEntries[*(const size_t *)pLeft], *Right = &Catalog.pEntries[*(const size_t *)pRight];
+    return RomTitle_Compare(Left->pName, Right->pName, false);
+}
+
+/* Halcyon: the games that pass Filter and match every word of Query (by
+ * display title), from this folder and, in an ordinary folder, its
+ * subfolders too, so searching inside GB finds games in GB/Unlicensed.
+ * Folders are hidden while a view is active. Selected is the UI's current
+ * position; *pSelected keeps that game if it is still shown. */
 static esp_err_t SetView(RomFilter_t Filter, const char *pQuery, size_t Selected, size_t *pCount, size_t *pSelected)
 {
     if (!pCount || !pSelected) return ESP_ERR_INVALID_ARG;
-    const size_t Keep = Raw(Selected);
+    size_t Keep = Raw(Selected);
+    char KeepPath[kPathSize] = "";
+    if (Keep < Catalog.Count) (void)EntryPath(Keep, KeepPath, sizeof(KeepPath));
     ResetView();
     const bool Searching = pQuery && *pQuery;
     if (Filter == kRomFilterAll && !Searching) {
@@ -815,46 +911,53 @@ static esp_err_t SetView(RomFilter_t Filter, const char *pQuery, size_t Selected
         *pSelected = Keep < Catalog.Count ? Keep : 0;
         return ESP_OK;
     }
-    esp_err_t Result = ESP_OK;
     sdmmc_card_t *pCard = NULL;
-    uint32_t *pHashes = NULL;
-    size_t Hashes = 0;
-    const bool NeedCard = Filter == kRomFilterSaves || Filter == kRomFilterCheats;
-    if (NeedCard && (Result = SDCard_Mount(&pCard)) != ESP_OK) return Result;
-    if (Filter == kRomFilterSaves) {
-        static const char *const kSaves[] = {".sav", ".state", NULL};
-        pHashes = FolderStems(CurrentDirectory, kSaves, &Hashes);
-    } else if (Filter == kRomFilterCheats) {
-        static const char *const kPacks[] = {".cmc", NULL};
-        char Folder[kPathSize];
-        const int Length = snprintf(Folder, sizeof(Folder), "%s%s", ROM_BROWSER_CHEATS, CurrentDirectory + strlen(RomDirectory));
-        if (Length > 0 && (size_t)Length < sizeof(Folder)) pHashes = FolderStems(Folder, kPacks, &Hashes);
+    esp_err_t Result = SDCard_Mount(&pCard);
+    if (Result != ESP_OK) return Result;
+    View.Base = Catalog.Count;
+    View.Active = true;   /* from here ResetView also drops the subfolder games */
+    ViewRule_t Rule = {.Filter = Filter, .pQuery = pQuery};
+    char *pText = NULL; size_t Length = 0;
+    if (Filter == kRomFilterFavorites && ReadFavorites(&pText, &Length) == ESP_OK && Length) {
+        enum { kMaxFavorites = 512 };
+        if ((Rule.pFavorites = malloc(kMaxFavorites * sizeof(*Rule.pFavorites)))) {
+            Rule.Favorites = RomView_FavoriteHashes(pText, Length, Rule.pFavorites, kMaxFavorites);
+            RomView_SortHashes(Rule.pFavorites, Rule.Favorites);
+        }
     }
-    View.pMap = malloc((Catalog.Count ? Catalog.Count : 1) * sizeof(*View.pMap));
-    if (!View.pMap) Result = ESP_ERR_NO_MEM;
-    for (size_t I = 0; Result == ESP_OK && I < Catalog.Count; ++I) {
+    free(pText);
+    /* This folder's own games, from the catalog already read. */
+    size_t Hashes = 0;
+    uint32_t *pHashes = FilterSet(Filter, CurrentDirectory, &Hashes);
+    const size_t Own = Catalog.Count;
+    for (size_t I = 0; Result == ESP_OK && I < Own; ++I) {
         const RomEntry_t *pEntry = &Catalog.pEntries[I];
         if (pEntry->Directory) continue;
         if (Filter == kRomFilterFavorites && !pEntry->Favorite) continue;
         if (Filter == kRomFilterSaves && !HasSave(I, pHashes, Hashes)) continue;
         if (Filter == kRomFilterCheats && !HasCheats(I, pHashes, Hashes)) continue;
-        if (Searching) {
-            char Title[256];
-            RomTitle_Make(pEntry->pName, false, Title, sizeof(Title));
-            if (!RomView_Matches(Title, pQuery)) continue;
-        }
-        View.pMap[View.Count++] = I;
+        if (!TitleMatches(pEntry->pName, pQuery)) continue;
+        Result = AddToView(I);
     }
     free(pHashes);
-    if (pCard) {
-        const esp_err_t Unmount = SDCard_Unmount(pCard);
-        if (Result == ESP_OK) Result = Unmount;
+    /* Subfolders of an ordinary folder (not Recent, Favourites, a letter range or the cartridge). */
+    for (size_t I = 0; Result == ESP_OK && I < Own && !RecentView && !FavoritesView && !CartView && !Range.Active; ++I) {
+        const RomEntry_t *pEntry = &Catalog.pEntries[I];
+        if (!pEntry->Directory || pEntry->Recent || pEntry->Favorites || pEntry->Cart || pEntry->Range) continue;
+        char Folder[kPathSize];
+        const int FolderLength = snprintf(Folder, sizeof(Folder), "%s/%s", CurrentDirectory, pEntry->pName);
+        if (FolderLength > 0 && (size_t)FolderLength < sizeof(Folder)) Result = ViewSubfolder(Folder, &Rule, 1);
     }
+    free(Rule.pFavorites);
+    const esp_err_t Unmount = SDCard_Unmount(pCard);
+    if (Result == ESP_OK) Result = Unmount;
     if (Result != ESP_OK) { ResetView(); return Result; }
-    View.Active = true;
+    if (View.Count > 1) qsort(View.pMap, View.Count, sizeof(*View.pMap), CompareViewTitles);
     *pCount = View.Count;
     *pSelected = 0;
-    for (size_t I = 0; I < View.Count; ++I) if (View.pMap[I] == Keep) *pSelected = I;
+    char Path[kPathSize];
+    for (size_t I = 0; KeepPath[0] && I < View.Count; ++I)
+        if (EntryPath(View.pMap[I], Path, sizeof(Path)) && !strcmp(Path, KeepPath)) *pSelected = I;
     return ESP_OK;
 }
 

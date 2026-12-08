@@ -831,12 +831,21 @@ int main(void) {
         assert(Toggles==1 && Text(Screen,"ON"));
         Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL); Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL);
         Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
-        assert(Text(Screen,"SEARCH") && Text(Screen,"_") && Text(Screen,"9  _  [A]  B  C"));
+        assert(Text(Screen,"SEARCH") && Text(Screen,"_") && VisibleText(Screen,"K L M N O P Q R S T"));
         Snapshot("halcyon-search");
-        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);                       /* A */
         assert(RomBrowserUI_HandleHorizontal(kButton_Right,kButtonState_Pressed));
-        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);   /* B */
         assert(!strcmp(LastQuery,"AB") && Text(Screen,"AB_") && Text(Screen,"2 GAMES"));
+        /* Up wraps to the bottom row; Left wraps past the first key onto OK (one stop, two keys wide). */
+        Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL);
+        assert(RomBrowserUI_HandleHorizontal(kButton_Left,kButtonState_Pressed));
+        assert(RomBrowserUI_HandleHorizontal(kButton_Left,kButtonState_Pressed));
+        assert(RomBrowserUI_HandleHorizontal(kButton_Left,kButtonState_Pressed));
+        assert(RomBrowserUI_HandleHorizontal(kButton_Left,kButtonState_Pressed));  /* 5 -> 4 -> OK -> < -> _ */
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); assert(!strcmp(LastQuery,"AB "));
+        assert(RomBrowserUI_HandleHorizontal(kButton_Right,kButtonState_Pressed));
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); assert(!strcmp(LastQuery,"AB"));   /* < deletes */
         Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL); assert(!strcmp(LastQuery,"A"));
         Menu.fnOnButton(kButton_Start,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
         assert(!VisibleText(Screen,"FIND & FILTER") && (Text(Screen,"1/2") || Text(Screen,"2/2")));  /* list shows the 2 matches */

@@ -75,7 +75,17 @@ static void TestViewsAndFavorites(void) {
     assert(Source.RomPath(0, Path, sizeof(Path)) && !strcmp(Path, ROM_BROWSER_ROOT "/GB/Alpha (USA).gb"));
     assert(Source.SetView(kRomFilterCheats, "", 0, &Count, &Selected) == ESP_OK && Count == 1);
     Row(0, "Beta (USA).gb", false);
-    assert(Source.SetView(kRomFilterAll, "a", 0, &Count, &Selected) == ESP_OK && Count == 3 && Selected == 1);
+    /* Search also covers subfolders (GB/Sub), sorted by title with the folder's own games. */
+    assert(Source.SetView(kRomFilterAll, "a", 0, &Count, &Selected) == ESP_OK && Count == 4 && Selected == 1);
+    Row(0, "Alpha (USA).gb", false); Row(1, "Beta (USA).gb", false); Row(2, "Delta.gb", false); Row(3, "Gamma (Japan).gb", false);
+    assert(Source.RomPath(2, Path, sizeof(Path)) && !strcmp(Path, ROM_BROWSER_ROOT "/GB/Sub/Delta.gb"));
+    assert(Source.SetView(kRomFilterAll, "del", 2, &Count, &Selected) == ESP_OK && Count == 1 && Selected == 0);
+    assert(Source.StartIndex(0) == ESP_OK && !strcmp(StartedPath, ROM_BROWSER_ROOT "/GB/Sub/Delta.gb"));
+    /* A favourite in a subfolder shows under the Favourites filter of the system folder. */
+    assert(Source.ToggleFavorite(0) == ESP_OK);
+    assert(Source.SetView(kRomFilterFavorites, "", 0, &Count, &Selected) == ESP_OK && Count == 1);
+    Row(0, "Delta.gb", false); assert(Source.IsFavorite(0));
+    assert(Source.ToggleFavorite(0) == ESP_OK && !Source.IsFavorite(0));
     assert(Source.SetView(kRomFilterAll, "amm", 0, &Count, &Selected) == ESP_OK && Count == 1);
     Row(0, "Gamma (Japan).gb", false);
     assert(Source.SetView(kRomFilterAll, "zzz", 0, &Count, &Selected) == ESP_OK && Count == 0 && !Source.NameAt(0));

@@ -31,11 +31,10 @@ The vendored core in `fpga/esp32t/src/Gameboy_MiSTer` matches upstream `44f43d5`
 ## 2. Game browser overhaul (MCU only)
 
 - ~~Jump to letter~~: done, Left/Right in a game folder (see CHANGES.md)
-- ~~Search with an on-screen letter picker that filters as you type~~: done (Start, folder-scoped)
+- ~~Search with an on-screen keyboard that filters as you type~~: done (Start; the open system folder and its subfolders)
 - ~~Filters: Favourites, Has saves, Has cheats~~: done. Still to do: Fan translations / Unlicensed tags
 - ~~On-device favourites~~: done (`CHROMAGIC/FAVORITES.TXT`, virtual Favourites folder per system)
 - Sort by name, last played, most played
-- Search across a whole system, not just the open folder (needs the index file below)
 
 **Design rule:** the installer's SD card library writes an index file to the card (title, system, path, flags). The browser pages through that index instead of scanning folders, which keeps RAM use flat. With no index, the browser falls back to today's folder view.
 

@@ -15,7 +15,7 @@ Controls inside a game folder (for example GB, GBC, NES):
 
 | Row | A / Left / Right |
 |---|---|
-| SEARCH | Opens the letter wheel. Left/Right pick a letter, Up/Down jump 6 letters, A adds it, B deletes one (on an empty search, B goes back), Start finishes. The list filters as you type: every word must appear in the title, in any order (`ZEL LINK`). |
+| SEARCH | Opens an on-screen keyboard (A to Z, 0 to 9, `_` space, `<` delete, `OK`). The D-pad moves around it, A types the key, B deletes a letter (on an empty search, B goes back), Start or OK finishes. The list filters as you type. Each word can appear anywhere in the title, in any order: `ZELDA` finds *Legend of Zelda, The - Link's Awakening*, and `ZEL LINK` narrows it. |
 | SHOW | ALL, FAVOURITES, HAS SAVES (a `.sav` or save state beside the game), HAS CHEATS (a cheat pack on the card) |
 | FAVOURITE | Stars or unstars the selected game |
 | CLEAR ALL | Back to the full folder |
@@ -29,4 +29,6 @@ While a search or filter is on, folders are hidden and the hint line names it (`
 - They are kept in `CHROMAGIC/FAVORITES.TXT` on the SD card: one full path per line, so you can edit or back it up on a computer. Renaming or moving a game drops it from favourites.
 - This is separate from any `_Favourites` folder you made yourself on the card; both work.
 
-Search and filters cover the folder you are in, not the whole system.
+## What gets searched
+
+Search and filters cover the folder you are in **and its subfolders**: open GB and search, and it looks through GB, GB/_Favourites, GB/Fan Translations and GB/Unlicensed (two levels down). Results from subfolders are mixed in, sorted by title. To search another system, go back and open it. There is no all-systems search.

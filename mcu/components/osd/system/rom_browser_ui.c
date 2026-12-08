@@ -61,7 +61,7 @@ typedef struct {
     /* Halcyon: search, filter and favourites panel. */
     RomFilter_t Filter;
     char Query[kRomQuerySize], Note[24];
-    unsigned OptRow, SearchChar, HintPhase;
+    unsigned OptRow, KeyRow, KeyCol, HintPhase;
     bool ViewBusy;
 } Context_t;
 static Context_t C;
@@ -306,7 +306,14 @@ static void Open(void) {
     Begin(kRomActionOpen);
 }
 /* ---- Halcyon: options panel (search, filters, favourites) ---- */
-static const char kSearchChars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ";
+/* On-screen keyboard: 4 rows x 10 keys. "_" types a space, "<" deletes, "OK" (two keys wide) finishes. */
+enum { kKeyRows = 4, kKeyCols = 10 };
+static const char *const kKeys[kKeyRows][kKeyCols] = {
+    {"A","B","C","D","E","F","G","H","I","J"},
+    {"K","L","M","N","O","P","Q","R","S","T"},
+    {"U","V","W","X","Y","Z","0","1","2","3"},
+    {"4","5","6","7","8","9","_","<","OK","OK"},
+};
 enum { kOptSearch, kOptShow, kOptFavourite, kOptClear, kOptRows };
 static bool ViewActive(void) { return C.Filter != kRomFilterAll || C.Query[0]; }
 static bool InGameFolder(void) {
@@ -364,6 +371,7 @@ static void CloseOptions(void) {
     /* Hand the shared rows and value labels back to the list without the panel's styles. */
     for (unsigned I=0;I<kVisibleRows;++I) {
         if (C.Rows[I]) { lv_obj_remove_local_style_prop(C.Rows[I],LV_STYLE_TEXT_ALIGN,0);
+                         lv_label_set_recolor(C.Rows[I],false);
                          lv_obj_remove_local_style_prop(C.Rows[I],LV_STYLE_TEXT_FONT,0); }
         if (C.Arrows[I]) lv_obj_remove_local_style_prop(C.Arrows[I],LV_STYLE_TEXT_ALIGN,0);
     }
@@ -383,7 +391,7 @@ static void OptionsButton(Button_t Button) {
             if (C.OptRow == kOptShow) CycleFilter(Button == kButton_Right ? 1 : -1);
             break;
         case kButton_A:
-            if (C.OptRow == kOptSearch) { C.State = kSearch; C.SearchChar = 0; }
+            if (C.OptRow == kOptSearch) { C.State = kSearch; C.KeyRow = C.KeyCol = 0; }
             else if (C.OptRow == kOptShow) CycleFilter(1);
             else if (C.OptRow == kOptFavourite) ToggleFavorite();
             else { C.Filter = kRomFilterAll; C.Query[0] = '\0'; ApplyView(); CloseOptions(); return; }
@@ -393,20 +401,34 @@ static void OptionsButton(Button_t Button) {
     }
     C.RenderValid = false;
 }
+static void TypeKey(const char *Key) {
+    const size_t Length = strlen(C.Query);
+    if (!strcmp(Key, "OK")) { CloseOptions(); return; }
+    if (!strcmp(Key, "<")) { if (Length) { C.Query[Length - 1] = '\0'; ApplyView(); } return; }
+    const char Ch = !strcmp(Key, "_") ? ' ' : Key[0];
+    if (Length + 1 >= sizeof(C.Query) || (Ch == ' ' && (!Length || C.Query[Length - 1] == ' '))) return;
+    C.Query[Length] = Ch; C.Query[Length + 1] = '\0';
+    ApplyView();
+}
 static void SearchButton(Button_t Button) {
-    const unsigned Chars = sizeof(kSearchChars) - 1;
     const size_t Length = strlen(C.Query);
     switch (Button) {
-        case kButton_Left: C.SearchChar = (C.SearchChar + Chars - 1) % Chars; break;
-        case kButton_Right: C.SearchChar = (C.SearchChar + 1) % Chars; break;
-        case kButton_Up: C.SearchChar = (C.SearchChar + Chars - 6) % Chars; break;
-        case kButton_Down: C.SearchChar = (C.SearchChar + 6) % Chars; break;
-        case kButton_A:
-            if (Length + 1 < sizeof(C.Query) && !(kSearchChars[C.SearchChar] == ' ' && (!Length || C.Query[Length - 1] == ' '))) {
-                C.Query[Length] = kSearchChars[C.SearchChar]; C.Query[Length + 1] = '\0';
-                ApplyView();
-            }
+        case kButton_Left:
+            /* "OK" spans the last two keys: step over it as one. */
+            do C.KeyCol = (C.KeyCol + kKeyCols - 1) % kKeyCols;
+            while (C.KeyCol && !strcmp(kKeys[C.KeyRow][C.KeyCol], kKeys[C.KeyRow][C.KeyCol - 1]));
             break;
+        case kButton_Right: {
+            const char *From = kKeys[C.KeyRow][C.KeyCol];
+            do C.KeyCol = (C.KeyCol + 1) % kKeyCols;
+            while (C.KeyCol && !strcmp(kKeys[C.KeyRow][C.KeyCol], From));
+            break;
+        }
+        case kButton_Up: case kButton_Down:
+            C.KeyRow = (C.KeyRow + (Button == kButton_Up ? kKeyRows - 1 : 1)) % kKeyRows;
+            while (C.KeyCol && !strcmp(kKeys[C.KeyRow][C.KeyCol], kKeys[C.KeyRow][C.KeyCol - 1])) --C.KeyCol;
+            break;
+        case kButton_A: TypeKey(kKeys[C.KeyRow][C.KeyCol]); if (C.State != kSearch) return; break;
         case kButton_B:
             if (!Length) { C.State = kOptions; break; }
             C.Query[Length - 1] = '\0';
@@ -441,9 +463,10 @@ static void DrawOptions(const Tab_DrawCtx_t *Draw, State_t State) {
         lv_obj_remove_local_style_prop(C.Rows[I],LV_STYLE_TEXT_FONT,0);
         lv_obj_remove_local_style_prop(C.Rows[I],LV_STYLE_TEXT_LETTER_SPACE,0);
         lv_obj_remove_local_style_prop(C.Rows[I],LV_STYLE_TEXT_ALIGN,0);
+        lv_label_set_recolor(C.Rows[I],false);
     }
     if (State==kSearch) {
-        lv_label_set_text_static(C.Hint,"A:ADD B:DEL ST:DONE");
+        lv_label_set_text_static(C.Hint,"A:TYPE B:DEL ST:DONE");
         /* Row 0: the query; row 2: the letter wheel, current letter in brackets. */
         char Line[48];
         snprintf(Line,sizeof(Line),"%s_",C.Query);
@@ -454,31 +477,40 @@ static void DrawOptions(const Tab_DrawCtx_t *Draw, State_t State) {
         lv_obj_set_style_text_align(C.Rows[0],LV_TEXT_ALIGN_LEFT,0);
         lv_label_set_text(C.Rows[0],Line);
         lv_obj_set_style_text_color(C.Rows[0],lv_color_white(),0);
-        /* The letter wheel: two letters either side, the chosen one in brackets. */
-        const unsigned Chars = sizeof(kSearchChars) - 1;
-        char Wheel[40]; size_t N=0;
-        for (int Offset=-2; Offset<=2; ++Offset) {
-            const char Ch = kSearchChars[(C.SearchChar + Chars + Offset) % Chars];
-            const char Shown = Ch == ' ' ? '_' : Ch;
-            if (Offset > -2) { Wheel[N++]=' '; Wheel[N++]=' '; }
-            if (!Offset) { Wheel[N++]='['; Wheel[N++]=Shown; Wheel[N++]=']'; } else Wheel[N++]=Shown;
+        /* The keyboard: one label per row (LVGL's heap has no room for a label per
+         * key); the selection bar is placed under the chosen key by measuring the
+         * row's text up to it. */
+        for (unsigned R=0;R<kKeyRows;++R) {
+            lv_obj_t *Row=C.Rows[1+R];
+            char Text[64]; size_t N=0, Start=0, Width=0;
+            for (unsigned K=0;K<kKeyCols;++K) {
+                if (K && !strcmp(kKeys[R][K],kKeys[R][K-1])) continue;
+                if (N) Text[N++]=' ';
+                if (K==C.KeyCol && R==C.KeyRow) { Start=N; Width=strlen(kKeys[R][K]); }
+                N+=(size_t)snprintf(Text+N,sizeof(Text)-N,"%s",kKeys[R][K]);
+            }
+            Hide(Row,false);
+            lv_obj_set_pos(Row,6,24+R*11); lv_obj_set_size(Row,122,10);
+            lv_obj_set_style_text_letter_space(Row,2,0);
+            lv_label_set_long_mode(Row,LV_LABEL_LONG_CLIP);
+            lv_label_set_text(Row,Text);
+            lv_obj_set_style_text_color(Row,lv_color_white(),0);
+            if (R==C.KeyRow) {
+                const lv_font_t *Font=lv_obj_get_style_text_font(Row,0);
+                const lv_coord_t Space=lv_obj_get_style_text_letter_space(Row,0);
+                const lv_coord_t X=lv_txt_get_width(Text,Start,Font,Space,LV_TEXT_FLAG_NONE);
+                const lv_coord_t W=lv_txt_get_width(Text+Start,Width,Font,Space,LV_TEXT_FLAG_NONE);
+                lv_obj_set_size(C.Selection,W+4,11); lv_obj_set_pos(C.Selection,6+X-2,23+R*11);
+                /* The chosen key reads black on the bar: recolour just that span. */
+                char Marked[96];
+                snprintf(Marked,sizeof(Marked),"%.*s#000000 %.*s#%s",(int)Start,Text,(int)Width,Text+Start,Text+Start+Width);
+                lv_label_set_recolor(Row,true);
+                lv_label_set_text(Row,Marked);
+            }
+            else lv_label_set_recolor(Row,false);
         }
-        Wheel[N]='\0';
-        Hide(C.Rows[2],false);
-        lv_obj_set_pos(C.Rows[2],0,35); lv_obj_set_size(C.Rows[2],128,12);
-        lv_obj_set_style_text_font(C.Rows[2],&chromatic_banner,0);
-        lv_label_set_long_mode(C.Rows[2],LV_LABEL_LONG_CLIP);
-        lv_obj_set_style_text_align(C.Rows[2],LV_TEXT_ALIGN_CENTER,0);
-        lv_label_set_text(C.Rows[2],Wheel);
-        lv_obj_set_style_text_color(C.Rows[2],lv_color_black(),0);
-        Hide(C.Rows[4],false);
-        lv_obj_set_pos(C.Rows[4],0,56); lv_obj_set_size(C.Rows[4],128,10);
-        lv_label_set_long_mode(C.Rows[4],LV_LABEL_LONG_CLIP);
-        lv_obj_set_style_text_align(C.Rows[4],LV_TEXT_ALIGN_CENTER,0);
-        lv_label_set_text_static(C.Rows[4],"<> LETTER  UP/DN JUMP");
-        lv_obj_set_style_text_color(C.Rows[4],lv_color_hex(0x888888),0);
-        lv_obj_set_size(C.Selection,128,18); lv_obj_set_pos(C.Selection,0,31);
         return;
+
     }
     lv_label_set_text_static(C.Hint,C.ViewBusy?"PLEASE WAIT":"A:SELECT B:BACK");
     static const char *const kLabels[kOptRows]={"SEARCH","SHOW","FAVOURITE","CLEAR ALL"};
@@ -600,6 +632,7 @@ static void Create(lv_obj_t *Screen, lv_color_t Accent) {
         C.Arrows[I] = Label(C.List,116,0,8);
         lv_label_set_text_static(C.Arrows[I], ">");
     }
+
     Hide(C.List, true);
     C.Systems=lv_obj_create(Screen); lv_obj_remove_style_all(C.Systems);
     lv_obj_set_pos(C.Systems,16,44); lv_obj_set_size(C.Systems,128,80);
