@@ -35,9 +35,25 @@ uint32_t StateFile_PayloadLength(uint32_t RamSize)
 
 static uint32_t EngineSignature(const StateFileGame_t *pGame)
 {
+    if (pGame->Engine == kStateEngine_GameBoy && pGame->Layout >= 2)
+        return ((uint32_t)pGame->Layout << kStateFileGameBoyLayoutShift) |
+               kStateFileEngineSignature;
     return pGame->Engine == kStateEngine_GameGear ? kStateFileGameGearSignature :
         pGame->Engine == kStateEngine_Lynx ? kStateFileLynxSignature :
         pGame->Engine == kStateEngine_NES ? kStateFileNesSignature : kStateFileEngineSignature;
+}
+
+uint32_t StateFile_GameSignature(const StateFileGame_t *pGame)
+{
+    return EngineSignature(pGame);
+}
+
+/* The payload carries the engine's own header; the Game Boy layout is only in
+ * the file header, so its payload check ignores the layout. */
+static uint32_t PayloadSignature(const StateFileGame_t *pGame)
+{
+    return pGame->Engine == kStateEngine_GameBoy ? kStateFileEngineSignature
+                                                 : EngineSignature(pGame);
 }
 
 uint32_t StateFile_GamePayloadLength(const StateFileGame_t *pGame)
@@ -83,7 +99,10 @@ StateFileResult_t StateFile_DecodeHeader(const uint8_t Header[kStateFileHeaderSi
         return kStateFile_BadVersion;
     if (Get32(Header + 60) != StateFile_Crc32(0, Header, 60))
         return kStateFile_BadHeaderCrc;
-    if (Get32(Header + 16) != EngineSignature(pGame)) return kStateFile_BadEngine;
+    if (Get32(Header + 16) != EngineSignature(pGame))
+        return pGame->Engine == kStateEngine_GameBoy &&
+                       (Get32(Header + 16) & 0xFFFFu) == kStateFileEngineSignature
+                   ? kStateFile_BadLayout : kStateFile_BadEngine;
     if (Get32(Header + 20) != pGame->RomSize || Get32(Header + 24) != pGame->RamSize ||
         Get16(Header + 28) != pGame->GlobalChecksum || Header[30] != pGame->CartType ||
         memcmp(Header + 32, pGame->Title, sizeof(pGame->Title)) != 0)
@@ -105,7 +124,7 @@ bool StateFile_PayloadSignatureOk(const uint8_t *pPayload, size_t Size)
 bool StateFile_GamePayloadSignatureOk(const StateFileGame_t *pGame,
                                       const uint8_t *pPayload, size_t Size)
 {
-    return Size >= 8 && Get32(pPayload + 4) == EngineSignature(pGame);
+    return Size >= 8 && Get32(pPayload + 4) == PayloadSignature(pGame);
 }
 
 const char *StateFile_ResultName(StateFileResult_t Result)
@@ -119,6 +138,7 @@ const char *StateFile_ResultName(StateFileResult_t Result)
     case kStateFile_WrongGame: return "wrong_game";
     case kStateFile_BadLength: return "bad_length";
     case kStateFile_BadEngine: return "bad_engine";
+    case kStateFile_BadLayout: return "bad_layout";
     }
     return "unknown";
 }

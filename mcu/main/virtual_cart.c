@@ -2545,6 +2545,17 @@ static void ActiveStateGame(StateFileGame_t *pGame)
     }
 }
 
+/* Game Boy: the running core reports its save-state layout in native status
+ * bits 11..8; the state file header records it so another layout is refused. */
+static esp_err_t ActiveStateLayout(StateFileGame_t *pGame)
+{
+    if (pGame->Engine != kStateEngine_GameBoy) return ESP_OK;
+    uint32_t Status = 0;
+    ESP_RETURN_ON_ERROR(ReadNativeStatus(&Status), TAG, "state layout");
+    pGame->Layout = (uint8_t)((Status >> 8) & 15u);
+    return ESP_OK;
+}
+
 static esp_err_t WaitNativeIdle(uint32_t *pStatus)
 {
     for (unsigned Poll = 0; Poll < 200; ++Poll)
@@ -2564,6 +2575,7 @@ static esp_err_t ExportStateToSd(unsigned Slot)
     if (!pPath[0]) return ESP_ERR_INVALID_STATE;
     StateFileGame_t Game;
     ActiveStateGame(&Game);
+    ESP_RETURN_ON_ERROR(ActiveStateLayout(&Game), TAG, "state layout");
     const uint32_t Length = StateFile_GamePayloadLength(&Game);
     char Temp[kPathSize];
     ESP_RETURN_ON_ERROR(MakeSidecarPath(pPath, ".tmp", Temp), TAG,
@@ -2635,6 +2647,11 @@ static esp_err_t ImportStateFromSd(unsigned Slot)
 
     StateFileGame_t Game;
     ActiveStateGame(&Game);
+    if (ActiveStateLayout(&Game) != ESP_OK)
+    {
+        (void)fclose(pFile);
+        return ESP_FAIL;
+    }
     uint8_t Header[kStateFileHeaderSize];
     uint32_t Length = 0, Expected = 0, Crc = 0;
     esp_err_t Result = ESP_OK;
