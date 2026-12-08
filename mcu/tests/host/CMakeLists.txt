@@ -28,7 +28,7 @@ add_executable(osd_test osd_test.c
   "${FW_ROOT}/components/osd/system/rom_browser_scroll.c"
   "${FW_ROOT}/components/osd/system/banner_font.c"
   "${FW_ROOT}/components/osd/system/progress_font.c"
-  "${FW_ROOT}/components/common/rom_title.c"
+  "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c"
   "${FW_ROOT}/components/osd/system/cart_backup_ui.c"
   "${FW_ROOT}/components/osd/system/native_state_ui.c"
   "${FW_ROOT}/components/osd/status/fw.c"
@@ -52,8 +52,8 @@ add_executable(gfx_start_test gfx_start_test.c "${FW_ROOT}/main/gfx.c" "${FW_ROO
 target_link_libraries(gfx_start_test PRIVATE lvgl_host m)
 add_test(NAME menu_startup_ready COMMAND gfx_start_test)
 add_test(NAME backups_menu COMMAND osd_test)
-add_executable(rom_browser_test rom_browser_test.c "${FW_ROOT}/main/rom_browser.c" "${FW_ROOT}/components/common/rom_title.c")
-target_compile_definitions(rom_browser_test PRIVATE ROM_BROWSER_ROOT="${CMAKE_CURRENT_BINARY_DIR}/rom-browser-fixture")
+add_executable(rom_browser_test rom_browser_test.c "${FW_ROOT}/main/rom_browser.c" "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c")
+target_compile_definitions(rom_browser_test PRIVATE ROM_BROWSER_ROOT="${CMAKE_CURRENT_BINARY_DIR}/rom-browser-fixture" ROM_BROWSER_FAVORITES="${CMAKE_CURRENT_BINARY_DIR}/rom-browser-favorites.txt" ROM_BROWSER_CHEATS="${CMAKE_CURRENT_BINARY_DIR}/rom-browser-cheats")
 target_link_libraries(rom_browser_test PRIVATE lvgl_host m)
 add_test(NAME backup_folders COMMAND rom_browser_test)
 add_test(NAME pc_mode_lifecycle COMMAND pc_mode_test)
@@ -99,7 +99,7 @@ add_test(NAME virtual_load_cleanup COMMAND virtual_load_test)
 
 add_executable(browser_scroll_test browser_scroll_test.c
   "${FW_ROOT}/components/osd/system/rom_browser_scroll.c"
-  "${FW_ROOT}/components/common/rom_title.c")
+  "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c")
 target_link_libraries(browser_scroll_test PRIVATE lvgl_host m)
 add_test(NAME browser_acceleration COMMAND browser_scroll_test)
 add_executable(box_art_test box_art_test.c "${FW_ROOT}/main/box_art.c")
@@ -150,8 +150,8 @@ add_executable(recent_games_test recent_games_test.c "${FW_ROOT}/main/recent_gam
 target_link_libraries(recent_games_test PRIVATE lvgl_host m)
 add_test(NAME recent_game_history COMMAND recent_games_test)
 
-target_sources(boot_resume_test PRIVATE "${FW_ROOT}/components/common/rom_title.c")
-target_sources(recent_games_test PRIVATE "${FW_ROOT}/components/common/rom_title.c")
+target_sources(boot_resume_test PRIVATE "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c")
+target_sources(recent_games_test PRIVATE "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c")
 
 add_executable(wifi_file_store_test wifi_file_store_test.c "${FW_ROOT}/main/wifi_file_store.c")
 target_include_directories(wifi_file_store_test PRIVATE "${FW_ROOT}/main")
@@ -224,7 +224,7 @@ target_link_options(gg_load_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(gg_load_test PRIVATE lvgl_host m)
 add_test(NAME gamegear_load COMMAND gg_load_test)
 
-add_executable(core_switch_test core_switch_test.c "${FW_ROOT}/main/core_switch.c" "${FW_ROOT}/main/last_game.c" "${FW_ROOT}/components/common/rom_title.c")
+add_executable(core_switch_test core_switch_test.c "${FW_ROOT}/main/core_switch.c" "${FW_ROOT}/main/last_game.c" "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c")
 target_link_libraries(core_switch_test PRIVATE lvgl_host m)
 add_test(NAME core_switch_handoff COMMAND core_switch_test)
 
@@ -264,3 +264,6 @@ add_test(NAME custom_palettes COMMAND custom_palette_test)
 add_executable(nes_rom_test nes_rom_test.c)
 add_test(NAME nes_rom_header COMMAND nes_rom_test)
 target_link_libraries(nes_rom_test PRIVATE lvgl_host m)
+add_executable(rom_view_test rom_view_test.c "${FW_ROOT}/components/common/rom_view.c")
+target_include_directories(rom_view_test PRIVATE "${FW_ROOT}/components/common")
+add_test(NAME rom_view COMMAND rom_view_test)
