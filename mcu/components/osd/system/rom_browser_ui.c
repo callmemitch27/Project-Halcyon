@@ -68,7 +68,7 @@ typedef struct {
     /* Halcyon: Continue card (picker tile 0) and quick-sheet requests. */
     lv_obj_t *ContinueTile, *ContinueName;
     char ContinueTitle[64];
-    bool HasContinue, ContinueRunning, ContinueFocus, FreshOpen, Stopping, CheatsFromGame;
+    bool HasContinue, ContinueRunning, ContinueAuto, ContinueFocus, FreshOpen, Stopping, CheatsFromGame;
 } Context_t;
 static Context_t C;
 static atomic_bool QuitRequested, CheatsRequested, BrowseRequested;
@@ -280,7 +280,7 @@ static void Open(void);
 static void Begin(RomBrowserAction_t Action) {
     ResetScroll(); ForgetArt(); C.RenderValid = false;
     /* A new folder listing starts unfiltered (the data source drops its view too). */
-    const bool Launch = Action == kRomActionStart || Action == kRomActionContinue;
+    const bool Launch = Action == kRomActionStart || Action == kRomActionContinue || Action == kRomActionContinueAuto;
     if (!Launch) { C.Filter = kRomFilterAll; C.Sort = kRomSortName; C.Query[0] = '\0'; }
     if (Launch) {
         lv_img_cache_invalidate_src(&C.Art);
@@ -303,6 +303,7 @@ static void Begin(RomBrowserAction_t Action) {
     if (Launch) {
         C.State = kLoading;
         Error = Action == kRomActionContinue ? (C.Source.Continue ? C.Source.Continue() : ESP_ERR_NOT_SUPPORTED) :
+                Action == kRomActionContinueAuto ? (C.Source.ContinueAuto ? C.Source.ContinueAuto() : ESP_ERR_NOT_SUPPORTED) :
                 C.Source.StartIndex ? C.Source.StartIndex(C.Selected) : C.Source.Start(C.Source.NameAt(C.Selected));
         if (Error != ESP_OK) RomBrowserUI_SetError(Error);
         return;
@@ -330,9 +331,10 @@ static void Open(void) {
     if (!C.Source.Open || !C.Source.NameAt || !C.Source.Close || !C.Source.Start) {
         strcpy(C.Error, "NOT READY"); C.State = kError; C.RenderValid = false; return;
     }
-    C.HasContinue = C.ContinueRunning = false;
+    C.HasContinue = C.ContinueRunning = C.ContinueAuto = false;
     if (C.Source.LastGame)
-        C.HasContinue = C.Source.LastGame(C.ContinueTitle, sizeof(C.ContinueTitle), &C.ContinueRunning);
+        C.HasContinue = C.Source.LastGame(C.ContinueTitle, sizeof(C.ContinueTitle), &C.ContinueRunning, &C.ContinueAuto);
+    if (!C.Source.ContinueAuto) C.ContinueAuto = false;
     C.FreshOpen = !atomic_exchange(&BrowseRequested, false);
     Begin(kRomActionOpen);
 }
@@ -879,7 +881,7 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
             else if (Job.Action == kRomActionView) ViewResult(Job.Error, Job.Count, Job.Selected);
             else if (Job.Action == kRomActionFavorite) FavoriteResult(Job.Error);
             else if (Job.Action == kRomActionStart) { if (Job.Error != ESP_OK) RomBrowserUI_SetError(Job.Error); }
-            else if (Job.Action == kRomActionContinue) {
+            else if (Job.Action == kRomActionContinue || Job.Action == kRomActionContinueAuto) {
                 if (Job.Error == ESP_ERR_NOT_FOUND) RomBrowserUI_SetErrorText("LAST GAME NOT\nON SD CARD");
                 else if (Job.Error != ESP_OK) RomBrowserUI_SetError(Job.Error);
             }
@@ -1104,7 +1106,7 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
             else snprintf(Hint, sizeof(Hint), "%s", "START: FIND/FAVS");
             lv_label_set_text(C.Hint, Hint);
         } else
-        lv_label_set_text_static(C.Hint,Game ? (GameList_IsListOnly() ? "<>:A-Z A:PLAY" : "<>:A-Z A:PREVIEW") : Picker ? (ContinueSel?(C.ContinueRunning?"A:BACK TO GAME":"A:PLAY DN:SYSTEMS"):C.SystemFocus?"UP/DN:CHOOSE A:OPEN":"<>:TABS A:CHOOSE") : AtRoot()?"A:OPEN":"A:OPEN B:BACK");
+        lv_label_set_text_static(C.Hint,Game ? (GameList_IsListOnly() ? "<>:A-Z A:PLAY" : "<>:A-Z A:PREVIEW") : Picker ? (ContinueSel?(C.ContinueRunning?"A:BACK TO GAME":C.ContinueAuto?"A:PLAY START:RESUME":"A:PLAY DN:SYSTEMS"):C.SystemFocus?"UP/DN:CHOOSE A:OPEN":"<>:TABS A:CHOOSE") : AtRoot()?"A:OPEN":"A:OPEN B:BACK");
         lv_label_set_text_fmt(C.Position, "%u/%u", (unsigned)C.Selected + 1, (unsigned)C.Count);
     } else {
         for (size_t I = 0; I < kVisibleRows; ++I) Hide(C.Rows[I], true);
@@ -1174,14 +1176,15 @@ bool RomBrowserUI_HandleHorizontal(Button_t Button, ButtonState_t State) {
     }
     return true;
 }
-static void StartContinue(void) {
+/* A: the last game from its game save. Start (Auto): resume from slot A. */
+static void StartContinue(bool Auto) {
     ResetScroll();
     if (C.ContinueRunning) { RomBrowserUI_Resume(); return; }
     snprintf(C.CurrentName, sizeof(C.CurrentName), "%s", C.ContinueTitle);
     portENTER_CRITICAL(&ContextLock);
     C.TrackingLoad = true; C.Progress = 0;
     portEXIT_CRITICAL(&ContextLock);
-    Begin(kRomActionContinue);
+    Begin(Auto ? kRomActionContinueAuto : kRomActionContinue);
 }
 void RomBrowserUI_RequestQuit(void) { atomic_store(&CheatsRequested, false); atomic_store(&QuitRequested, true); }
 void RomBrowserUI_RequestActiveCheats(void) { atomic_store(&QuitRequested, false); atomic_store(&CheatsRequested, true); }
@@ -1190,7 +1193,7 @@ void RomBrowserUI_Resume(void) { if (C.Source.Resume) C.Source.Resume(); }
 bool RomBrowserUI_CanQuit(void) { return C.Source.StopGame && (!C.Source.CanStop || C.Source.CanStop()); }
 bool RomBrowserUI_RunningGame(char *Title, size_t Size) {
     bool Running = false;
-    if (!C.Source.LastGame || !C.Source.LastGame(Title, Size, &Running)) return false;
+    if (!C.Source.LastGame || !C.Source.LastGame(Title, Size, &Running, NULL)) return false;
     return Running;
 }
 OSD_Result_t RomBrowserUI_OnButton(Button_t Button, ButtonState_t State, void *Arg) {
@@ -1201,6 +1204,10 @@ OSD_Result_t RomBrowserUI_OnButton(Button_t Button, ButtonState_t State, void *A
     if(C.State==kSearch) { SearchButton(Button); return kOSD_Result_Ok; }
     /* Halcyon: Start opens search & filters in a game folder (or on an empty result). */
     if(Button==kButton_Start) {
+        size_t Picked[kSystems];
+        if(C.SystemFocus && C.ContinueFocus && C.HasContinue && C.ContinueAuto && !C.ContinueRunning && SystemPicker(Picked,NULL)) {
+            StartContinue(true); return kOSD_Result_Ok;
+        }
         if((C.State==kSelecting || (C.State==kEmpty && ViewActive())) && InGameFolder()) OpenOptions();
         return kOSD_Result_Ok;
     }
@@ -1228,7 +1235,7 @@ OSD_Result_t RomBrowserUI_OnButton(Button_t Button, ButtonState_t State, void *A
         if (C.SystemFocus && C.ContinueFocus && C.HasContinue) {
             if (Button==kButton_Up || Button==kButton_B) { ResetScroll(); C.SystemFocus=false; C.RenderValid=false; }
             else if (Button==kButton_Down) { C.ContinueFocus=false; C.PendingSystem=Systems[0]; C.SystemPending=true; C.RenderValid=false; }
-            else if (Button==kButton_A) StartContinue();
+            else if (Button==kButton_A) StartContinue(false);
             return kOSD_Result_Ok;
         }
         if (C.SystemFocus && (Button==kButton_Up || Button==kButton_Down)) {

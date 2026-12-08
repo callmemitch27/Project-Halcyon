@@ -13,7 +13,7 @@ static const uint32_t Accent = 0x66ff66;   /* the Games tab's green */
 static struct {
     lv_obj_t *Panel, *Title, *Rows[kRows], *Status, *Footer;
     bool Open, ConfirmQuit, Acted;   /* Acted: a save or load was asked here */
-    unsigned Choice, Slot;
+    unsigned Choice, Slot, SaveSlot;   /* Slot: load 1, 2, A. SaveSlot: 1, 2. */
     char Game[64];
     QuickSheetRequest_t Request;
 } Q;
@@ -23,7 +23,7 @@ bool QuickSheetUI_IsOpen(void) { return Q.Open; }
 void QuickSheetUI_Close(void) { Delete(); Q.Open = false; Q.ConfirmQuit = false; }
 bool QuickSheetUI_OpenIfPlaying(void) {
     if (!RomBrowserUI_RunningGame(Q.Game, sizeof(Q.Game))) return false;
-    Delete(); Q.Open = true; Q.Choice = kRowResume; Q.ConfirmQuit = false; Q.Slot = 0; Q.Acted = false;
+    Delete(); Q.Open = true; Q.Choice = kRowResume; Q.ConfirmQuit = false; Q.Slot = 0; Q.SaveSlot = 0; Q.Acted = false;
     Q.Request = kQuickSheetRequestNone;
     return true;
 }
@@ -85,7 +85,8 @@ static void SetText(lv_obj_t *L, const char *Text) { if (strcmp(lv_label_get_tex
 void QuickSheetUI_Draw(lv_obj_t *Screen) {
     if (!Q.Open || !Screen) return;
     NativeStateView S; NativeStateUI_ReadView(&S);
-    if (!Q.Slot) Q.Slot = S.Slot >= 1 && S.Slot <= kNativeStateSlots ? S.Slot : 1;
+    if (!Q.SaveSlot) Q.SaveSlot = S.Slot >= 1 && S.Slot < kNativeStateAutoSlot ? S.Slot : 1;
+    if (!Q.Slot) Q.Slot = Q.SaveSlot;
     if (!Q.Panel) Create(Screen);
     lv_obj_move_foreground(Q.Panel);
     char Text[48];
@@ -96,8 +97,8 @@ void QuickSheetUI_Draw(lv_obj_t *Screen) {
         const char *End = Selected ? "" : "#";
         switch (I) {
             case kRowResume: snprintf(Text, sizeof(Text), "RESUME"); break;
-            case kRowSave: snprintf(Text, sizeof(Text), "SAVE STATE  %s%u%s", On ? Slot : "", Q.Slot, On ? End : ""); break;
-            case kRowLoad: snprintf(Text, sizeof(Text), "LOAD STATE  %s%u%s", On ? Slot : "", Q.Slot, On ? End : ""); break;
+            case kRowSave: snprintf(Text, sizeof(Text), "SAVE STATE  %s%u%s", On ? Slot : "", Q.SaveSlot, On ? End : ""); break;
+            case kRowLoad: snprintf(Text, sizeof(Text), "LOAD STATE  %s%c%s", On ? Slot : "", NativeStateSlotName(Q.Slot), On ? End : ""); break;
             case kRowGames: snprintf(Text, sizeof(Text), "ALL GAMES"); break;
             case kRowCheats: snprintf(Text, sizeof(Text), "CHEATS"); break;
             default: snprintf(Text, sizeof(Text), "%s", Q.ConfirmQuit ? "QUIT? A: YES" : "QUIT GAME"); break;
@@ -110,10 +111,10 @@ void QuickSheetUI_Draw(lv_obj_t *Screen) {
     /* Results from before this sheet opened (or from a shortcut) are not shown. */
     if (!Q.Acted && !Busy(&S)) S.Phase = kStateUIIdle;
     if (S.Phase == kStateUIWaiting) Status = "WAITING FOR GAME SAVE";
-    else if (S.Phase == kStateUISaving) { snprintf(Text, sizeof(Text), "SAVING SLOT %u...", S.Slot); Status = Text; }
-    else if (S.Phase == kStateUILoading) { snprintf(Text, sizeof(Text), "LOADING SLOT %u...", S.Slot); Status = Text; }
-    else if (S.Phase == kStateUISaved) { snprintf(Text, sizeof(Text), "SAVED TO SLOT %u", S.Slot); Status = Text; }
-    else if (S.Phase == kStateUILoaded) { snprintf(Text, sizeof(Text), "LOADED SLOT %u", S.Slot); Status = Text; }
+    else if (S.Phase == kStateUISaving) { snprintf(Text, sizeof(Text), "SAVING SLOT %c...", NativeStateSlotName(S.OpSlot)); Status = Text; }
+    else if (S.Phase == kStateUILoading) { snprintf(Text, sizeof(Text), "LOADING SLOT %c...", NativeStateSlotName(S.OpSlot)); Status = Text; }
+    else if (S.Phase == kStateUISaved) { snprintf(Text, sizeof(Text), "SAVED TO SLOT %c", NativeStateSlotName(S.OpSlot)); Status = Text; }
+    else if (S.Phase == kStateUILoaded) { snprintf(Text, sizeof(Text), "LOADED SLOT %c", NativeStateSlotName(S.OpSlot)); Status = Text; }
     else if (S.Phase == kStateUIError) Status = S.Message;
     else if (Q.Choice == kRowSave || Q.Choice == kRowLoad)
         Status = !States(&S) ? (S.Supported ? "STATES UNAVAILABLE" : "NO STATES FOR THIS GAME")
@@ -140,13 +141,14 @@ OSD_Result_t QuickSheetUI_OnButton(Button_t Button, ButtonState_t State) {
         case kButton_Down: Q.Choice = (Q.Choice + 1) % kRows; break;
         case kButton_Left:
         case kButton_Right:
-            if (Q.Choice == kRowSave || Q.Choice == kRowLoad)
+            if (Q.Choice == kRowSave) Q.SaveSlot = 3 - Q.SaveSlot;   /* 1 <-> 2 */
+            else if (Q.Choice == kRowLoad)
                 Q.Slot = Button == kButton_Right ? Q.Slot % kNativeStateSlots + 1 : (Q.Slot + kNativeStateSlots - 2) % kNativeStateSlots + 1;
             break;
         case kButton_A:
             switch (Q.Choice) {
                 case kRowResume: QuickSheetUI_Close(); RomBrowserUI_Resume(); break;
-                case kRowSave: if (Enabled(&S, kRowSave)) Q.Acted = NativeStateUI_Request(false, Q.Slot); break;
+                case kRowSave: if (Enabled(&S, kRowSave)) Q.Acted = NativeStateUI_Request(false, Q.SaveSlot); break;
                 /* A successful load closes the menu by itself (save-state controller). */
                 case kRowLoad: if (Enabled(&S, kRowLoad)) Q.Acted = NativeStateUI_Request(true, Q.Slot); break;
                 case kRowGames: QuickSheetUI_Close(); Q.Request = kQuickSheetRequestGames; break;

@@ -56,19 +56,25 @@ bool VirtualCart_ActiveRomPath(char *pPath, size_t Size) {
     return ActivePath[0] != '\0';
 }
 esp_err_t VirtualCart_Stop(void) { ++Stops; ActivePath[0] = '\0'; return ESP_OK; }
+/* Slot A (auto save state). */
+static unsigned AutoSaves; static char AutoSaved[320], AutoPending[320];
+esp_err_t AutoState_Save(void) { ++AutoSaves; snprintf(AutoSaved, sizeof(AutoSaved), "%s", ActivePath); return ESP_OK; }
+bool AutoState_Has(const char *Path) { return Path && AutoSaved[0] && !strcmp(Path, AutoSaved); }
+esp_err_t AutoState_SetPendingLoad(const char *Path) { snprintf(AutoPending, sizeof(AutoPending), "%s", Path); return ESP_OK; }
+void AutoState_ClearPendingLoad(void) { AutoPending[0] = '\0'; }
 static void TestContinue(void) {
     char Title[64]; bool Running = true; CheatView_t View;
     LastPath[0] = ActivePath[0] = '\0';
-    assert(!Source.LastGame(Title, sizeof(Title), &Running) && !Running);
+    assert(!Source.LastGame(Title, sizeof(Title), &Running, NULL) && !Running);
     assert(Source.Continue() == ESP_ERR_NOT_FOUND);
     /* Nothing running: Continue starts the last game. */
     strcpy(LastPath, "/sdcard/CHROMAGIC/BACKUPS/GB/Alpha (USA).gb");
-    assert(Source.LastGame(Title, sizeof(Title), &Running) && !Running && strcasestr(Title, "alpha"));
+    assert(Source.LastGame(Title, sizeof(Title), &Running, NULL) && !Running && strcasestr(Title, "alpha"));
     unsigned Before = Starts;
     assert(Source.Continue() == ESP_OK && Starts == Before + 1 && !strcmp(StartedPath, LastPath));
     /* A game running: the card names it, and Continue goes back to it without a restart. */
     strcpy(ActivePath, "/sdcard/CHROMAGIC/BACKUPS/GB/Beta.gb");
-    assert(Source.LastGame(Title, sizeof(Title), &Running) && Running && strcasestr(Title, "beta"));
+    assert(Source.LastGame(Title, sizeof(Title), &Running, NULL) && Running && strcasestr(Title, "beta"));
     Before = Starts;
     assert(Source.Continue() == ESP_OK && Starts == Before);
     /* Quit stops (and so saves) only a running game. */
@@ -78,6 +84,17 @@ static void TestContinue(void) {
     Core = kCoreSystem_NES; assert(!Source.CanStop());
     Core = kCoreSystem_GB; assert(Source.CanStop());
     assert(Source.StopGame() == ESP_OK && Stops == 1 && !ActivePath[0]);
+    /* Quit wrote slot A for that game: the card can resume it, which arms the load. */
+    assert(AutoSaves == 1 && !strcmp(AutoSaved, "/sdcard/CHROMAGIC/BACKUPS/GB/Beta.gb"));
+    bool Auto = false;
+    strcpy(LastPath, AutoSaved);
+    assert(Source.LastGame(Title, sizeof(Title), &Running, &Auto) && Auto && !Running);
+    Before = Starts;
+    assert(Source.ContinueAuto() == ESP_OK && Starts == Before + 1 && !strcmp(AutoPending, AutoSaved));
+    strcpy(LastPath, "/sdcard/CHROMAGIC/BACKUPS/GB/Alpha (USA).gb");
+    assert(Source.LastGame(Title, sizeof(Title), &Running, &Auto) && !Auto);
+    assert(Source.ContinueAuto() == ESP_ERR_NOT_FOUND);
+    ActivePath[0] = '\0'; AutoPending[0] = '\0';
     assert(Source.StopGame() == ESP_OK && Stops == 1);
     assert(Source.ActiveCheats(&View) == ESP_ERR_INVALID_STATE);
     LastPath[0] = '\0';

@@ -35,10 +35,12 @@ typedef struct RomBrowserDataSource {
     bool (*IsFavorite)(size_t Index);
     esp_err_t (*ToggleFavorite)(size_t Index);
     /* Halcyon: Continue card and the in-game quick sheet (all optional).
-     * LastGame runs on the UI task (no SD access): the last game's title, and
-     * whether it is the game running now. The rest run on the worker. */
-    bool (*LastGame)(char *Title, size_t Size, bool *Running);
+     * LastGame runs on the UI task (no SD access): the last game's title,
+     * whether it is the game running now, and whether it has an automatic
+     * save state (slot A) to resume from. The rest run on the worker. */
+    bool (*LastGame)(char *Title, size_t Size, bool *Running, bool *Auto);
     esp_err_t (*Continue)(void);
+    esp_err_t (*ContinueAuto)(void);   /* start the last game, then load slot A */
     void (*Resume)(void);          /* UI task: close the menu, back to the running game. */
     esp_err_t (*StopGame)(void);
     bool (*CanStop)(void);         /* UI task: false where stopping a game is unsafe */
@@ -48,7 +50,7 @@ typedef struct RomBrowserDataSource {
 typedef enum {
     kRomActionOpen, kRomActionEnter, kRomActionParent, kRomActionStart, kRomActionClose,
     kRomActionView, kRomActionFavorite,   /* Halcyon; must stay before the cheat actions */
-    kRomActionContinue, kRomActionStop, kRomActionActiveCheats,   /* Halcyon */
+    kRomActionContinue, kRomActionStop, kRomActionActiveCheats, kRomActionContinueAuto,   /* Halcyon */
     kRomActionCheatsOpen, kRomActionCheatsView, kRomActionCheatsToggle, kRomActionCheatsDisableAll
 } RomBrowserAction_t;
 typedef struct {

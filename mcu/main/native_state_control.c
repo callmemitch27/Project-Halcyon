@@ -5,6 +5,9 @@
 #include "fpga_tx.h"
 #include "osd.h"
 #include "pc_backup.h"
+#include "auto_state.h"
+#include "core_switch.h"
+#include "last_game.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
@@ -19,17 +22,47 @@ static bool Wanted, InFlight, FromShortcut, CancelDismiss;
 static uint16_t RawButtons=0x200;
 static uint32_t DismissAt;
 static int Setting=-1, SlotSetting=-1;
+/* Slot A resume: load slot 3 once this game is running (also after a core
+ * switch's restart). AutoOp marks that load, so it does not reopen the menu. */
+static char AutoPath[LAST_GAME_PATH_SIZE];
+static bool AutoArmed, AutoOp;
+static uint32_t AutoSince, AutoActiveSince;
 static uint32_t Millis(void) { return (uint32_t)(xTaskGetTickCount()*portTICK_PERIOD_MS); }
 static void Read(NativeStateView *Out) { portENTER_CRITICAL(&Lock);*Out=View;Wanted=true;portEXIT_CRITICAL(&Lock); }
 static bool SlotValid(unsigned Slot) { return Slot>=1 && Slot<=kNativeStateSlots && (View.ValidMask>>(Slot-1)&1); }
 static bool Request(bool Load,unsigned Slot) {
     bool Accepted=false;portENTER_CRITICAL(&Lock);
-    if(Slot>=1 && Slot<=kNativeStateSlots && !Pending && !InFlight && Session && View.Available && View.Supported && (!Load || SlotValid(Slot))) {
-        DismissAt=0;View.Closing=false;CancelDismiss=false;PendingSession=Session;PendingSlot=Slot;Pending=Load?2:1;View.Phase=Load?kStateUILoading:kStateUISaving;Accepted=true;
+    if(Slot>=1 && Slot<=kNativeStateSlots && (Load || Slot!=kAutoStateSlot) && !Pending && !InFlight && Session && View.Available && View.Supported && (!Load || SlotValid(Slot))) {
+        DismissAt=0;View.Closing=false;CancelDismiss=false;PendingSession=Session;PendingSlot=Slot;View.OpSlot=(uint8_t)Slot;Pending=Load?2:1;View.Phase=Load?kStateUILoading:kStateUISaving;Accepted=true;
         // The slot used last becomes the shortcuts' slot.
-        if(View.Slot!=Slot){View.Slot=(uint8_t)Slot;View.Valid=SlotValid(Slot);SlotSetting=(int)Slot;}
+        if(Slot!=kAutoStateSlot && View.Slot!=Slot){View.Slot=(uint8_t)Slot;View.Valid=SlotValid(Slot);SlotSetting=(int)Slot;}
     }
     portEXIT_CRITICAL(&Lock);return Accepted;
+}
+void NativeStateControl_ArmAutoLoad(const char *Path) {
+    portENTER_CRITICAL(&Lock);
+    AutoArmed=Path && Path[0];AutoActiveSince=0;AutoSince=Millis();
+    if(AutoArmed)snprintf(AutoPath,sizeof(AutoPath),"%s",Path);else AutoPath[0]=0;
+    portEXIT_CRITICAL(&Lock);
+}
+static void AutoDone(const char *Why) {
+    printf("AUTO_STATE resume %s path=\"%s\"\n",Why,AutoPath);
+    AutoState_ClearPendingLoad();
+}
+static void AutoStep(void) {
+    portENTER_CRITICAL(&Lock);bool Armed=AutoArmed;portEXIT_CRITICAL(&Lock);
+    if(!Armed)return;
+    char Active[LAST_GAME_PATH_SIZE];const uint32_t Now=Millis();
+    if(!VirtualCart_ActiveRomPath(Active,sizeof(Active))){if((int32_t)(Now-AutoSince)>90000)AutoDone("timeout");return;}
+    if(strcmp(Active,AutoPath)){AutoDone("other-game");return;}
+    if(!AutoActiveSince)AutoActiveSince=Now|1;
+    portENTER_CRITICAL(&Lock);bool Ready=Session && View.Supported && View.Available && SlotValid(kAutoStateSlot);portEXIT_CRITICAL(&Lock);
+    if(Ready){
+        portENTER_CRITICAL(&Lock);AutoOp=true;portEXIT_CRITICAL(&Lock);
+        if(Request(true,kAutoStateSlot)){AutoDone("loading");return;}
+        portENTER_CRITICAL(&Lock);AutoOp=false;portEXIT_CRITICAL(&Lock);
+    }
+    if((int32_t)(Now-AutoActiveSince)>15000)AutoDone("not-ready");
 }
 static void SetShortcuts(bool Enable) { portENTER_CRITICAL(&Lock);Setting=Enable?1:0;portEXIT_CRITICAL(&Lock); }
 static void Waiting(void) { portENTER_CRITICAL(&Lock);if(InFlight)View.Phase=kStateUIWaiting;portEXIT_CRITICAL(&Lock); }
@@ -52,7 +85,7 @@ void NativeStateControl_DebugShortcut(unsigned Event) {
 static void Error(const char *Text) { portENTER_CRITICAL(&Lock);View.Phase=kStateUIError;snprintf(View.Message,sizeof(View.Message),"%s",Text);portEXIT_CRITICAL(&Lock); }
 static void Step(void) {
         portENTER_CRITICAL(&Lock);
-        bool Poll=Wanted || View.Shortcuts;Wanted=false;
+        bool Poll=Wanted || View.Shortcuts || AutoArmed;Wanted=false;
         unsigned Event=ShortcutEvent;uint32_t EventSession=ShortcutSession;ShortcutEvent=0;
         int Option=Setting;Setting=-1;
         int SlotOption=SlotSetting;SlotSetting=-1;
@@ -84,6 +117,7 @@ static void Step(void) {
             bool Enabled=View.Shortcuts;portEXIT_CRITICAL(&Lock);
             if(Enabled)FPGA_Tx_RequestButtons();
         }
+        AutoStep();
         if(Event) {
             NativeStateUI_RequestOpen();
             portENTER_CRITICAL(&Lock);
@@ -116,7 +150,8 @@ static void Step(void) {
                 R==ESP_ERR_NOT_FOUND?"No state available":"State action failed");}
             // A successful load closes the menu so play resumes; a shortcut
             // action closes it too. The result is shown large until then.
-            if(R==ESP_OK && (FromShortcut || Operation==2)){DismissAt=Millis()+(FromShortcut ? 1200 : 800);View.Closing=true;}
+            if(AutoOp){if(R==ESP_OK)View.Phase=kStateUIIdle;AutoOp=false;}
+            else if(R==ESP_OK && (FromShortcut || Operation==2)){DismissAt=Millis()+(FromShortcut ? 1200 : 800);View.Closing=true;}
             const unsigned Phase=View.Phase;const uint32_t Dismiss=DismissAt;const uint16_t Raw=RawButtons;
             FromShortcut=false;portEXIT_CRITICAL(&Lock);
             printf("NATIVE_UI done op=%u result=%s phase=%u dismiss_at=%lu raw=%03x t=%lu\n",Operation,esp_err_to_name(R),
@@ -145,6 +180,14 @@ esp_err_t NativeStateControl_Init(void) {
     /* The shortcuts' slot survives power-off; slot 1 unless another was used. */
     uint8_t Slot=1;Size=sizeof(Slot);
     if(nvs_open("native_states",NVS_READONLY,&N)==ESP_OK){if(nvs_get_blob(N,"slot",&Slot,&Size)!=ESP_OK || Size!=1 || Slot<1 || Slot>kNativeStateSlots)Slot=1;nvs_close(N);}
+    if(Slot==kAutoStateSlot)Slot=1;   /* slot A is not a shortcut slot */
+    View.OpSlot=Slot;
+    /* A slot A resume survives only the restart of the core switch it asked for. */
+    char Path[LAST_GAME_PATH_SIZE],Switch[LAST_GAME_PATH_SIZE];
+    if(AutoState_GetPendingLoad(Path,sizeof(Path))){
+        if(CoreSwitch_PeekPending(Switch,sizeof(Switch)) && !strcmp(Switch,Path))NativeStateControl_ArmAutoLoad(Path);
+        else AutoState_ClearPendingLoad();
+    }
     View.Slot=Slot;
     NativeStateUI_Register(Read,Request,SetShortcuts);VirtualCart_RegisterStateWait(Waiting);
     return xTaskCreate(Worker,"native_states",6144,NULL,2,NULL)==pdPASS?ESP_OK:ESP_ERR_NO_MEM;
