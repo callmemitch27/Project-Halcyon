@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 GAMES, ART, VIDEO, CHEATS = 'CHROMAGIC/BACKUPS', 'CHROMAGIC/ART', 'CHROMAGIC/VIDEO', 'CHROMAGIC/CHEATS'
+INDEX = 'CHROMAGIC/INDEX'   # one game index per system folder (docs/game-browser.md, "Index file")
 EXTENSIONS = {'.gb': 'GB', '.gbc': 'GBC', '.gg': 'GG', '.sms': 'SMS', '.nes': 'NES', '.lnx': 'LYNX', '.lyx': 'LYNX'}
 SYSTEM_NAMES = {'GB': 'Game Boy', 'GBC': 'Game Boy Color', 'GG': 'Game Gear', 'SMS': 'Master System', 'NES': 'NES', 'LYNX': 'Lynx'}
 VIDEO_EXTENSIONS = {'.mp4', '.mkv', '.webm', '.mov', '.avi', '.m4v'}
@@ -585,6 +586,114 @@ def card_games(target):
     return out
 
 
+# ---------------------------------------------------------------- game index (docs/game-browser.md)
+
+INDEX_VERSION = 1
+CARD_PATH_LIMIT = 320 - 5   # the firmware's path buffer, less room for a save's extension (rom_browser.c)
+
+
+def rom_title(name, directory=False):
+    """The firmware's display and sort title (RomTitle_Make, components/common/rom_title.c): no extension,
+    upper case, '_' as a space, other non-ASCII letters as '?', at most 255 characters."""
+    end = len(name) if directory or name.rfind('.') < 0 else name.rfind('.')
+    stem = name[:end].lstrip(''.join(map(chr, range(33))) + '_')
+    out = []
+    for c in stem[:255]:
+        if ord(c) >= 0x80:
+            c = '?'
+        elif c == '_' or ord(c) < 32:
+            c = ' '
+        out.append(c.upper() if 'a' <= c <= 'z' else c)
+    return ''.join(out).rstrip(' ')
+
+
+def _tags(name):
+    """The text inside each (...) and [...] of a file name, in order; stops at an unclosed one."""
+    out, i = [], 0
+    while i < len(name):
+        if name[i] in '([':
+            end = name.find(')' if name[i] == '(' else ']', i + 1)
+            if end < 0:
+                break
+            out.append(name[i + 1:end])
+            i = end
+        i += 1
+    return out
+
+
+def path_flags(path):
+    """'T' (translation) and/or 'U' (unlicensed), the same rule as RomView_PathFlags (rom_view.c): a folder on
+    the path whose name contains "translat" or "unlicensed" (or is "Unl"), or a file name tag such as [T+Eng],
+    [T-Fre], (Translated), (Fan Translation), (Unl) or (Unlicensed). Title words outside () and [] don't count."""
+    parts = path.split('/')
+    folders, name = parts[:-1], parts[-1]
+    translated = any('translat' in f.lower() for f in folders)
+    unlicensed = any('unlicensed' in f.lower() or f.lower() == 'unl' for f in folders)
+    for tag in _tags(name):
+        if (len(tag) >= 2 and tag[0] in 'Tt' and tag[1] in '+-') or 'translat' in tag.lower():
+            translated = True
+        if any(w.lower() in ('unl', 'unlicensed') for w in re.split(r'[^0-9A-Za-z]+', tag)):
+            unlicensed = True
+    return ('T' if translated else '') + ('U' if unlicensed else '')
+
+
+def _is_demo(name):
+    """RomTitle_IsDemo: a (Demo) or (Kiosk) style tag; such files aren't listed by the browser."""
+    return any(w.lower() in ('demo', 'kiosk') for tag in _tags(name) for w in re.split(r'[^0-9A-Za-z]+', tag))
+
+
+def index_text(system, games):
+    """The index file for one system folder, from card paths ('CHROMAGIC/BACKUPS/<system>/...').
+
+    Line 1: HALCYON-INDEX <tab> version <tab> system <tab> number of games.
+    Then one line per game, sorted as the browser sorts titles: flags <tab> title <tab> path below the system
+    folder. Flags: '-' or any of T (translation) and U (unlicensed). Title: the file name without its extension."""
+    prefix = '%s/%s/' % (GAMES, system)
+    rows = []
+    for path in games:
+        rel = path[len(prefix):] if path.lower().startswith(prefix.lower()) else None
+        name = path.rsplit('/', 1)[-1]
+        if (not rel or any(p.startswith('.') for p in rel.split('/')) or name.upper().startswith('[BIOS]')
+                or _is_demo(name) or len(('/sdcard/' + path).encode('utf-8')) >= CARD_PATH_LIMIT
+                or '\t' in rel or '\n' in rel):
+            continue
+        stem = name[:name.rfind('.')] if '.' in name else name
+        rows.append((rom_title(name), name, path_flags(path) or '-', stem, rel))
+    rows.sort(key=lambda r: (r[0].encode('utf-8'), r[1].encode('utf-8')))
+    lines = ['HALCYON-INDEX\t%d\t%s\t%d' % (INDEX_VERSION, system, len(rows))]
+    lines += ['%s\t%s\t%s' % (flags, stem, rel) for _, _, flags, stem, rel in rows]
+    return ('\n'.join(lines) + '\n').encode('utf-8')
+
+
+def write_index(target, systems=None, log=print):
+    """Write CHROMAGIC/INDEX/<system>.TXT for each system folder (all of them, or just those named), so the
+    Chromatic's game browser can page through a big folder without reading it whole. A system with no games
+    loses its index. Never fails the operation that called it: a problem is logged and the browser falls back
+    to reading the folders."""
+    try:
+        by_system = {}
+        for path, _, _ in card_games(target):
+            top = path[len(GAMES) + 1:].split('/', 1)[0]
+            if top.upper() in PACKS and '/' in path[len(GAMES) + 1:]:
+                by_system.setdefault(top.upper(), []).append(path)
+        names = sorted(by_system) if systems is None else sorted({s.upper() for s in systems})
+        if systems is None:   # a full rebuild also drops indexes of systems that are gone
+            names = sorted(set(names) | {n.rsplit('.', 1)[0].upper() for n, is_dir, _ in target.list(INDEX)
+                                         if not is_dir and n.upper().endswith('.TXT')})
+        written = 0
+        for system in names:
+            old = target.find('%s/%s.TXT' % (INDEX, system))
+            if old:
+                target.delete(old)
+            if system in by_system:
+                target.write('%s/%s.TXT' % (INDEX, system), index_text(system, by_system[system]))
+                written += 1
+        return written
+    except (OSError, ValueError, WifiError, UsbError) as exc:
+        log('Could not update the game index (%s). The Chromatic will read the folders instead.' % exc)
+        return 0
+
+
 def mirror(game_path, folder, suffix):
     """CHROMAGIC/BACKUPS/GB/x.gb -> CHROMAGIC/ART/GB/x.gb.cma"""
     return folder + game_path[len(GAMES):] + suffix
@@ -696,6 +805,8 @@ def add_games(target, sources, log=print, cheats=True):
         progress(i + 1, len(todo), 'games')
     import cheat_packs
     cheats = cheat_packs.cheats_for_added(target, new, log) if cheats else 0
+    if systems:
+        write_index(target, systems, log)
     by = ', '.join('%d %s' % (n, SYSTEM_NAMES[s]) for s, n in sorted(systems.items()))
     text = 'Added %s.' % plural(added, 'game') + (' (' + by + ')' if by else '')
     if cheats:
@@ -713,7 +824,7 @@ def remove_games(target, paths, log=print):
         if not path.startswith(GAMES + '/') or os.path.splitext(path)[1].lower() not in EXTENSIONS:
             raise ValueError('Not a game on the card: ' + path)
     emit('step', key='lib_remove')
-    removed, media, missing = 0, 0, 0
+    removed, media, missing, systems = 0, 0, 0, set()
     for i, path in enumerate(paths):
         found = target.find(path)
         if not found:
@@ -722,6 +833,7 @@ def remove_games(target, paths, log=print):
         else:
             target.delete(found)
             removed += 1
+            systems.add(found[len(GAMES) + 1:].split('/', 1)[0])
             log('Removed %s' % found[len(GAMES) + 1:])
             for folder, suffix in ((ART, '.cma'), (VIDEO, '.cmv'), (CHEATS, '.cmc')):
                 extra = target.find(mirror(found, folder, suffix))
@@ -729,6 +841,8 @@ def remove_games(target, paths, log=print):
                     target.delete(extra)
                     media += 1
         progress(i + 1, len(paths), 'games')
+    if systems:
+        write_index(target, {s for s in systems if s.upper() in PACKS}, log)
     text = 'Removed %s' % plural(removed, 'game')
     text += (' and %s.' % plural(media, 'box art, clip or cheat file', 'box art, clips and cheat files')) if media else '.'
     if missing:
@@ -1063,12 +1177,13 @@ def add_previews(target, sources, replace=False, log=print, ffmpeg=None):
 
 
 OPERATIONS = {'games': add_games, 'covers': get_covers, 'cheats': None, 'previews': add_previews, 'list': card_games,
-              'remove': remove_games}   # cheats: cheat_packs.get_cheats
+              'remove': remove_games, 'index': write_index}   # cheats: cheat_packs.get_cheats
 
 
 def main(argv):
-    """app.py --library games|covers|cheats|previews|list|remove TARGET [FILES...] [--replace]
-    TARGET: the SD card folder, wifi:ADDRESS:CODE, or usb:PORT. remove takes card paths, as list prints."""
+    """app.py --library games|covers|cheats|previews|list|remove|index TARGET [FILES...] [--replace]
+    TARGET: the SD card folder, wifi:ADDRESS:CODE, or usb:PORT. remove takes card paths, as list prints.
+    index rewrites the game index of every system folder (after copying games by hand)."""
     replace = '--replace' in argv
     args = [a for a in argv if a != '--replace']
     if len(args) < 2 or args[0] not in OPERATIONS:
@@ -1086,6 +1201,8 @@ def main(argv):
             result = '\n'.join(path for path, _, _ in card_games(target))
         elif args[0] == 'remove':
             result = remove_games(target, args[2:])
+        elif args[0] == 'index':
+            result = 'Wrote the game index for %s.' % plural(write_index(target), 'system folder')
         else:
             result = add_previews(target, args[2:], replace)
     finally:

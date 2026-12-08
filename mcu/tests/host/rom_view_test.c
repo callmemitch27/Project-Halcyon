@@ -35,6 +35,35 @@ int main(void) {
     assert(RomView_ToggleFavorite(Small, &SmallLength, sizeof(Small), "/a-much-longer-path.gb") == -1 && SmallLength == 6);
     assert(RomView_ToggleFavorite(Small, &SmallLength, sizeof(Small), "bad\npath") == -1);
     assert(!strcmp(RomView_FilterName(kRomFilterSaves), "HAS SAVES") && !strcmp(RomView_FilterName((RomFilter_t)99), "ALL"));
-    puts("PASS: search words, hash sets, stems, favourites file editing");
+    /* Translated / Unlicensed: a folder name on the path, or a tag in () or [] of the file name. */
+    assert(RomView_PathFlags("/sd/GB/Fan Translations/Game (Japan).gb") == kRomFlagTranslation);
+    assert(RomView_PathFlags("/sd/GB/translated/Game.gb") == kRomFlagTranslation);
+    assert(RomView_PathFlags("/sd/GB/Game (J) [T+Eng1.0_Someone].gb") == kRomFlagTranslation);
+    assert(RomView_PathFlags("/sd/GB/Game (J) [t-Fre].gb") == kRomFlagTranslation);
+    assert(RomView_PathFlags("/sd/GB/Game (Japan) (Fan Translation).gb") == kRomFlagTranslation);
+    assert(RomView_PathFlags("/sd/GB/Lost in Translation (USA).gb") == 0);      /* title words do not count */
+    assert(RomView_PathFlags("/sd/GB/Unlicensed/Game (USA).gb") == kRomFlagUnlicensed);
+    assert(RomView_PathFlags("/sd/GB/UNL/Game.gb") == kRomFlagUnlicensed);
+    assert(RomView_PathFlags("/sd/GB/Game (USA) (Unl).gb") == kRomFlagUnlicensed);
+    assert(RomView_PathFlags("/sd/GB/Game (Asia, Unlicensed).gb") == kRomFlagUnlicensed);
+    assert(RomView_PathFlags("/sd/GB/Unlimited (USA).gb") == 0 && RomView_PathFlags("/sd/GB/Game (Unlimited).gb") == 0);
+    assert(RomView_PathFlags("/sd/GB/Unlicensed/Game (J) [T+Eng].gb") == (kRomFlagTranslation | kRomFlagUnlicensed));
+    assert(RomView_PathFlags("/sd/GB/Game (T-Rex.gb") == 0 && RomView_PathFlags(NULL) == 0);
+    assert(RomView_PathFlags("/sd/GB/Tetris (USA).gb") == 0);
+    assert(!strcmp(RomView_FilterName(kRomFilterTranslations), "TRANSLATED") && !strcmp(RomView_FilterName(kRomFilterUnlicensed), "UNLICENSED"));
+    assert(!strcmp(RomView_SortName(kRomSortName), "NAME") && !strcmp(RomView_SortName(kRomSortLast), "LAST PLAYED") &&
+           !strcmp(RomView_SortName(kRomSortMost), "MOST PLAYED"));
+    /* Play records: little endian on disk, keys per sort. */
+    const RomPlay_t Play = {.Hash = 0x11223344u, .Count = 3, .Sequence = 0x0a0b0c0du};
+    uint8_t Bytes[kRomPlayRecordSize];
+    RomView_EncodePlay(&Play, Bytes);
+    assert(Bytes[0] == 0x44 && Bytes[3] == 0x11 && Bytes[4] == 3 && Bytes[8] == 0x0d && Bytes[11] == 0x0a);
+    RomPlay_t Back; RomView_DecodePlay(Bytes, &Back);
+    assert(Back.Hash == Play.Hash && Back.Count == 3 && Back.Sequence == Play.Sequence);
+    assert(RomView_PlayKey(&Play, kRomSortLast) == Play.Sequence && RomView_PlayKey(&Play, kRomSortMost) == 3);
+    assert(RomView_PlayKey(&Play, kRomSortName) == 0 && RomView_PlayKey(NULL, kRomSortMost) == 0);
+    const RomPlay_t Never = {.Hash = 1, .Count = 0, .Sequence = 9};
+    assert(RomView_PlayKey(&Never, kRomSortLast) == 0);
+    puts("PASS: search words, hash sets, stems, favourites file editing, path flags, play records");
     return 0;
 }

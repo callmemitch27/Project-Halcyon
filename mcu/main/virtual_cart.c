@@ -14,6 +14,7 @@
 #include "state_file.h"
 #include "last_game.h"
 #include "recent_games.h"
+#include "play_counts.h"
 #include "cheats.h"
 #include "cart_backup.h"
 
@@ -2242,6 +2243,13 @@ static esp_err_t RunLoad(const char *pPath)
     ActiveRtcSupported = RtcSupported;
     ActiveRtcLastCheck = xTaskGetTickCount();
     SetActive(true);
+    /* Halcyon: count the start for the browser's played sorts while the card
+     * is mounted. A failure only costs the count, never the launch. */
+    if (!FromCart && !SDCard_IsVirtual())
+    {
+        const esp_err_t PlayResult = PlayCounts_Record(pPath);
+        if (PlayResult != ESP_OK) printf("PLAY_COUNTS record_error=%s\n", esp_err_to_name(PlayResult));
+    }
 
 Cleanup:
     Cheats_Free(&Cheats);
