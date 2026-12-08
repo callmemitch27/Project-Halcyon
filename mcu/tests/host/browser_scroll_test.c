@@ -4,7 +4,38 @@
 #include "rom_browser_scroll.h"
 #include "rom_title.h"
 
+/* Halcyon letter jump: a sorted game folder with a subfolder first. */
+static const char *const kJumpNames[] = {
+    "_Favourites", "1942 (USA).gb", "Alleyway (World).gb", "Asteroids (USA).gb",
+    "Batman (USA).gb", "Bomberman GB (USA).gb", "Dr. Mario (World).gb",
+    "Legend of Zelda, The - Link's Awakening (USA).gb", "Tetris (World).gb" };
+static const char *JumpName(size_t I) { return kJumpNames[I]; }
+static bool JumpDir(size_t I) { return I == 0; }
+
+static void TestJumpLetter(void) {
+    const size_t N = sizeof(kJumpNames) / sizeof(kJumpNames[0]);
+    /* Right: next group's first game; from the folder, the first game. */
+    assert(RomBrowserScroll_JumpLetter(N, 0, 1, JumpName, JumpDir) == 1);
+    assert(RomBrowserScroll_JumpLetter(N, 1, 1, JumpName, JumpDir) == 2);   /* 0-9 -> A */
+    assert(RomBrowserScroll_JumpLetter(N, 2, 1, JumpName, JumpDir) == 4);   /* A -> B */
+    assert(RomBrowserScroll_JumpLetter(N, 3, 1, JumpName, JumpDir) == 4);
+    assert(RomBrowserScroll_JumpLetter(N, 6, 1, JumpName, JumpDir) == 7);   /* D -> L (title drops nothing: "Legend") */
+    assert(RomBrowserScroll_JumpLetter(N, 8, 1, JumpName, JumpDir) == 1);   /* T wraps to 0-9, skipping the folder */
+    /* Left: previous group's first game, wrapping. */
+    assert(RomBrowserScroll_JumpLetter(N, 5, -1, JumpName, JumpDir) == 2);  /* mid B -> first A */
+    assert(RomBrowserScroll_JumpLetter(N, 4, -1, JumpName, JumpDir) == 2);
+    assert(RomBrowserScroll_JumpLetter(N, 2, -1, JumpName, JumpDir) == 1);  /* A -> 0-9 */
+    assert(RomBrowserScroll_JumpLetter(N, 1, -1, JumpName, JumpDir) == 8);  /* 0-9 wraps to T */
+    assert(RomBrowserScroll_JumpLetter(N, 0, -1, JumpName, JumpDir) == 8);  /* folder -> last group */
+    /* Nothing to jump to. */
+    assert(RomBrowserScroll_JumpLetter(0, 0, 1, JumpName, JumpDir) == 0);
+    assert(RomBrowserScroll_JumpLetter(1, 0, 1, JumpName, JumpDir) == 0);
+    assert(RomBrowserScroll_JumpLetter(2, 1, 1, JumpName, JumpDir) == 1);   /* a single game */
+    assert(RomBrowserScroll_JumpLetter(3, 2, -1, JumpName, JumpDir) == 1);  /* A -> 0-9 in a short list */
+}
+
 int main(void) {
+    TestJumpLetter();
     RomBrowserScroll_t s = {0};
     RomBrowserScrollStep_t step = RomBrowserScroll_Update(&s, 0, kScrollDown, kScrollDown);
     assert(step.Steps == 1 && step.Wrap);

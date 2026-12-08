@@ -758,7 +758,7 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
         Hide(C.Placeholder, Overlay || C.Fast || C.ArtValid ||
             (!Directory(C.Selected) && !C.ArtResolved));
         lv_label_set_text_static(C.Placeholder, Directory(C.Selected) ? "FOLDER" : "NO COVER");
-        lv_label_set_text_static(C.Hint,Game ? (GameList_IsListOnly() ? "A:PLAY B:BACK" : "A:PREVIEW B:BACK") : Picker ? (C.SystemFocus?"UP/DN:CHOOSE A:OPEN":"<>:TABS A:CHOOSE") : AtRoot()?"A:OPEN":"A:OPEN B:BACK");
+        lv_label_set_text_static(C.Hint,Game ? (GameList_IsListOnly() ? "<>:A-Z A:PLAY" : "<>:A-Z A:PREVIEW") : Picker ? (C.SystemFocus?"UP/DN:CHOOSE A:OPEN":"<>:TABS A:CHOOSE") : AtRoot()?"A:OPEN":"A:OPEN B:BACK");
         lv_label_set_text_fmt(C.Position, "%u/%u", (unsigned)C.Selected + 1, (unsigned)C.Count);
     } else {
         for (size_t I = 0; I < kVisibleRows; ++I) Hide(C.Rows[I], true);
@@ -789,8 +789,22 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
 bool RomBrowserUI_HandleHorizontal(Button_t Button, ButtonState_t State) {
     if(C.State==kCheats || C.State==kCheatBusy) return true;
     size_t Systems[kSystems];
-    if (!C.SystemFocus || !SystemPicker(Systems,NULL) || FilesBusy()) return false;
     if (Button!=kButton_Left && Button!=kButton_Right) return false;
+    if (FilesBusy()) return false;
+    /* Halcyon: inside a game folder Left/Right jump between letters instead of
+     * switching menu tabs (B goes back up to where tabs switch as before). */
+    if (C.State==kSelecting && !AtRoot() && !SystemPicker(Systems,NULL) && C.Count && C.Source.NameAt) {
+        if (State==kButtonState_Pressed) {
+            const size_t Target=RomBrowserScroll_JumpLetter(C.Count,C.Selected,Button==kButton_Right?1:-1,
+                                                            C.Source.NameAt,C.Source.IsDirectory);
+            if (Target!=C.Selected) {
+                ResetScroll();
+                C.Selected=Target; C.ListPinned=true; SelectionChanged();
+            }
+        }
+        return true;
+    }
+    if (!C.SystemFocus || !SystemPicker(Systems,NULL)) return false;
     if (State==kButtonState_Pressed) {
         size_t Slot=0;
         while (Slot+1<C.Count && Systems[Slot]!=C.Selected) ++Slot;
