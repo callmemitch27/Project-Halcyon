@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="website/magic-trick/press/magic-trick-wordmark-1128x776.png" alt="Magic Trick" width="420">
-</p>
+<!-- Magic Trick's wordmark image lived in its website/ folder, which Project Halcyon does not carry. -->
 
 <h3 align="center">Your Chromatic. More Magical.</h3>
 
