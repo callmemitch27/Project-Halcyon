@@ -11,6 +11,7 @@
 #include "recent_games.h"
 #include "cart_store.h"
 #include "rom_view.h"
+#include "play_counts.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -65,16 +66,18 @@ static const char kCartFolder[] = "Cartridge";
 enum { kListLimit = 600, kRangeTarget = 400, kBuckets = 28 };
 static struct { bool Active; unsigned char Lo, Hi; } Range;
 
+/* Flags as bits: 16 bytes a game on the ESP32, sort key included (20 before). */
 typedef struct {
     char *pName;
     char *pPath;
-    bool Directory;
-    bool Recent;
-    bool Cart;
-    bool Pinned; /* the cartridge's own game: first in the Cartridge list */
-    bool Range;  /* a letter range of a big folder; Lo/Hi are buckets */
-    bool Favorites; /* the virtual Favourites folder */
-    bool Favorite;  /* this game is a favourite */
+    uint32_t Played; /* Halcyon: play-count sort key while a sorted view is shown */
+    bool Directory : 1;
+    bool Recent : 1;
+    bool Cart : 1;
+    bool Pinned : 1; /* the cartridge's own game: first in the Cartridge list */
+    bool Range : 1;  /* a letter range of a big folder; Lo/Hi are buckets */
+    bool Favorites : 1; /* the virtual Favourites folder */
+    bool Favorite : 1;  /* this game is a favourite */
     unsigned char Lo, Hi;
 } RomEntry_t;
 
@@ -248,7 +251,7 @@ static esp_err_t AppendRecent(void)
     RecentSystem_t System=CurrentSystem();
     if (!System) return ESP_OK;
     RecentGames_t *Games=malloc(sizeof(*Games));
-    if (!Games) return ESP_ERR_NO_MEM;
+    if (!Games) { printf("RECENT_GAMES no_memory\n"); return ESP_OK; } /* History never prevents ordinary browsing. */
     esp_err_t Result=RecentGames_Read(System,Games);
     if (Result!=ESP_OK) {
         printf("RECENT_GAMES read_error=%s\n",esp_err_to_name(Result));
@@ -273,16 +276,27 @@ static esp_err_t AppendRecent(void)
     return Result;
 }
 
-/* Reads the favourites file (absent = empty) into a new buffer of
- * kRomFavoritesMax bytes. The SD card must be mounted. */
-static esp_err_t ReadFavorites(char **ppText, size_t *pLength)
+/* Reads the favourites file into a new buffer sized to the file plus Spare
+ * bytes, at most kRomFavoritesMax (*pCapacity). An absent file with no Spare
+ * allocates nothing (*ppText NULL, length 0): opening a folder right after a
+ * big one has fragmented the heap must not need a large block. The SD card
+ * must be mounted. */
+static esp_err_t ReadFavorites(char **ppText, size_t *pLength, size_t Spare, size_t *pCapacity)
 {
-    *ppText = malloc(kRomFavoritesMax);
+    *ppText = NULL;
     *pLength = 0;
+    struct stat Stat;
+    const size_t Size = stat(ROM_BROWSER_FAVORITES, &Stat) == 0 && S_ISREG(Stat.st_mode) ? (size_t)Stat.st_size : 0;
+    size_t Capacity = Size + Spare;
+    if (Capacity > kRomFavoritesMax) Capacity = kRomFavoritesMax;
+    if (pCapacity) *pCapacity = Capacity;
+    if (!Capacity) return ESP_OK;
+    *ppText = malloc(Capacity);
     if (!*ppText) return ESP_ERR_NO_MEM;
+    if (!Size) return ESP_OK;
     FILE *pFile = fopen(ROM_BROWSER_FAVORITES, "rb");
     if (!pFile) return ESP_OK;
-    *pLength = fread(*ppText, 1, kRomFavoritesMax, pFile);
+    *pLength = fread(*ppText, 1, Capacity, pFile);
     const bool Failed = ferror(pFile);
     fclose(pFile);
     return Failed ? ESP_FAIL : ESP_OK;
@@ -300,7 +314,7 @@ static bool EntryPath(size_t RawIndex, char *Path, size_t Size)
 static void MarkFavorites(void)
 {
     char *pText; size_t Length;
-    if (ReadFavorites(&pText, &Length) != ESP_OK || !Length) { free(pText); return; }
+    if (ReadFavorites(&pText, &Length, 0, NULL) != ESP_OK || !Length) { free(pText); return; }
     enum { kMaxFavorites = 512 };
     uint32_t *pHashes = malloc(kMaxFavorites * sizeof(*pHashes));
     if (pHashes) {
@@ -349,12 +363,20 @@ static esp_err_t AppendFavorites(void)
     char Prefix[kPathSize];
     if (!SystemPrefix(Prefix, sizeof(Prefix))) return ESP_OK;
     char *pText; size_t Length;
-    esp_err_t Result = ReadFavorites(&pText, &Length);
-    if (Result != ESP_OK || !Length) { free(pText); return Result == ESP_ERR_NO_MEM ? Result : ESP_OK; }
+    esp_err_t Result = ReadFavorites(&pText, &Length, 0, NULL);
+    if (Result != ESP_OK || !Length) {
+        /* Favourites never prevent ordinary browsing. */
+        if (Result != ESP_OK) printf("FAVORITES read_error=%s\n", esp_err_to_name(Result));
+        free(pText); return ESP_OK;
+    }
     FavoriteVisit_t Visit = {.Result = ESP_OK, .List = FavoritesView};
     RomView_EachFavorite(pText, Length, Prefix, VisitFavorite, &Visit);
     free(pText);
-    if (Visit.Result != ESP_OK) return Visit.Result;
+    if (Visit.Result != ESP_OK) {
+        if (FavoritesView) return Visit.Result;   /* inside the folder the list is the point */
+        printf("FAVORITES list_error=%s\n", esp_err_to_name(Visit.Result));
+        return ESP_OK;
+    }
     if (!FavoritesView && Visit.Found) {
         Result = AppendName(kFavoritesFolder, true);
         if (Result == ESP_OK) Catalog.pEntries[Catalog.Count - 1].Favorites = true;
@@ -851,6 +873,15 @@ static uint32_t *FilterSet(RomFilter_t Filter, const char *pFolder, size_t *pCou
     return NULL;
 }
 
+/* The Translated and Unlicensed filters go by the path alone (folder names
+ * and file name tags, RomView_PathFlags): no SD access. */
+static bool PathPasses(RomFilter_t Filter, const char *pPath)
+{
+    if (Filter == kRomFilterTranslations) return RomView_PathFlags(pPath) & kRomFlagTranslation;
+    if (Filter == kRomFilterUnlicensed) return RomView_PathFlags(pPath) & kRomFlagUnlicensed;
+    return true;
+}
+
 /* Adds the games in a subfolder (and its subfolders, up to Depth more levels)
  * that pass the rule; each keeps its full path. */
 static esp_err_t ViewSubfolder(const char *pFolder, const ViewRule_t *pRule, unsigned Depth)
@@ -876,6 +907,7 @@ static esp_err_t ViewSubfolder(const char *pFolder, const ViewRule_t *pRule, uns
             !RomView_HasHash(pHashes, Hashes, RomView_Hash(pEntry->d_name, RomView_StemLength(pEntry->d_name)))) continue;
         if (pRule->Filter == kRomFilterCheats &&
             !RomView_HasHash(pHashes, Hashes, RomView_Hash(pEntry->d_name, (size_t)-1))) continue;
+        if (!PathPasses(pRule->Filter, Path)) continue;
         if ((Result = AppendName(pEntry->d_name, false)) != ESP_OK) break;
         RomEntry_t *pAdded = &Catalog.pEntries[Catalog.Count - 1];
         pAdded->Favorite = pRule->Filter == kRomFilterFavorites;
@@ -887,18 +919,38 @@ static esp_err_t ViewSubfolder(const char *pFolder, const ViewRule_t *pRule, uns
     return Result;
 }
 
+/* Played games first (larger key first), then the rest by title. Keys are 0
+ * unless a played sort is on. */
 static int CompareViewTitles(const void *pLeft, const void *pRight)
 {
     const RomEntry_t *Left = &Catalog.pEntries[*(const size_t *)pLeft], *Right = &Catalog.pEntries[*(const size_t *)pRight];
+    if (Left->Played != Right->Played) return Left->Played > Right->Played ? -1 : 1;
     return RomTitle_Compare(Left->pName, Right->pName, false);
+}
+
+/* Sets each shown game's sort key from the play counts file. With no file,
+ * or no memory for it, every key stays 0 and the list is by title. */
+static void SetPlayed(RomSort_t Sort)
+{
+    for (size_t I = 0; I < View.Count; ++I) Catalog.pEntries[View.pMap[I]].Played = 0;
+    if (Sort == kRomSortName) return;
+    PlayKey_t *pKeys = NULL;
+    const size_t Keys = PlayCounts_Load(Sort, &pKeys);
+    char Path[kPathSize];
+    for (size_t I = 0; Keys && I < View.Count; ++I)
+        if (EntryPath(View.pMap[I], Path, sizeof(Path)))
+            Catalog.pEntries[View.pMap[I]].Played = PlayCounts_Find(pKeys, Keys, RomView_Hash(Path, sizeof(Path)));
+    free(pKeys);
 }
 
 /* Halcyon: the games that pass Filter and match every word of Query (by
  * display title), from this folder and, in an ordinary folder, its
  * subfolders too, so searching inside GB finds games in GB/Unlicensed.
- * Folders are hidden while a view is active. Selected is the UI's current
- * position; *pSelected keeps that game if it is still shown. */
-static esp_err_t SetView(RomFilter_t Filter, const char *pQuery, size_t Selected, size_t *pCount, size_t *pSelected)
+ * Folders are hidden while a view is active. Sort orders the games by title
+ * or by the play counts file (a sort other than by name is a view too).
+ * Selected is the UI's current position; *pSelected keeps that game if it is
+ * still shown. */
+static esp_err_t SetView(RomFilter_t Filter, RomSort_t Sort, const char *pQuery, size_t Selected, size_t *pCount, size_t *pSelected)
 {
     if (!pCount || !pSelected) return ESP_ERR_INVALID_ARG;
     size_t Keep = Raw(Selected);
@@ -906,7 +958,7 @@ static esp_err_t SetView(RomFilter_t Filter, const char *pQuery, size_t Selected
     if (Keep < Catalog.Count) (void)EntryPath(Keep, KeepPath, sizeof(KeepPath));
     ResetView();
     const bool Searching = pQuery && *pQuery;
-    if (Filter == kRomFilterAll && !Searching) {
+    if (Filter == kRomFilterAll && Sort == kRomSortName && !Searching) {
         *pCount = Catalog.Count;
         *pSelected = Keep < Catalog.Count ? Keep : 0;
         return ESP_OK;
@@ -918,7 +970,7 @@ static esp_err_t SetView(RomFilter_t Filter, const char *pQuery, size_t Selected
     View.Active = true;   /* from here ResetView also drops the subfolder games */
     ViewRule_t Rule = {.Filter = Filter, .pQuery = pQuery};
     char *pText = NULL; size_t Length = 0;
-    if (Filter == kRomFilterFavorites && ReadFavorites(&pText, &Length) == ESP_OK && Length) {
+    if (Filter == kRomFilterFavorites && ReadFavorites(&pText, &Length, 0, NULL) == ESP_OK && Length) {
         enum { kMaxFavorites = 512 };
         if ((Rule.pFavorites = malloc(kMaxFavorites * sizeof(*Rule.pFavorites)))) {
             Rule.Favorites = RomView_FavoriteHashes(pText, Length, Rule.pFavorites, kMaxFavorites);
@@ -927,6 +979,7 @@ static esp_err_t SetView(RomFilter_t Filter, const char *pQuery, size_t Selected
     }
     free(pText);
     /* This folder's own games, from the catalog already read. */
+    char Path[kPathSize];
     size_t Hashes = 0;
     uint32_t *pHashes = FilterSet(Filter, CurrentDirectory, &Hashes);
     const size_t Own = Catalog.Count;
@@ -936,6 +989,8 @@ static esp_err_t SetView(RomFilter_t Filter, const char *pQuery, size_t Selected
         if (Filter == kRomFilterFavorites && !pEntry->Favorite) continue;
         if (Filter == kRomFilterSaves && !HasSave(I, pHashes, Hashes)) continue;
         if (Filter == kRomFilterCheats && !HasCheats(I, pHashes, Hashes)) continue;
+        if ((Filter == kRomFilterTranslations || Filter == kRomFilterUnlicensed) &&
+            (!EntryPath(I, Path, sizeof(Path)) || !PathPasses(Filter, Path))) continue;
         if (!TitleMatches(pEntry->pName, pQuery)) continue;
         Result = AddToView(I);
     }
@@ -949,13 +1004,13 @@ static esp_err_t SetView(RomFilter_t Filter, const char *pQuery, size_t Selected
         if (FolderLength > 0 && (size_t)FolderLength < sizeof(Folder)) Result = ViewSubfolder(Folder, &Rule, 1);
     }
     free(Rule.pFavorites);
+    if (Result == ESP_OK) SetPlayed(Sort);
     const esp_err_t Unmount = SDCard_Unmount(pCard);
     if (Result == ESP_OK) Result = Unmount;
     if (Result != ESP_OK) { ResetView(); return Result; }
     if (View.Count > 1) qsort(View.pMap, View.Count, sizeof(*View.pMap), CompareViewTitles);
     *pCount = View.Count;
     *pSelected = 0;
-    char Path[kPathSize];
     for (size_t I = 0; KeepPath[0] && I < View.Count; ++I)
         if (EntryPath(View.pMap[I], Path, sizeof(Path)) && !strcmp(Path, KeepPath)) *pSelected = I;
     return ESP_OK;
@@ -978,10 +1033,12 @@ static esp_err_t ToggleFavorite(size_t Index)
     esp_err_t Result = SDCard_Mount(&pCard);
     if (Result != ESP_OK) return Result;
     char *pText = NULL; size_t Length = 0;
-    Result = ReadFavorites(&pText, &Length);
+    size_t Capacity = 0;
+    /* Room for this path, its newline and one for an unterminated last line. */
+    Result = ReadFavorites(&pText, &Length, strlen(Path) + 2, &Capacity);
     int Added = -1;
     if (Result == ESP_OK) {
-        Added = RomView_ToggleFavorite(pText, &Length, kRomFavoritesMax, Path);
+        Added = RomView_ToggleFavorite(pText, &Length, Capacity, Path);
         if (Added < 0) Result = ESP_ERR_NO_MEM;
     }
     if (Result == ESP_OK) {

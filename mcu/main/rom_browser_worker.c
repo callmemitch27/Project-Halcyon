@@ -42,6 +42,7 @@ typedef struct {
     uint32_t Generation;
     char Name[256];
     RomFilter_t Filter;   /* kRomActionView; Name holds the query */
+    RomSort_t Sort;
 } Job_t;
 static struct {
     TaskHandle_t Task;
@@ -90,9 +91,9 @@ static esp_err_t Begin(RomBrowserAction_t Action, size_t Index)
     return Queue(Job);
 }
 
-static esp_err_t BeginView(RomFilter_t Filter, const char *Query, size_t Selected)
+static esp_err_t BeginView(RomFilter_t Filter, RomSort_t Sort, const char *Query, size_t Selected)
 {
-    Job_t Job = {.Action = kRomActionView, .Index = Selected, .Filter = Filter};
+    Job_t Job = {.Action = kRomActionView, .Index = Selected, .Filter = Filter, .Sort = Sort};
     if (Query && strlen(Query) >= sizeof(Job.Name)) return ESP_ERR_INVALID_ARG;
     if (Query) strcpy(Job.Name, Query);
     return Queue(Job);
@@ -277,7 +278,7 @@ static void RunJob(const Job_t *Job)
             Result.Error = S->Parent(&Result.Count, &Result.Selected);
             break;
         case kRomActionView:
-            Result.Error = S->SetView ? S->SetView(Job->Filter, Job->Name, Job->Index, &Result.Count, &Result.Selected)
+            Result.Error = S->SetView ? S->SetView(Job->Filter, Job->Sort, Job->Name, Job->Index, &Result.Count, &Result.Selected)
                                       : ESP_ERR_NOT_SUPPORTED;
             break;
         case kRomActionFavorite:

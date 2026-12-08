@@ -44,6 +44,9 @@ esp_err_t Cheats_Prepare(const char *Path,FILE *Rom,CheatPlan_t *Plan) {
 }
 static unsigned Completed, Errors, Closed, Remembered, RecentRemembered;
 static esp_err_t RecentError;
+/* Halcyon: play counts are written while the card is still mounted. */
+static unsigned Plays; static esp_err_t PlayError;
+esp_err_t PlayCounts_Record(const char *Path) { assert(Path && Mounted && !strcmp(Path,ActiveRomPath)); ++Plays; return PlayError; }
 esp_err_t RecentGames_Remember(const char *Path) { assert(Path && Active && !Mounted && !Bulk); ++RecentRemembered; return RecentError; }
 esp_err_t LastGame_Remember(const char *Path) { assert(Path && Active && !Mounted && !Bulk); ++Remembered; return ESP_OK; }
 static esp_err_t UnmountResult;
@@ -168,7 +171,7 @@ int main(void) {
     uint16_t Sum=0; for(unsigned I=0;I<sizeof(ROM);++I) Sum+=ROM[I]; ROM[0x14e]=Sum>>8; ROM[0x14f]=Sum;
     FILE *File=fdopen(FD,"wb"); assert(File); assert(fwrite(ROM,1,sizeof(ROM),File)==sizeof(ROM)); assert(!fclose(File));
     assert(RunLoad(Path)==ESP_OK);
-    assert(Completed==1 && Closed==1 && Errors==0 && Active && Remembered==1 && RecentRemembered==1);
+    assert(Completed==1 && Closed==1 && Errors==0 && Active && Remembered==1 && RecentRemembered==1 && Plays==1);
     SetActive(false); ClearActiveSave(); Completed=Closed=Errors=0;
     UnmountResult=ESP_FAIL;
     assert(RunLoad(Path)==ESP_FAIL);
@@ -180,8 +183,9 @@ int main(void) {
     unsigned OldRemembered=Remembered; FailCheats=true;
     assert(RunLoad(Path)==ESP_ERR_INVALID_CRC && Active && Remembered==OldRemembered && RecentRemembered==OldRemembered);
     SetActive(false); ClearActiveSave();
-    FailCheats=false; RecentError=ESP_FAIL; unsigned OldCompleted=Completed;
+    FailCheats=false; RecentError=ESP_FAIL; PlayError=ESP_FAIL; unsigned OldCompleted=Completed, OldPlays=Plays;
     assert(RunLoad(Path)==ESP_OK && Active && Completed==OldCompleted+1); /* history failure must not fail a game */
+    assert(Plays==OldPlays+1); PlayError=ESP_OK;
     SetActive(false);ClearActiveSave();GGCore=true;SwitchCapable=true;
     unsigned BeforeWrites=Writes,BeforePrepares=Prepares;
     assert(RunLoad(Path)==ESP_ERR_TIMEOUT && Switches==1 && Writes==BeforeWrites && Prepares==BeforePrepares);

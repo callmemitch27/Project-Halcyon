@@ -151,6 +151,54 @@ class Card(unittest.TestCase):
         self.assertEqual(pick('Pokemon.gbc'), 'S-Z')      # between ranges with no folder: the later one
         self.assertIsNone(library.letter_folder(target, 'CHROMAGIC/BACKUPS/GB', 'x.gb'))
 
+    def test_index_lists_games_sorted_with_flags(self):
+        for rel in ('CHROMAGIC/BACKUPS/GB/Tetris (World).gb', 'CHROMAGIC/BACKUPS/GB/_alleyway (World).gb',
+                    'CHROMAGIC/BACKUPS/GB/Fan Translations/Zelda (Japan).gb',
+                    'CHROMAGIC/BACKUPS/GB/Unlicensed/Bomb (Asia).gb', 'CHROMAGIC/BACKUPS/GB/Pocket (J) [T+Eng].gb',
+                    'CHROMAGIC/BACKUPS/GB/Rare (USA) (Demo).gb', 'CHROMAGIC/BACKUPS/GB/[BIOS] Boot.gb',
+                    'CHROMAGIC/BACKUPS/GB/.hidden/Ghost.gb', 'CHROMAGIC/BACKUPS/GB/Tetris (World).sav',
+                    'CHROMAGIC/BACKUPS/GG/Sonic.gg'):
+            self.put(rel, b'x')
+        target = library.FolderTarget(self.card)
+        self.assertEqual(library.write_index(target), 2)
+        lines = (self.card / 'CHROMAGIC/INDEX/GB.TXT').read_text().splitlines()
+        self.assertEqual(lines, ['HALCYON-INDEX\t1\tGB\t5',
+                                 '-\t_alleyway (World)\t_alleyway (World).gb',
+                                 'U\tBomb (Asia)\tUnlicensed/Bomb (Asia).gb',
+                                 'T\tPocket (J) [T+Eng]\tPocket (J) [T+Eng].gb',
+                                 '-\tTetris (World)\tTetris (World).gb',
+                                 'T\tZelda (Japan)\tFan Translations/Zelda (Japan).gb'])
+        self.assertEqual((self.card / 'CHROMAGIC/INDEX/GG.TXT').read_text(), 'HALCYON-INDEX\t1\tGG\t1\n-\tSonic\tSonic.gg\n')
+        # A system that loses its last game loses its index; a full rebuild drops stale ones too.
+        library.remove_games(target, ['CHROMAGIC/BACKUPS/GG/Sonic.gg'], log=lambda *a: None)
+        self.assertFalse((self.card / 'CHROMAGIC/INDEX/GG.TXT').exists())
+        self.put('CHROMAGIC/INDEX/NES.TXT', b'old')
+        self.assertEqual(library.write_index(library.FolderTarget(self.card)), 1)
+        self.assertFalse((self.card / 'CHROMAGIC/INDEX/NES.TXT').exists())
+
+    def test_index_follows_added_games(self):
+        self.put('CHROMAGIC/BACKUPS/GB/Old (USA).gb', rom(seed=4))
+        src = self.tmp / 'in'; src.mkdir()
+        (src / 'New (USA).gb').write_bytes(rom(seed=5))
+        library.add_games(library.FolderTarget(self.card), [src], log=lambda *a: None, cheats=False)
+        lines = (self.card / 'CHROMAGIC/INDEX/GB.TXT').read_text().splitlines()
+        self.assertEqual(lines[0], 'HALCYON-INDEX\t1\tGB\t2')
+        self.assertEqual([l.split('\t')[2] for l in lines[1:]], ['New (USA).gb', 'Old (USA).gb'])
+
+    def test_title_and_flag_rules_match_the_firmware(self):
+        # Same cases as mcu/tests/host/rom_view_test.c and rom_title.c.
+        self.assertEqual(library.rom_title('  _pokemon_red.gb'), 'POKEMON RED')
+        self.assertEqual(library.rom_title('Caf\u00e9 (USA).gb'), 'CAF? (USA)')
+        self.assertEqual(library.rom_title('A-F', directory=True), 'A-F')
+        cases = {'GB/Fan Translations/Game (Japan).gb': 'T', 'GB/translated/Game.gb': 'T',
+                 'GB/Game (J) [T+Eng1.0_Someone].gb': 'T', 'GB/Game (J) [t-Fre].gb': 'T',
+                 'GB/Game (Japan) (Fan Translation).gb': 'T', 'GB/Lost in Translation (USA).gb': '',
+                 'GB/Unlicensed/Game (USA).gb': 'U', 'GB/UNL/Game.gb': 'U', 'GB/Game (USA) (Unl).gb': 'U',
+                 'GB/Game (Asia, Unlicensed).gb': 'U', 'GB/Unlimited (USA).gb': '', 'GB/Game (Unlimited).gb': '',
+                 'GB/Unlicensed/Game (J) [T+Eng].gb': 'TU', 'GB/Game (T-Rex.gb': '', 'GB/Tetris (USA).gb': ''}
+        for path, flags in cases.items():
+            self.assertEqual(library.path_flags('/sd/' + path), flags, path)
+
     def test_existing_folder_spelling_is_reused(self):
         self.put('chromagic/backups/gb/a.gb', rom())
         target = library.FolderTarget(self.card)

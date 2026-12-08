@@ -99,7 +99,7 @@ Box art, clips and cheat packs already on the card are kept. Tick **Replace box 
 
 If it stops partway, nothing is lost: run it again and it carries on, skipping what's already there.
 
-From the command line: `app.py --library games|covers|previews TARGET [FILES…] [--replace]`, where `TARGET` is the card's folder, `wifi:ADDRESS:CODE` or `usb:PORT`. `app.py --library list TARGET` prints the games on the card, and `app.py --library remove TARGET PATH…` deletes the ones named (paths as `list` prints them).
+From the command line: `app.py --library games|covers|previews TARGET [FILES…] [--replace]`, where `TARGET` is the card's folder, `wifi:ADDRESS:CODE` or `usb:PORT`. `app.py --library list TARGET` prints the games on the card, and `app.py --library remove TARGET PATH…` deletes the ones named (paths as `list` prints them). Adding or removing games also rewrites that system's game index (`CHROMAGIC/INDEX/<SYSTEM>.TXT`, see `docs/game-browser.md`); `app.py --library index TARGET` rebuilds every index, for example after copying games by hand.
 
 ## Game carts
 
