@@ -28,4 +28,8 @@ bool NativeStateUI_IsOpen(void);
 void NativeStateUI_Open(void);
 
 void NativeStateUI_RequestOpen(void);
+/* Halcyon quick sheet: the controller's view, and a save (Load false) or load
+ * of Slot 1-3; false when the controller turns the request down. */
+void NativeStateUI_ReadView(NativeStateView *View);
+bool NativeStateUI_Request(bool Load, unsigned Slot);
 bool NativeStateUI_TakeOpenRequest(void);

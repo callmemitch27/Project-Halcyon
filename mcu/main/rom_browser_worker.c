@@ -298,6 +298,18 @@ static void RunJob(const Job_t *Job)
             Result.Error = S->Cheats ? S->Cheats(
                 (CheatAction_t)(Job->Action-kRomActionCheatsOpen), Job->Index, &Result.Cheats) : ESP_ERR_NOT_SUPPORTED;
             break;
+        case kRomActionContinue:
+            free(Worker.Pixels); Worker.Pixels = NULL;
+            Result.Error = S->Continue ? S->Continue() : ESP_ERR_NOT_SUPPORTED;
+            break;
+        case kRomActionStop:
+            free(Worker.Pixels); Worker.Pixels = NULL;
+            Result.Error = S->StopGame ? S->StopGame() : ESP_ERR_NOT_SUPPORTED;
+            break;
+        case kRomActionActiveCheats:
+            free(Worker.Pixels); Worker.Pixels = NULL;
+            Result.Error = S->ActiveCheats ? S->ActiveCheats(&Result.Cheats) : ESP_ERR_NOT_SUPPORTED;
+            break;
         case kRomActionClose:
             if (S->CloseCheats) S->CloseCheats();
             S->Close();

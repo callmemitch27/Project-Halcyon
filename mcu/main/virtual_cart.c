@@ -356,6 +356,18 @@ static void SetActive(bool Value)
     }
 }
 
+bool VirtualCart_ActiveRomPath(char *pPath, size_t Size)
+{
+    if (!pPath || !Size) return false;
+    portENTER_CRITICAL(&StateLock);
+    const size_t Length = Active ? strnlen(ActiveRomPath, sizeof(ActiveRomPath)) : 0;
+    const bool Fits = Length && Length < Size;
+    if (Fits) { memcpy(pPath, ActiveRomPath, Length); pPath[Length] = '\0'; }
+    portEXIT_CRITICAL(&StateLock);
+    if (!Fits) pPath[0] = '\0';
+    return Fits;
+}
+
 bool VirtualCart_IsActive(void)
 {
     bool Value;

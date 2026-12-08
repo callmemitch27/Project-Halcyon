@@ -12,6 +12,7 @@
 #include "cart_store.h"
 #include "rom_view.h"
 #include "play_counts.h"
+#include "last_game.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -1062,6 +1063,47 @@ static esp_err_t ToggleFavorite(size_t Index)
     return Result;
 }
 
+/* ---- Halcyon: Continue card and in-game quick sheet ---- */
+static bool LastGameTitle(char *Title, size_t Size, bool *Running)
+{
+    char Path[LAST_GAME_PATH_SIZE], ActivePath[kPathSize];
+    if (Running) *Running = false;
+    const bool Active = VirtualCart_ActiveRomPath(ActivePath, sizeof(ActivePath));
+    /* The running game is the one to continue; else the last game started. */
+    if (Active) snprintf(Path, sizeof(Path), "%s", ActivePath);
+    else if (LastGame_Read(Path) != ESP_OK) return false;
+    if (Running) *Running = Active;
+    const char *Name = strrchr(Path, '/');
+    RomTitle_Make(Name ? Name + 1 : Path, false, Title, Size);
+    return Title[0] != '\0';
+}
+
+static esp_err_t ContinueLast(void)
+{
+    char Path[LAST_GAME_PATH_SIZE];
+    if (VirtualCart_IsActive()) return RomBrowser_CloseMenu();
+    esp_err_t Result = LastGame_Read(Path);
+    if (Result != ESP_OK) return ESP_ERR_NOT_FOUND;
+    printf("ROM_BROWSER_CONTINUE path=\"%s\"\n", Path);
+    return VirtualCart_Start(Path);
+}
+
+static void ResumeGame(void) { (void)RomBrowser_CloseMenu(); }
+
+static esp_err_t StopGame(void)
+{
+    if (!VirtualCart_IsActive()) return ESP_OK;
+    printf("ROM_BROWSER_QUIT\n");
+    return VirtualCart_Stop();
+}
+
+static esp_err_t ActiveCheats(CheatView_t *View)
+{
+    char Path[kPathSize];
+    if (!VirtualCart_ActiveRomPath(Path, sizeof(Path))) return ESP_ERR_INVALID_STATE;
+    return Cheats_Menu(kCheatOpen, Path, 0, View);
+}
+
 static const RomBrowserDataSource_t Source = {
     .Open = OpenCatalog, .NameAt = NameAt, .Close = CloseCatalog, .Start = StartRom,
     .IsDirectory = IsDirectory, .Enter = EnterDirectory, .Parent = ParentDirectory,
@@ -1070,6 +1112,8 @@ static const RomBrowserDataSource_t Source = {
     .Cheats = CheatMenu, .CloseCheats = Cheats_Close, .RomPath = RomPath,
     .StartIndex = StartIndex,
     .SetView = SetView, .IsFavorite = IsFavorite, .ToggleFavorite = ToggleFavorite,
+    .LastGame = LastGameTitle, .Continue = ContinueLast, .Resume = ResumeGame,
+    .StopGame = StopGame, .ActiveCheats = ActiveCheats,
 };
 
 const RomBrowserDataSource_t *RomBrowser_GetDataSource(void) { return &Source; }

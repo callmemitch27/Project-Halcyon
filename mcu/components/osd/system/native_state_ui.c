@@ -21,6 +21,8 @@ static bool Saved(const NativeStateView *S,unsigned N) { return N>=1 && N<=kNati
 static void Rebuild(void) { if(Panel)lv_obj_del(Panel);Panel=NULL; }
 void NativeStateUI_Register(NativeStateRead R,NativeStateRequest Q,NativeStateShortcuts H) { Read=R;Request=Q;Shortcuts=H; }
 bool NativeStateUI_IsOpen(void) { return Expanded; }
+void NativeStateUI_ReadView(NativeStateView *V) { if(!V)return; memset(V,0,sizeof(*V)); if(Read)Read(V); }
+bool NativeStateUI_Request(bool Load,unsigned N) { return Request && Request(Load,N); }
 void NativeStateUI_Open(void) { Expanded=true;Slot=0;Choice=0;Rebuild(); }
 bool NativeStateUI_HandlesButton(Button_t B) { return atomic_load(&OpenRequested) || (Panel && (Expanded || B==kButton_A)); }
 static lv_obj_t *Label(int X,int Y,int W,bool Large) {
