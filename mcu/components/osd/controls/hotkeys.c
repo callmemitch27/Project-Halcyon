@@ -51,7 +51,7 @@ static HKEntry_t gHotKeys[kNumHotKeys] = {
         .pDescr = "MENU + B + A + START + SELECT",
         .eFlashMode = kHKFlash_ResetButtons,
     },
-    /* Magic Trick save states: MENU + SELECT saves, MENU + START loads. */
+    /* Save states: MENU + SELECT saves, MENU + START loads. */
     [kHKID_SaveState] = {
         .pName = "SAVE STATE",
         .pDescr = "MENU + SELECT",

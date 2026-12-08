@@ -6,7 +6,7 @@
 bool CartStore_HasGames(void);
 #include "../../main/sd_card.c"
 
-/* The internal store (no card, cartridge with Magic Trick games). */
+/* The internal store (no card, cartridge with Halcyon games). */
 static bool HasGames, StoreMounts;
 static int StoreMountCount, StoreUnmountCount, Registers;
 static esp_err_t StoreResult;
@@ -124,7 +124,7 @@ int main(void) {
     assert(!PreviewOwnsGate && !SDCard_PreviewShouldYield() && !ReleasePreviewWhenAsked);
     assert(SDCard_Unmount(card) == ESP_OK);
 
-    /* No card: the internal store only with Magic Trick games on the cartridge,
+    /* No card: the internal store only with Halcyon games on the cartridge,
      * never for previews or bulk transfers, and only when no card answers. */
     Responds = false; MountResult = ESP_ERR_TIMEOUT;
     assert(SDCard_Mount(&card) == ESP_ERR_NOT_FOUND && !StoreMounts);

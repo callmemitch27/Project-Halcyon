@@ -337,7 +337,7 @@ static SkipWindow_t SkipWindow(const char *pTag)
     return kWindowClear;
 }
 
-/* A dedicated Magic Trick cart is in: boot its game (staged by this GB core,
+/* A dedicated Halcyon cart is in: boot its game (staged by this GB core,
  * which then switches cores) instead of leaving its explanation program up.
  * Returns true when the menu should open instead (B held, several games,
  * or a failed load). */

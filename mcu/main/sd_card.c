@@ -32,7 +32,7 @@ enum {
     kAllocationUnitSize = 16 * 1024,
     /* The internal store: MCU flash no partition uses (the stock layout's
      * application ends at 0x110000; the installer's core record sits at
-     * 0x25F000; the Magic Trick application starts at 0x260000). */
+     * 0x25F000; the Halcyon application starts at 0x260000). */
     kStoreOffset = 0x110000,
     kStoreSize = 0x25F000 - 0x110000,
 };
@@ -241,7 +241,7 @@ static esp_err_t Mount(sdmmc_card_t **const ppCard, bool Preview, bool AllowStor
                esp_err_to_name(LastCommandError));
         if (Result == ESP_ERR_TIMEOUT && !CardResponded)
             Result = ESP_ERR_NOT_FOUND;
-        /* No card at all, and the cartridge carries Magic Trick games: their
+        /* No card at all, and the cartridge carries Halcyon games: their
          * saves go to the internal store instead. Previews never use it; box
          * art may (SDCard_MountArt), but never formats it. */
         if (Result == ESP_ERR_NOT_FOUND && AllowStore && CartStore_HasGames() &&

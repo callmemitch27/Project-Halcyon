@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Magic Trick carts: Game Gear, Lynx and Game Boy games on a reflashable Game Boy cart.
+"""Halcyon carts: Game Gear, Lynx and Game Boy games on a reflashable Game Boy cart.
 
   mtcart.py build OUT.gb GAME [GAME...]   dedicated cart image: a small Game Boy
                                           program (a title card), the
@@ -74,7 +74,7 @@ def main():
             image = Path(args.image).read_bytes()
             cart = cartridge.parse(image)
             if not cart.version:
-                sys.exit('no Magic Trick directory')
+                sys.exit('no Halcyon cart directory')
             print(f'version {cart.version}, ' + ('dedicated cart' if cart.dedicated else f'own game {cart.own_title}'))
             for g in cart.games:
                 print(f'  {g.name}  size={len(g.data)} crc={cartridge.crc32(g.data):08x}' + ('  +art' if g.art else ''))
