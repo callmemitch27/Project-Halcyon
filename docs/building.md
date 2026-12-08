@@ -18,9 +18,24 @@ CHROMAGIC_HOST_PYTHON="$PWD/.venv-media/bin/python" \
   bash mcu/tools/build_box_art.sh
 ```
 
-CMake, Ninja, and FFmpeg must be on PATH. The helper builds and tests only; it does not connect to a device. Output: `mcu/build/mcu_fw.bin`. Use the application-only installation steps in the root README.
+CMake, Ninja, and FFmpeg must be on PATH. The helper builds and tests only; it does not connect to a device. Output: `mcu/build/mcu_fw.bin` (`mcu/build-wifi/mcu_fw.bin` from `build_wifi.sh`). Use the application-only installation steps in the root README.
 
 Use a fresh source directory for reproducible builds. A pre-existing `mcu/sdkconfig` overrides `sdkconfig.defaults`; do not carry configuration from another revision into this build. The defaults identify art31 and use 16-bit RGB565 without byte swapping.
+
+## Install your build on a Chromatic (app only)
+
+For a Chromatic that already runs Magic Trick 1.0.0-beta.28, installed with its installer. That install put the partition table and FPGA cores in place; a Halcyon MCU build only replaces the MCU app at `0x260000`.
+
+```sh
+bash mcu/tools/build_wifi.sh            # with ESP-IDF v5.3 activated; output mcu/build-wifi/mcu_fw.bin
+python3 -m venv .venv-installer
+.venv-installer/bin/pip install esptool==4.13.0
+.venv-installer/bin/python installer/halcyon_mcu.py mcu/build-wifi/mcu_fw.bin
+```
+
+Switch the Chromatic on, stay in its menu (no game running) and connect USB. `halcyon_mcu.py` checks the image (an `mcu_fw` app that fits the slot), checks that the Chromatic runs Magic Trick with its partition layout, saves and verifies a full 4 MiB MCU backup in `~/Documents/Halcyon-backup-<time>/mcu-backup.bin`, then writes and verifies the app and waits for the Chromatic to report its version. It never runs the FPGA programmer and never writes the bootloader or partition table. To go back, use **Restore backup** in the Magic Trick installer and pick that `mcu-backup.bin`.
+
+Builds still report version `1.0.0-beta.17` so the Magic Trick installer keeps recognising the device for updates, uninstall and Restore backup.
 
 ## Host tests only
 
