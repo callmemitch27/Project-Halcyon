@@ -17,6 +17,18 @@ int main(void) {
     Button_Update(0); Button_Update((1u<<kButton_Select)|(1u<<kButton_A));
     assert(Button_GetState(kButton_Select)==kButtonState_Pressed);
     assert(Button_GetState(kButton_A)==kButtonState_Pressed);
+    /* D-pad roll: Left/Right closing while Up/Down is held, or as it lets go, is dropped. */
+    const uint16_t Up=1u<<kButton_Up, Down=1u<<kButton_Down, Left=1u<<kButton_Left, Right=1u<<kButton_Right;
+    Button_ResetAll(); Button_Update(Up); Button_Update(Up|Left);
+    assert(Button_GetState(kButton_Up)==kButtonState_Pressed && Button_GetState(kButton_Left)==kButtonState_None);
+    Button_ResetAll(); Button_Update(Down); Button_Update(Right);           /* rolled off Down onto Right */
+    assert(Button_GetState(kButton_Right)==kButtonState_None);
+    Button_ResetAll(); Button_Update(Down|Left);                            /* both in one update */
+    assert(Button_GetState(kButton_Down)==kButtonState_Pressed && Button_GetState(kButton_Left)==kButtonState_None);
+    Button_ResetAll(); Button_Update(Down); Button_Update(0); Button_Update(Left);   /* a real Left after letting go */
+    assert(Button_GetState(kButton_Left)==kButtonState_Pressed);
+    Button_ResetAll(); Button_Update(Left); Button_Update(Left|Up);         /* Up while Left is held still counts */
+    assert(Button_GetState(kButton_Left)==kButtonState_Pressed && Button_GetState(kButton_Up)==kButtonState_Pressed);
     Button_ResetAll(); assert(Button_GetHeldBits()==0 && Button_GetState(kButton_Select)==kButtonState_None);
     assert(Button_GetState((Button_t)999)==kButtonState_None);
     puts("PASS: real button receive path delivers Select, consumes edges once, preserves held levels and chords");
