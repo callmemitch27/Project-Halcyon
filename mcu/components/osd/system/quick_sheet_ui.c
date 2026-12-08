@@ -37,6 +37,7 @@ static bool SlotSaved(const NativeStateView *S, unsigned N) { return N >= 1 && N
 static bool Enabled(const NativeStateView *S, unsigned Row) {
     if (Row == kRowSave) return States(S);
     if (Row == kRowLoad) return States(S) && SlotSaved(S, Q.Slot);
+    if (Row == kRowQuit) return RomBrowserUI_CanQuit();
     return true;
 }
 
@@ -119,7 +120,7 @@ void QuickSheetUI_Draw(lv_obj_t *Screen) {
                : Q.Choice == kRowLoad && !SlotSaved(&S, Q.Slot) ? "SLOT IS EMPTY  <>: SLOT" : "<>: CHANGE SLOT";
     else if (Q.Choice == kRowGames) Status = "THIS GAME SAVES IF YOU SWITCH";
     else if (Q.Choice == kRowCheats) Status = "CHANGES APPLY NEXT START";
-    else if (Q.Choice == kRowQuit) Status = "SAVES THE GAME FIRST";
+    else if (Q.Choice == kRowQuit) Status = RomBrowserUI_CanQuit() ? "SAVES THE GAME FIRST" : "SWITCH GAME IN ALL GAMES";
     else Status = "";
     /* Error text can hold a line break: keep it on one line here. */
     char Line[64]; snprintf(Line, sizeof(Line), "%s", Status);
@@ -151,6 +152,7 @@ OSD_Result_t QuickSheetUI_OnButton(Button_t Button, ButtonState_t State) {
                 case kRowGames: QuickSheetUI_Close(); Q.Request = kQuickSheetRequestGames; break;
                 case kRowCheats: QuickSheetUI_Close(); Q.Request = kQuickSheetRequestCheats; break;
                 default:
+                    if (!RomBrowserUI_CanQuit()) break;
                     if (!Q.ConfirmQuit) Q.ConfirmQuit = true;
                     else { QuickSheetUI_Close(); Q.Request = kQuickSheetRequestQuit; }
                     break;

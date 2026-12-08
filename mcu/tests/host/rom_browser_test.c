@@ -9,6 +9,7 @@
 #include "recent_games.h"
 #include "play_counts.h"
 #include "last_game.h"
+#include "core_switch.h"
 #include <strings.h>
 
 static RomBrowserDataSource_t Source;
@@ -43,6 +44,8 @@ esp_err_t VirtualCart_Start(const char *pPath) {
 /* Halcyon: the last game and the running game, for Continue and the quick sheet. */
 static char LastPath[320], ActivePath[320];
 static unsigned Stops;
+static CoreSystem_t Core = kCoreSystem_GB;
+bool CoreSwitch_IsCore(CoreSystem_t System) { return System == Core; }
 esp_err_t LastGame_Read(char Path[LAST_GAME_PATH_SIZE]) {
     snprintf(Path, LAST_GAME_PATH_SIZE, "%s", LastPath);
     return LastPath[0] ? ESP_OK : ESP_ERR_NOT_FOUND;
@@ -69,6 +72,11 @@ static void TestContinue(void) {
     Before = Starts;
     assert(Source.Continue() == ESP_OK && Starts == Before);
     /* Quit stops (and so saves) only a running game. */
+    /* Not on the Lynx or NES core: stopping there froze the screen. */
+    Core = kCoreSystem_Lynx;
+    assert(!Source.CanStop() && Source.StopGame() == ESP_ERR_NOT_SUPPORTED && Stops == 0 && ActivePath[0]);
+    Core = kCoreSystem_NES; assert(!Source.CanStop());
+    Core = kCoreSystem_GB; assert(Source.CanStop());
     assert(Source.StopGame() == ESP_OK && Stops == 1 && !ActivePath[0]);
     assert(Source.StopGame() == ESP_OK && Stops == 1);
     assert(Source.ActiveCheats(&View) == ESP_ERR_INVALID_STATE);

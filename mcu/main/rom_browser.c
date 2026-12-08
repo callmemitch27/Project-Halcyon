@@ -13,6 +13,7 @@
 #include "rom_view.h"
 #include "play_counts.h"
 #include "last_game.h"
+#include "core_switch.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -1090,9 +1091,16 @@ static esp_err_t ContinueLast(void)
 
 static void ResumeGame(void) { (void)RomBrowser_CloseMenu(); }
 
+/* The Atari Lynx and NES cores carry a stub cartridge engine: stopping their
+ * game leaves the core with nothing to run and the screen froze (Lynx, as with
+ * Wi-Fi Files on 2026-11-18, and from the quick sheet's Quit). There, switching
+ * game (a core reload) is the way out; Quit is offered on the other cores. */
+static bool CanStopGame(void) { return !CoreSwitch_HasCartStub(); }
+
 static esp_err_t StopGame(void)
 {
     if (!VirtualCart_IsActive()) return ESP_OK;
+    if (!CanStopGame()) return ESP_ERR_NOT_SUPPORTED;
     printf("ROM_BROWSER_QUIT\n");
     return VirtualCart_Stop();
 }
@@ -1113,7 +1121,7 @@ static const RomBrowserDataSource_t Source = {
     .StartIndex = StartIndex,
     .SetView = SetView, .IsFavorite = IsFavorite, .ToggleFavorite = ToggleFavorite,
     .LastGame = LastGameTitle, .Continue = ContinueLast, .Resume = ResumeGame,
-    .StopGame = StopGame, .ActiveCheats = ActiveCheats,
+    .StopGame = StopGame, .CanStop = CanStopGame, .ActiveCheats = ActiveCheats,
 };
 
 const RomBrowserDataSource_t *RomBrowser_GetDataSource(void) { return &Source; }

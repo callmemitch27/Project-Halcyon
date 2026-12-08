@@ -271,6 +271,8 @@ static bool FixtureLastGame(char *Title, size_t Size, bool *Running) {
 }
 static esp_err_t FixtureContinue(void) { ++Continues; return ESP_OK; }
 static void FixtureResume(void) { ++Resumes; }
+static bool FixtureStubCore;
+static bool FixtureCanStop(void) { return !FixtureStubCore; }
 static esp_err_t FixtureStop(void) { ++Stops; FixtureRunning = false; return ESP_OK; }
 static esp_err_t FixtureActiveCheats(CheatView_t *View) { ++ActiveCheatOpens; return CheatMenu(kCheatOpen, 0, View); }
 static NativeStateView StateView;
@@ -1156,7 +1158,7 @@ int main(void) {
         static RomBrowserDataSource_t Quick;
         Quick = Source;
         Quick.LastGame = FixtureLastGame; Quick.Continue = FixtureContinue; Quick.Resume = FixtureResume;
-        Quick.StopGame = FixtureStop; Quick.ActiveCheats = FixtureActiveCheats;
+        Quick.StopGame = FixtureStop; Quick.CanStop = FixtureCanStop; Quick.ActiveCheats = FixtureActiveCheats;
         RomBrowserUI_RegisterDataSource(&Quick);
         FolderFixture=false; SystemFixture=true; Depth=0; StrayFile=false;
         ThreeSystems=true; FourSystems=FiveSystems=SixSystems=false; CheatError=ESP_OK;
@@ -1224,6 +1226,14 @@ int main(void) {
         Snapshot("quick-sheet-cheats");
         Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
         assert(VisibleText(Screen,"RESUME"));   /* the library again, with the running game's card */
+        /* Lynx / NES core: Quit is greyed out and does nothing. */
+        FixtureStubCore=true;
+        MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
+        Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL); Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen); lv_refr_now(NULL);
+        assert(Stops==0 && QuickSheetUI_IsOpen() && VisibleText(Screen,"SWITCH GAME IN ALL GAMES") && VisibleText(Screen,"QUIT GAME"));
+        Snapshot("quick-sheet-quit-lynx");
+        Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL); FixtureStubCore=false;
         /* Quit asks once more, then stops the game from the Games tab. */
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
         Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL); Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);

@@ -41,6 +41,7 @@ typedef struct RomBrowserDataSource {
     esp_err_t (*Continue)(void);
     void (*Resume)(void);          /* UI task: close the menu, back to the running game. */
     esp_err_t (*StopGame)(void);
+    bool (*CanStop)(void);         /* UI task: false where stopping a game is unsafe */
     esp_err_t (*ActiveCheats)(CheatView_t *View);
 } RomBrowserDataSource_t;
 
@@ -98,3 +99,5 @@ void RomBrowserUI_RequestBrowse(void);
 void RomBrowserUI_Resume(void);
 /* True with the title when an SD game is running (the quick sheet's cue). */
 bool RomBrowserUI_RunningGame(char *Title, size_t Size);
+/* Whether the running game can be quit to the library (not on every core). */
+bool RomBrowserUI_CanQuit(void);

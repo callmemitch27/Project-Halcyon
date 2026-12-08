@@ -1187,6 +1187,7 @@ void RomBrowserUI_RequestQuit(void) { atomic_store(&CheatsRequested, false); ato
 void RomBrowserUI_RequestActiveCheats(void) { atomic_store(&QuitRequested, false); atomic_store(&CheatsRequested, true); }
 void RomBrowserUI_RequestBrowse(void) { atomic_store(&BrowseRequested, true); }
 void RomBrowserUI_Resume(void) { if (C.Source.Resume) C.Source.Resume(); }
+bool RomBrowserUI_CanQuit(void) { return C.Source.StopGame && (!C.Source.CanStop || C.Source.CanStop()); }
 bool RomBrowserUI_RunningGame(char *Title, size_t Size) {
     bool Running = false;
     if (!C.Source.LastGame || !C.Source.LastGame(Title, Size, &Running)) return false;
