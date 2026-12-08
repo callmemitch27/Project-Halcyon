@@ -16,8 +16,8 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 | Game browser: jump to letter (Left/Right) | MCU | Done, hardware test pending |
 | Game browser: search, filters (favourites, saves, cheats), on-device favourites | MCU | Done, hardware test pending |
 | Game browser: sorting, whole-system search | MCU | Planned |
-| Color Temp for Game Boy (DMG) games | FPGA | Planned |
-| Fix for sideways screen shake in games played from RAM | FPGA | Planned |
+| Color Temp for Game Boy (DMG) games | FPGA + MCU | Done, bitstream unbuilt, hardware test pending |
+| Fix for sideways screen shake in games played from RAM | FPGA | Not needed by code review, hardware check pending |
 | Double speed for SD games (hold to fast-forward) | FPGA + MCU | Planned |
 | Wireless link cable over Wi-Fi | FPGA + MCU | Planned |
 | Installer: Wi-Fi box art and cheat uploads no longer re-read the folder after every file | Installer | Done |

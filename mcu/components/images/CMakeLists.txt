@@ -24,7 +24,7 @@ idf_component_register(SRCS
     "menu_controls.c"
     "menu_display.c"
     "menu_palette.c"
-    "menu_palette_gbc.c"
+    "menu_colortemp.c"
     "menu_status.c"
     "menu_system.c"
     "menu_backups_accent.c"

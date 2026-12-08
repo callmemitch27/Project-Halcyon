@@ -13,7 +13,7 @@ typedef enum TabID {
     kTabID_Display,
     kTabID_Controls,
     kTabID_Palette,
-    kTabID_ColorTemp, /* ModRetro v4.6: replaces Palette in color games. */
+    kTabID_ColorTemp, /* ModRetro v4.6; every game (Shiny Relay 18.33). Palette is Game Boy games only. */
     kTabID_System,
     kNumTabIDs,
 
