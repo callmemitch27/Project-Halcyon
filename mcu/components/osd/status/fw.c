@@ -14,8 +14,8 @@
 #endif
 
 LV_IMG_DECLARE(img_chromatic);
-LV_IMG_DECLARE(img_magician_hat);
-LV_IMG_DECLARE(img_magician_wand);
+LV_IMG_DECLARE(img_halcyon_emblem);
+LV_IMG_DECLARE(img_halcyon_mark);
 
 enum {
     kMaxVerLen = 32,
@@ -52,8 +52,8 @@ static const lv_point_t DetailsSize     = {.x = kDetailsW_px, .y = kDetailsH_px}
 typedef struct Firmware {
     lv_obj_t* pDetailsObj;
     lv_obj_t* pChromaticImgObj;
-    lv_obj_t* pHatImgObj;
-    lv_obj_t* pWandImgObj;
+    lv_obj_t* pEmblemImgObj;
+    lv_obj_t* pMarkImgObj;
     /* Cached child objects inside pDetailsObj to avoid recreating on every draw */
     lv_obj_t* pMCUTitle;
     lv_obj_t* pMCUInfo;
@@ -110,19 +110,19 @@ OSD_Result_t Firmware_Draw(void* arg)
         lv_obj_align(_Ctx.pChromaticImgObj, LV_ALIGN_BOTTOM_RIGHT, ChromaticOrigin.x, ChromaticOrigin.y);
     }
 
-    if (_Ctx.pHatImgObj == NULL)
+    if (_Ctx.pEmblemImgObj == NULL)
     {
-        _Ctx.pHatImgObj = lv_img_create(pScreen);
-        lv_img_set_src(_Ctx.pHatImgObj, &img_magician_hat);
-        lv_obj_align_to(_Ctx.pHatImgObj, _Ctx.pChromaticImgObj,
+        _Ctx.pEmblemImgObj = lv_img_create(pScreen);
+        lv_img_set_src(_Ctx.pEmblemImgObj, &img_halcyon_emblem);
+        lv_obj_align_to(_Ctx.pEmblemImgObj, _Ctx.pChromaticImgObj,
                         LV_ALIGN_OUT_TOP_MID, 0, 2);
     }
 
-    if (_Ctx.pWandImgObj == NULL)
+    if (_Ctx.pMarkImgObj == NULL)
     {
-        _Ctx.pWandImgObj = lv_img_create(pScreen);
-        lv_img_set_src(_Ctx.pWandImgObj, &img_magician_wand);
-        lv_obj_align_to(_Ctx.pWandImgObj, _Ctx.pChromaticImgObj,
+        _Ctx.pMarkImgObj = lv_img_create(pScreen);
+        lv_img_set_src(_Ctx.pMarkImgObj, &img_halcyon_mark);
+        lv_obj_align_to(_Ctx.pMarkImgObj, _Ctx.pChromaticImgObj,
                         LV_ALIGN_OUT_LEFT_MID, -4, 2);
     }
 
@@ -202,8 +202,8 @@ OSD_Result_t Firmware_OnTransition(void* arg)
     const lv_obj_t** ToDelete[] = {
         (const lv_obj_t**)&_Ctx.pDetailsObj,
         (const lv_obj_t**)&_Ctx.pChromaticImgObj,
-        (const lv_obj_t**)&_Ctx.pHatImgObj,
-        (const lv_obj_t**)&_Ctx.pWandImgObj,
+        (const lv_obj_t**)&_Ctx.pEmblemImgObj,
+        (const lv_obj_t**)&_Ctx.pMarkImgObj,
         // Children of pDetailsObj
         (const lv_obj_t**)&_Ctx.pMCUTitle,
         (const lv_obj_t**)&_Ctx.pMCUInfo,

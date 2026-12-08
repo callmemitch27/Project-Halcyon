@@ -40,8 +40,8 @@ add_executable(osd_test osd_test.c
   "${FW_ROOT}/components/images/menu_backups_accent.c"
   "${FW_ROOT}/components/images/menu_status.c"
   "${FW_ROOT}/components/images/img_chromatic.c"
-  "${FW_ROOT}/components/images/img_magician_hat.c"
-  "${FW_ROOT}/components/images/img_magician_wand.c")
+  "${FW_ROOT}/components/images/img_halcyon_emblem.c"
+  "${FW_ROOT}/components/images/img_halcyon_mark.c")
 target_link_libraries(osd_test PRIVATE lvgl_host m)
 add_executable(pc_mode_test pc_mode_test.c "${FW_ROOT}/components/osd/system/pc_backup_mode.c")
 target_compile_options(pc_mode_test PRIVATE -ffunction-sections -fdata-sections)
