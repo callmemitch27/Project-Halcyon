@@ -52,7 +52,7 @@ Full provenance: [NOTICE](NOTICE) and [CREDITS.md](CREDITS.md).
 
 There is no packaged Halcyon release yet. To try a build: install [Magic Trick 1.0.0-beta.28](https://github.com/agentichunter-blip/magic-trick/releases) first, then put Halcyon on with `installer/halcyon_mcu.py` (see [docs/building.md](docs/building.md)). Halcyon releases will ship as one installer that backs up your Chromatic first and can restore stock firmware.
 
-The [Project Halcyon installer](installer/README.md) in this repository (version 0.1.0) is Magic Trick's installer with Halcyon's name and a new look that follows the system's light or dark mode. Its release build must bundle the halcyon-0.1.0 MCU image (PR #5) before it ships; until then the bundled image is Magic Trick's 1.0 beta build.
+The [Project Halcyon installer](installer/README.md) in this repository (version 0.1.0) is Magic Trick's installer with Halcyon's name and a new look that follows the system's light or dark mode. It bundles the halcyon-0.1.0 MCU firmware with Magic Trick's four FPGA cores. A downloadable release follows once it has been tested end to end on hardware.
 
 ![The Project Halcyon installer](docs/images/installer/after-home-light.png)
 

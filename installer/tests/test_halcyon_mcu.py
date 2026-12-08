@@ -4,7 +4,7 @@ from unittest.mock import patch
 import core, fpga, halcyon_mcu
 from test_safety import backup, put_app
 
-MT = {'mcu': 'v' + core.RELEASE, 'fpga': '50.1', 'chromatic': 'Magic Trick 1.0 beta (ChroMagic)'}
+MT = {'mcu': 'v' + halcyon_mcu.MAGIC_TRICK_RELEASE, 'fpga': '50.1', 'chromatic': 'Magic Trick 1.0 beta (ChroMagic)'}
 HALCYON = {'mcu': 'vhalcyon-0.1.0', 'fpga': '50.1', 'chromatic': 'Halcyon 0.1.0 (ChroMagic)'}
 
 
@@ -18,10 +18,12 @@ def app_image(path, version='halcyon-0.1.0', size=0x1000, project=b'mcu_fw'):
 class Image(unittest.TestCase):
     def test_accepts_halcyon_builds_and_the_magic_trick_release(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for version in ['halcyon-0.1.0', 'halcyon-1.2.3-rc.1', core.RELEASE]:
+            for version in ['halcyon-0.1.0', 'halcyon-1.2.3-rc.1', halcyon_mcu.MAGIC_TRICK_RELEASE]:
                 self.assertEqual(halcyon_mcu.check_image(app_image(Path(tmp) / 'a.bin', version)), ('mcu_fw', version))
-            # the bundled Magic Trick firmware is the way back
+            # the bundled Halcyon build, and the Magic Trick firmware kept as the way back
             self.assertEqual(halcyon_mcu.check_image(core.image('mcu')), ('mcu_fw', core.RELEASE))
+            mt = core.FIRMWARE_DIR / 'magic-trick-1.0.0-beta.17-mcu.bin'
+            self.assertEqual(halcyon_mcu.check_image(mt), ('mcu_fw', halcyon_mcu.MAGIC_TRICK_RELEASE))
 
     def test_refuses_other_images(self):
         with tempfile.TemporaryDirectory() as tmp:

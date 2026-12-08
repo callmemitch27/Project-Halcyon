@@ -2,7 +2,7 @@
 
 The desktop app for Project Halcyon: it installs firmware on a ModRetro Chromatic, updates or uninstalls it, restores a backup, manages the games on your SD card and writes game carts.
 
-> **Version 0.1.0.** The installer is Project Halcyon 0.1.0, matching the MCU image version `halcyon-0.1.0` (`mcu/sdkconfig.wifi.defaults`, PR #5). **Before a release ships, its build must bundle the halcyon-0.1.0 MCU image from PR #5.** Until then the image in `installer/firmware/` is still Magic Trick's 1.0 beta build (MCU `1.0.0-beta.17`), which the Halcyon firmware is based on. The installer started as Magic Trick's installer `1.0.0-beta.28`, rebranded and restyled; its install, backup and recovery logic is unchanged.
+> **Version 0.1.0.** The installer is Project Halcyon 0.1.0 and installs the MCU firmware `halcyon-0.1.0` (built from `mcu/` with `mcu/tools/build_wifi.sh`) with Magic Trick's four FPGA cores, which Halcyon uses unchanged. It started as Magic Trick's installer `1.0.0-beta.28`, rebranded and restyled; its install, backup and recovery logic is unchanged.
 
 > **Beta firmware, installed at your own risk.** Project Halcyon and Magic Trick are independent community projects, not made, endorsed or supported by ModRetro. The installer rewrites your Chromatic's MCU and FPGA firmware and may void your warranty. Read the [recovery guide](../docs/recovery.md) before you install.
 
@@ -20,7 +20,7 @@ One app installs Project Halcyon 0.1.0 on a ModRetro Chromatic, updates an earli
 - After your first install, copy its backup folder somewhere safe. Its `mcu-backup.bin` is your way back to how the device was (see [recovery](../docs/recovery.md)).
 - Use a data-capable USB cable. Power the Chromatic on and close other device apps (ModRetro's updater, ChroMagician, serial monitors).
 - **Windows:** you may need ModRetro's MRUpdater USB driver setup before the programmer can reach the device. **Linux:** allow USB access once first (see [Linux: USB permissions](#linux-usb-permissions)). The app checks access before it writes anything.
-- Supported starting points: stock 4.2, 4.5 and 4.6, ChroMagic 1.0.1 and art-series firmware, or Magic Trick 1.0 beta. Anything else is refused before anything is written.
+- Supported starting points: stock 4.2, 4.5 and 4.6, ChroMagic 1.0.1 and art-series firmware, Magic Trick 1.0 beta, or an earlier Halcyon build. Anything else is refused before anything is written.
 
 ## Linux: USB permissions
 
@@ -49,7 +49,7 @@ The installer:
 5. Switches the MCU partition table to the new layout, last.
 6. Restarts the Chromatic and checks the running versions.
 
-It never writes the SD card or the bootloader, and never erases the whole flash. When it says it's done, turn the Chromatic off and on once. Status shows **Magic Trick 1.0 beta** and MCU **v1.0.0-beta.11**.
+It never writes the SD card or the bootloader, and never erases the whole flash. When it says it's done, turn the Chromatic off and on once. Status shows **Halcyon 0.1.0** and MCU **vhalcyon-0.1.0**.
 
 ## Lost in-game progress after loading a state
 

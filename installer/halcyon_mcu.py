@@ -17,6 +17,8 @@ from pathlib import Path
 
 import core
 
+MAGIC_TRICK_RELEASE = '1.0.0-beta.17'   # installer/firmware/magic-trick-1.0.0-beta.17-mcu.bin, for going back
+
 def check_image(path):
     """Refuse anything that isn't an ESP-IDF mcu_fw app the installer recognises and that fits the slot."""
     data = Path(path).read_bytes()
@@ -25,8 +27,8 @@ def check_image(path):
     info = core.app_info(data, 0) if data else None
     if not core.known_app(info):
         raise ValueError(f'{path} is not an mcu_fw app with a version the installer recognises ({info}).')
-    if not info[1].startswith('halcyon-') and info[1] != core.RELEASE:
-        raise ValueError(f'{path} reports version {info[1]}: not a Halcyon build or Magic Trick {core.RELEASE}.')
+    if not info[1].startswith('halcyon-') and info[1] != MAGIC_TRICK_RELEASE:
+        raise ValueError(f'{path} reports version {info[1]}: not a Halcyon build or Magic Trick {MAGIC_TRICK_RELEASE}.')
     return info
 
 
