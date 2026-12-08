@@ -1,11 +1,13 @@
-# Magic Trick three-system firmware: needs the Wi-Fi partition table (app at 0x260000).
+# Project Halcyon (Magic Trick three-system layout): needs the Wi-Fi partition table (app at 0x260000).
+# Version scheme: halcyon-MAJOR.MINOR.PATCH. Bump all three lines together.
 CONFIG_CHROMAGIC_WIFI_FILES=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.wifi.csv"
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
-CONFIG_APP_PROJECT_VER="1.0.0-beta.17"
-CONFIG_CHROMATIC_FW_VER_STR="Magic Trick 1.0 beta"
-CONFIG_CHROMATIC_FW_ID_STR="Magic Trick 1.0 beta (ChroMagic)"
+CONFIG_APP_PROJECT_VER="halcyon-0.1.0"
+CONFIG_CHROMATIC_FW_VER_STR="Halcyon 0.1.0"
+# Must contain "ChroMagic" and stay within 32 characters for ChroMagician.
+CONFIG_CHROMATIC_FW_ID_STR="Halcyon 0.1.0 (ChroMagic)"
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=2
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=8
 CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=8

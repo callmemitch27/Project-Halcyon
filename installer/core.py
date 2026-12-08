@@ -50,7 +50,8 @@ TARGET = {'mcu': 'v' + RELEASE, 'fpga': '50.1', 'chromatic': 'Magic Trick 1.0 be
 INSTALLED = dict(TARGET, fpga=('50.1', '50.2', '50.3', '50.4'))
 
 # Applications this installer recognises in a backup. Anything else is refused.
-KNOWN_APP = re.compile(r'0\.13\.[0-8](?:-art\d+(?:-wifi\d+)?)?|three-systems-mb\d+|1\.0\.0-beta(?:\.\d+)?')
+KNOWN_APP = re.compile(r'0\.13\.[0-8](?:-art\d+(?:-wifi\d+)?)?|three-systems-mb\d+|1\.0\.0-beta(?:\.\d+)?|'
+                       r'halcyon-\d+\.\d+\.\d+(?:-[0-9a-z.]+)?')   # Project Halcyon builds
 KNOWN_RUNNING_MCU = re.compile(r'v(?:' + KNOWN_APP.pattern + r')')
 KNOWN_RUNNING_FPGA = re.compile(r'18\.\d+|50\.[1234]')
 

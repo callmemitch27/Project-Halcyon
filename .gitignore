@@ -9,6 +9,7 @@
 **/managed_components/
 **/sdkconfig
 **/sdkconfig.old
+**/sdkconfig.wifi
 **/__pycache__/
 release/*.bin
 release/*.fs
