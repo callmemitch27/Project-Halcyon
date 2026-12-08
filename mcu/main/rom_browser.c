@@ -251,7 +251,7 @@ static esp_err_t AppendRecent(void)
     RecentSystem_t System=CurrentSystem();
     if (!System) return ESP_OK;
     RecentGames_t *Games=malloc(sizeof(*Games));
-    if (!Games) return ESP_ERR_NO_MEM;
+    if (!Games) { printf("RECENT_GAMES no_memory\n"); return ESP_OK; } /* History never prevents ordinary browsing. */
     esp_err_t Result=RecentGames_Read(System,Games);
     if (Result!=ESP_OK) {
         printf("RECENT_GAMES read_error=%s\n",esp_err_to_name(Result));
@@ -276,16 +276,27 @@ static esp_err_t AppendRecent(void)
     return Result;
 }
 
-/* Reads the favourites file (absent = empty) into a new buffer of
- * kRomFavoritesMax bytes. The SD card must be mounted. */
-static esp_err_t ReadFavorites(char **ppText, size_t *pLength)
+/* Reads the favourites file into a new buffer sized to the file plus Spare
+ * bytes, at most kRomFavoritesMax (*pCapacity). An absent file with no Spare
+ * allocates nothing (*ppText NULL, length 0): opening a folder right after a
+ * big one has fragmented the heap must not need a large block. The SD card
+ * must be mounted. */
+static esp_err_t ReadFavorites(char **ppText, size_t *pLength, size_t Spare, size_t *pCapacity)
 {
-    *ppText = malloc(kRomFavoritesMax);
+    *ppText = NULL;
     *pLength = 0;
+    struct stat Stat;
+    const size_t Size = stat(ROM_BROWSER_FAVORITES, &Stat) == 0 && S_ISREG(Stat.st_mode) ? (size_t)Stat.st_size : 0;
+    size_t Capacity = Size + Spare;
+    if (Capacity > kRomFavoritesMax) Capacity = kRomFavoritesMax;
+    if (pCapacity) *pCapacity = Capacity;
+    if (!Capacity) return ESP_OK;
+    *ppText = malloc(Capacity);
     if (!*ppText) return ESP_ERR_NO_MEM;
+    if (!Size) return ESP_OK;
     FILE *pFile = fopen(ROM_BROWSER_FAVORITES, "rb");
     if (!pFile) return ESP_OK;
-    *pLength = fread(*ppText, 1, kRomFavoritesMax, pFile);
+    *pLength = fread(*ppText, 1, Capacity, pFile);
     const bool Failed = ferror(pFile);
     fclose(pFile);
     return Failed ? ESP_FAIL : ESP_OK;
@@ -303,7 +314,7 @@ static bool EntryPath(size_t RawIndex, char *Path, size_t Size)
 static void MarkFavorites(void)
 {
     char *pText; size_t Length;
-    if (ReadFavorites(&pText, &Length) != ESP_OK || !Length) { free(pText); return; }
+    if (ReadFavorites(&pText, &Length, 0, NULL) != ESP_OK || !Length) { free(pText); return; }
     enum { kMaxFavorites = 512 };
     uint32_t *pHashes = malloc(kMaxFavorites * sizeof(*pHashes));
     if (pHashes) {
@@ -352,12 +363,20 @@ static esp_err_t AppendFavorites(void)
     char Prefix[kPathSize];
     if (!SystemPrefix(Prefix, sizeof(Prefix))) return ESP_OK;
     char *pText; size_t Length;
-    esp_err_t Result = ReadFavorites(&pText, &Length);
-    if (Result != ESP_OK || !Length) { free(pText); return Result == ESP_ERR_NO_MEM ? Result : ESP_OK; }
+    esp_err_t Result = ReadFavorites(&pText, &Length, 0, NULL);
+    if (Result != ESP_OK || !Length) {
+        /* Favourites never prevent ordinary browsing. */
+        if (Result != ESP_OK) printf("FAVORITES read_error=%s\n", esp_err_to_name(Result));
+        free(pText); return ESP_OK;
+    }
     FavoriteVisit_t Visit = {.Result = ESP_OK, .List = FavoritesView};
     RomView_EachFavorite(pText, Length, Prefix, VisitFavorite, &Visit);
     free(pText);
-    if (Visit.Result != ESP_OK) return Visit.Result;
+    if (Visit.Result != ESP_OK) {
+        if (FavoritesView) return Visit.Result;   /* inside the folder the list is the point */
+        printf("FAVORITES list_error=%s\n", esp_err_to_name(Visit.Result));
+        return ESP_OK;
+    }
     if (!FavoritesView && Visit.Found) {
         Result = AppendName(kFavoritesFolder, true);
         if (Result == ESP_OK) Catalog.pEntries[Catalog.Count - 1].Favorites = true;
@@ -951,7 +970,7 @@ static esp_err_t SetView(RomFilter_t Filter, RomSort_t Sort, const char *pQuery,
     View.Active = true;   /* from here ResetView also drops the subfolder games */
     ViewRule_t Rule = {.Filter = Filter, .pQuery = pQuery};
     char *pText = NULL; size_t Length = 0;
-    if (Filter == kRomFilterFavorites && ReadFavorites(&pText, &Length) == ESP_OK && Length) {
+    if (Filter == kRomFilterFavorites && ReadFavorites(&pText, &Length, 0, NULL) == ESP_OK && Length) {
         enum { kMaxFavorites = 512 };
         if ((Rule.pFavorites = malloc(kMaxFavorites * sizeof(*Rule.pFavorites)))) {
             Rule.Favorites = RomView_FavoriteHashes(pText, Length, Rule.pFavorites, kMaxFavorites);
@@ -1014,10 +1033,12 @@ static esp_err_t ToggleFavorite(size_t Index)
     esp_err_t Result = SDCard_Mount(&pCard);
     if (Result != ESP_OK) return Result;
     char *pText = NULL; size_t Length = 0;
-    Result = ReadFavorites(&pText, &Length);
+    size_t Capacity = 0;
+    /* Room for this path, its newline and one for an unterminated last line. */
+    Result = ReadFavorites(&pText, &Length, strlen(Path) + 2, &Capacity);
     int Added = -1;
     if (Result == ESP_OK) {
-        Added = RomView_ToggleFavorite(pText, &Length, kRomFavoritesMax, Path);
+        Added = RomView_ToggleFavorite(pText, &Length, Capacity, Path);
         if (Added < 0) Result = ESP_ERR_NO_MEM;
     }
     if (Result == ESP_OK) {
