@@ -26,3 +26,5 @@ esp_err_t FPGA_Tx_RequestButtons(void);
 esp_err_t FPGA_Tx_CoreReload(uint8_t Operation, uint8_t Target, uint16_t Nonce);
 
 esp_err_t FPGA_Tx_GGCheat(const uint8_t Payload[6]);
+/* Wireless link cable command [Cmd, Byte] to the GB/GBC core (wifi_link.c). */
+esp_err_t FPGA_Tx_LinkCmd(uint8_t Cmd, uint8_t Byte);

@@ -70,6 +70,7 @@ typedef enum {
 
     kTxCmd_CoreReload       = 0x11,
     kTxCmd_GGCheat          = 0x12,
+    kTxCmd_LinkCmd          = 0x13,   // wireless link cable (link_net_cdc.v)
     kNumTxCmds,
 } TxIDs_t;
 
@@ -343,6 +344,16 @@ esp_err_t FPGA_Tx_GGCheat(const uint8_t Payload[6])
     return Size==sizeof(Buffer) && uart_write_bytes(UART_NUM_1,Buffer,Size)==(int)Size ? ESP_OK : ESP_FAIL;
 }
 
+esp_err_t FPGA_Tx_LinkCmd(uint8_t Cmd, uint8_t Byte)
+{
+    /* Sent as one 16-bit value: SetupTxBuffer puts it big-endian, [Cmd, Byte]. */
+    uint16_t Value = (uint16_t)((Cmd << 8) | Byte);
+    uint8_t Buffer[6];
+    const size_t Size = SetupTxBuffer(Buffer, kTxCmd_LinkCmd, sizeof(Value), &Value);
+    return Size == sizeof(Buffer) && uart_write_bytes(UART_NUM_1, Buffer, Size) == (int)Size
+        ? ESP_OK : ESP_FAIL;
+}
+
 esp_err_t FPGA_Tx_CoreReload(uint8_t Operation, uint8_t Target, uint16_t Nonce)
 {
     if ((Operation != 0xa1 && Operation != 0xa2) || Target > 1)
@@ -365,7 +376,8 @@ static size_t SetupTxBuffer(uint8_t *const pBuffer, TxIDs_t eID, uint8_t Len, vo
     const bool UseV1 = FPGA_IsProtoV1() &&
                        eID != kTxCmd_CartMaintenance &&
                        eID != kTxCmd_CartStreamAck &&
-                       eID != kTxCmd_CoreReload && eID != kTxCmd_GGCheat;
+                       eID != kTxCmd_CoreReload && eID != kTxCmd_GGCheat &&
+                       eID != kTxCmd_LinkCmd;
     pBuffer[0] = (uint8_t)(UseV1 ? kSysMgmtConsts_HeaderV1Marker : kSysMgmtConsts_HeaderV2Marker);
     pBuffer[1] = (uint8_t)eID;
 

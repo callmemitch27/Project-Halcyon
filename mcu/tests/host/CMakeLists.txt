@@ -162,7 +162,8 @@ target_compile_options(wifi_http_test PRIVATE -ffunction-sections -fdata-section
 target_link_options(wifi_http_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(wifi_http_test PRIVATE lvgl_host m)
 add_test(NAME wifi_http COMMAND wifi_http_test)
-target_sources(osd_test PRIVATE "${FW_ROOT}/components/osd/system/wifi_files_ui.c")
+target_sources(osd_test PRIVATE "${FW_ROOT}/components/osd/system/wifi_files_ui.c"
+  "${FW_ROOT}/components/osd/system/link_cable_ui.c")
 
 target_compile_definitions(osd_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
 add_executable(wifi_credentials_test wifi_credentials_test.c)
@@ -267,3 +268,10 @@ target_link_libraries(nes_rom_test PRIVATE lvgl_host m)
 add_executable(rom_view_test rom_view_test.c "${FW_ROOT}/components/common/rom_view.c")
 target_include_directories(rom_view_test PRIVATE "${FW_ROOT}/components/common")
 add_test(NAME rom_view COMMAND rom_view_test)
+# Wireless link cable: the CWL2 protocol core (from Shiny Relay) and its glue.
+add_executable(cwl_proto_test cwl_proto_test.c "${FW_ROOT}/components/cwl/cwl_proto.c")
+target_include_directories(cwl_proto_test PRIVATE "${FW_ROOT}/components/cwl")
+add_test(NAME cwl_proto COMMAND cwl_proto_test)
+add_executable(cwl_bridge_test cwl_bridge_test.c "${FW_ROOT}/components/cwl/cwl_bridge.c" "${FW_ROOT}/components/cwl/cwl_proto.c")
+target_include_directories(cwl_bridge_test PRIVATE "${FW_ROOT}/components/cwl")
+add_test(NAME cwl_bridge COMMAND cwl_bridge_test)

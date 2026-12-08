@@ -19,6 +19,7 @@ typedef enum {
     kRxCmd_BGPalette       = 0x9,
     kRxCmd_CartMaintenance = 0xA,
     kRxCmd_CartStream      = 0xD,
+    kRxCmd_LinkEvent       = 0xE,   // wireless link cable (wifi_link.c)
 
     kNumRxCmds,
 } RxIDs_t;

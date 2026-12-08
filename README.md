@@ -19,7 +19,7 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 | Color Temp for Game Boy (DMG) games | FPGA | Planned |
 | Fix for sideways screen shake in games played from RAM | FPGA | Planned |
 | Double speed for SD games (hold to fast-forward) | FPGA + MCU | Planned |
-| Wireless link cable over Wi-Fi | FPGA + MCU | Planned |
+| Wireless link cable over Wi-Fi (same LAN, CWL2) | FPGA + MCU | Written, FPGA build and hardware test pending |
 | Installer: Wi-Fi box art and cheat uploads no longer re-read the folder after every file | Installer | Done |
 
 Details, risks and test plans are in [ROADMAP.md](ROADMAP.md).

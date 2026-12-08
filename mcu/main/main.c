@@ -1,5 +1,6 @@
 #include "native_state_control.h"
 #include "wifi_files.h"
+#include "wifi_link.h"
 #include <stdio.h>
 
 #include "driver/gpio.h"
@@ -444,6 +445,7 @@ void app_main(void)
     OSD_Default_Init(scr);
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES
     WifiFiles_Init();
+    WifiLink_Init();
 #endif
     register_update_callbacks();
     Style_ReapplySaved();
@@ -498,6 +500,7 @@ void app_main(void)
     DiagLog_RegisterConsoleCommand();
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES
     WifiFiles_RegisterConsoleCommands();
+    WifiLink_RegisterConsoleCommands();
 #endif
     // All commands must be registered prior to starting the REPL
     ESP_ERROR_CHECK(esp_console_start_repl(pRepl));

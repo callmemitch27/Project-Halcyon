@@ -23,6 +23,7 @@ idf_component_register(SRCS
                         "system/cart_backup_ui.c"
                         "system/pc_backup_mode.c"
                         "system/wifi_files_ui.c"
+                        "system/link_cable_ui.c"
                         "system/startup_mode.c"
                         "system/game_list_mode.c"
                         "system/native_state_ui.c"

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 if(CONFIG_CHROMAGIC_WIFI_FILES)
-    set(WIFI_SOURCES wifi_files.c wifi_file_store.c wifi_network.c wifi_credentials.c)
+    set(WIFI_SOURCES wifi_files.c wifi_file_store.c wifi_network.c wifi_credentials.c wifi_link.c)
     set(WIFI_ASSETS wifi_files.html)
 endif()
 
@@ -18,7 +18,7 @@ idf_component_register(
         images esp_driver_uart esp_driver_spi esp_driver_gpio esp_driver_sdmmc
         nvs_flash fatfs sdmmc vfs wear_levelling esp_partition spi_flash
         common battery button osd menu_mgr settings mutex
-        console crc mbedtls json esp_wifi esp_netif esp_event esp_http_server esp_app_format
+        console crc mbedtls json cwl esp_wifi esp_netif esp_event esp_http_server esp_app_format
 )
 
 # See task_delete_fix.c: replaces ESP-IDF 5.3's self-deleting vTaskDeleteWithCaps (leaks).
