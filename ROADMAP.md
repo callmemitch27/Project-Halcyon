@@ -70,7 +70,8 @@ Base on Shiny Relay's CWL2 protocol (`docs/PROTOCOL.md` in Shiny Relay): a small
 
 ## Before the first release
 
-- **Installer: bundle the halcyon-0.1.0 MCU image.** The installer says Project Halcyon 0.1.0 (`APP_VERSION` in `installer/app.py`), matching `halcyon-0.1.0` in `mcu/sdkconfig.wifi.defaults` (PR #5). Its `installer/firmware/` still holds Magic Trick's 1.0 beta MCU image (`1.0.0-beta.17`, see `core.RELEASE`). The release build must bundle the halcyon-0.1.0 MCU image from PR #5 before it ships.
+- **Installer: hardware test with the bundled halcyon-0.1.0.** Install from stock and from ChroMagic, update over Magic Trick 1.0 and over Halcyon, uninstall, and restore a first-install backup, on a real Chromatic.
+- **Release notes:** the apps are unsigned, so explain the macOS Gatekeeper and Windows SmartScreen prompts.
 
 ## Done
 

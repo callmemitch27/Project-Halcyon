@@ -36,7 +36,7 @@ if tk:
 
 APP_NAME = 'Project Halcyon Installer'
 # The one place the version lives. It matches the MCU image version halcyon-0.1.0 (mcu/sdkconfig.wifi.defaults).
-# The release build must bundle that MCU image before it ships: see installer/README.md and ROADMAP.md.
+# core.RELEASE is the MCU image it installs (installer/firmware/halcyon-0.1.0-mcu.bin).
 APP_VERSION = '0.1.0'
 PRODUCT = 'Project Halcyon ' + APP_VERSION
 DOCS = 'https://github.com/callmemitch27/Project-Halcyon/blob/main/docs/recovery.md'
