@@ -318,6 +318,7 @@ static OSD_Result_t MenuMgr_OnButton(const Button_t Button, const ButtonState_t 
     switch (Button)
     {
         // Fall-through
+        case kButton_Start:   /* Halcyon: Start opens the games browser's search & filters. */
         case kButton_Select:
             if (eID != kTabID_Backups) break;
             /* fall through: Select opens the selected game's cheat options. */

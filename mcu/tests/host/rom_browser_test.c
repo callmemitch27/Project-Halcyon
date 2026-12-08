@@ -46,6 +46,84 @@ static void Row(size_t Index, const char *pName, bool Directory) {
     assert(Source.IsDirectory(Index) == Directory);
 }
 
+/* Halcyon: search, filters and on-device favourites. */
+static size_t FindRow(const char *pName) {
+    size_t Count = 0;
+    for (size_t I = 0; Source.NameAt(I); ++I, ++Count) if (!strcmp(Source.NameAt(I), pName)) return I;
+    fprintf(stderr, "row \"%s\" not found in %zu rows\n", pName, Count); assert(false); return 0;
+}
+static void TestViewsAndFavorites(void) {
+    size_t Count = 0, Selected = 0;
+    char Path[320];
+    (void)remove(ROM_BROWSER_FAVORITES);
+    assert(mkdir(ROM_BROWSER_ROOT "/GB", 0700) == 0);
+    assert(mkdir(ROM_BROWSER_ROOT "/GB/Sub", 0700) == 0);
+    FileAt(ROM_BROWSER_ROOT "/GB/Alpha (USA).gb");
+    FileAt(ROM_BROWSER_ROOT "/GB/Alpha (USA).SAV");          /* FAT names keep any case */
+    FileAt(ROM_BROWSER_ROOT "/GB/Beta (USA).gb");
+    FileAt(ROM_BROWSER_ROOT "/GB/Gamma (Japan).gb");
+    FileAt(ROM_BROWSER_ROOT "/GB/Sub/Delta.gb");
+    assert(mkdir(ROM_BROWSER_CHEATS, 0700) == 0 && mkdir(ROM_BROWSER_CHEATS "/GB", 0700) == 0);
+    FileAt(ROM_BROWSER_CHEATS "/GB/Beta (USA).gb.cmc");
+
+    assert(Source.Open(&Count) == ESP_OK && Source.Enter(FindRow("GB"), &Count) == ESP_OK);
+    assert(Count == 4); Row(0, "Sub", true);                  /* no favourites yet: no Favourites folder */
+    const size_t Beta = FindRow("Beta (USA).gb");
+    /* Filters hide folders and keep the selected game when it still shows. */
+    assert(Source.SetView(kRomFilterSaves, "", Beta, &Count, &Selected) == ESP_OK && Count == 1 && Selected == 0);
+    Row(0, "Alpha (USA).gb", false);
+    assert(Source.RomPath(0, Path, sizeof(Path)) && !strcmp(Path, ROM_BROWSER_ROOT "/GB/Alpha (USA).gb"));
+    assert(Source.SetView(kRomFilterCheats, "", 0, &Count, &Selected) == ESP_OK && Count == 1);
+    Row(0, "Beta (USA).gb", false);
+    /* Search also covers subfolders (GB/Sub), sorted by title with the folder's own games. */
+    assert(Source.SetView(kRomFilterAll, "a", 0, &Count, &Selected) == ESP_OK && Count == 4 && Selected == 1);
+    Row(0, "Alpha (USA).gb", false); Row(1, "Beta (USA).gb", false); Row(2, "Delta.gb", false); Row(3, "Gamma (Japan).gb", false);
+    assert(Source.RomPath(2, Path, sizeof(Path)) && !strcmp(Path, ROM_BROWSER_ROOT "/GB/Sub/Delta.gb"));
+    assert(Source.SetView(kRomFilterAll, "del", 2, &Count, &Selected) == ESP_OK && Count == 1 && Selected == 0);
+    assert(Source.StartIndex(0) == ESP_OK && !strcmp(StartedPath, ROM_BROWSER_ROOT "/GB/Sub/Delta.gb"));
+    /* A favourite in a subfolder shows under the Favourites filter of the system folder. */
+    assert(Source.ToggleFavorite(0) == ESP_OK);
+    assert(Source.SetView(kRomFilterFavorites, "", 0, &Count, &Selected) == ESP_OK && Count == 1);
+    Row(0, "Delta.gb", false); assert(Source.IsFavorite(0));
+    assert(Source.ToggleFavorite(0) == ESP_OK && !Source.IsFavorite(0));
+    assert(Source.SetView(kRomFilterAll, "amm", 0, &Count, &Selected) == ESP_OK && Count == 1);
+    Row(0, "Gamma (Japan).gb", false);
+    assert(Source.SetView(kRomFilterAll, "zzz", 0, &Count, &Selected) == ESP_OK && Count == 0 && !Source.NameAt(0));
+    assert(Source.SetView(kRomFilterAll, "", 0, &Count, &Selected) == ESP_OK && Count == 4);
+    /* Favourite a game from a search result: the view index maps to the real game. */
+    assert(Source.SetView(kRomFilterAll, "gamma", 0, &Count, &Selected) == ESP_OK && Count == 1);
+    assert(!Source.IsFavorite(0) && Source.ToggleFavorite(0) == ESP_OK && Source.IsFavorite(0));
+    assert(Source.SetView(kRomFilterFavorites, "", 0, &Count, &Selected) == ESP_OK && Count == 1);
+    Row(0, "Gamma (Japan).gb", false);
+    /* Re-reading the folder shows the virtual Favourites folder first and marks the game. */
+    assert(Source.Parent(&Count, &Selected) == ESP_OK && Source.Enter(FindRow("GB"), &Count) == ESP_OK);
+    assert(Count == 5); Row(0, "Favourites", true); Row(1, "Sub", true);
+    assert(Source.FolderPlatform(0) == kRomPlatformGB);
+    assert(Source.IsFavorite(FindRow("Gamma (Japan).gb")) && !Source.IsFavorite(FindRow("Alpha (USA).gb")));
+    assert(Source.Enter(0, &Count) == ESP_OK && Count == 1);
+    Row(0, "Gamma (Japan).gb", false); assert(Source.IsFavorite(0));
+    assert(Source.RomPath(0, Path, sizeof(Path)) && !strcmp(Path, ROM_BROWSER_ROOT "/GB/Gamma (Japan).gb"));
+    assert(Source.StartIndex(0) == ESP_OK && !strcmp(StartedPath, ROM_BROWSER_ROOT "/GB/Gamma (Japan).gb"));
+    assert(Source.Parent(&Count, &Selected) == ESP_OK && Selected == 0 && Count == 5);
+    /* Unfavourite: the file empties and the folder disappears on the next read. */
+    assert(Source.ToggleFavorite(FindRow("Gamma (Japan).gb")) == ESP_OK);
+    assert(Source.Parent(&Count, &Selected) == ESP_OK && Source.Enter(FindRow("GB"), &Count) == ESP_OK && Count == 4);
+    FILE *pFile = fopen(ROM_BROWSER_FAVORITES, "rb"); assert(pFile);
+    assert(fgetc(pFile) == EOF); fclose(pFile);
+    assert(Source.Parent(&Count, &Selected) == ESP_OK);
+    Source.Close();
+    assert(Mounts == Unmounts && !Mounted);
+
+    assert(unlink(ROM_BROWSER_CHEATS "/GB/Beta (USA).gb.cmc") == 0);
+    assert(rmdir(ROM_BROWSER_CHEATS "/GB") == 0 && rmdir(ROM_BROWSER_CHEATS) == 0);
+    const char *const Files[] = {"/GB/Alpha (USA).gb", "/GB/Alpha (USA).SAV", "/GB/Beta (USA).gb", "/GB/Gamma (Japan).gb", "/GB/Sub/Delta.gb"};
+    for (size_t I = 0; I < sizeof(Files) / sizeof(Files[0]); ++I) {
+        snprintf(Path, sizeof(Path), "%s%s", ROM_BROWSER_ROOT, Files[I]); assert(unlink(Path) == 0);
+    }
+    assert(rmdir(ROM_BROWSER_ROOT "/GB/Sub") == 0 && rmdir(ROM_BROWSER_ROOT "/GB") == 0);
+    assert(remove(ROM_BROWSER_FAVORITES) == 0);
+}
+
 int main(void) {
     assert(mkdir(ROM_BROWSER_ROOT, 0700) == 0);
     assert(mkdir(ROM_BROWSER_ROOT "/Empty.folder", 0700) == 0);
@@ -383,6 +461,7 @@ int main(void) {
     Source.Close();
     for (unsigned I=0;I<600;++I) { snprintf(BigName,sizeof(BigName),ROM_BROWSER_ROOT "/Big/g%03u.gb",I); assert(unlink(BigName)==0); }
     assert(rmdir(ROM_BROWSER_ROOT "/Big/Hacks")==0 && rmdir(ROM_BROWSER_ROOT "/Big")==0);
+    TestViewsAndFavorites();
     assert(rmdir(ROM_BROWSER_ROOT) == 0);
     assert(Mounts == Unmounts && !Mounted);
     puts("PASS: real folder enumeration, full ROM paths, back selection, SD ownership and path limits");

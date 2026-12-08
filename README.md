@@ -13,7 +13,9 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 | Feature | Where | Status |
 |---|---|---|
 | Upstream MiSTer Game Boy core fixes (DMA/HDMA timing, timer, RTC, save-state OAM) | FPGA | Planned, experimental |
-| Game browser: jump to letter, search, filters, on-device favourites, sorting | MCU | Planned |
+| Game browser: jump to letter (Left/Right) | MCU | Done, hardware test pending |
+| Game browser: search, filters (favourites, saves, cheats), on-device favourites | MCU | Done, hardware test pending |
+| Game browser: sorting, whole-system search | MCU | Planned |
 | Color Temp for Game Boy (DMG) games | FPGA | Planned |
 | Fix for sideways screen shake in games played from RAM | FPGA | Planned |
 | Double speed for SD games (hold to fast-forward) | FPGA + MCU | Planned |
@@ -21,6 +23,8 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 | Installer: Wi-Fi box art and cheat uploads no longer re-read the folder after every file | Installer | Done |
 
 Details, risks and test plans are in [ROADMAP.md](ROADMAP.md).
+
+Browser controls: [docs/game-browser.md](docs/game-browser.md).
 
 ## Lineage and credits
 

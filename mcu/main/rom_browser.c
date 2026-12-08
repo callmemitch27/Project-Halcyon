@@ -10,6 +10,7 @@
 #include "cheats.h"
 #include "recent_games.h"
 #include "cart_store.h"
+#include "rom_view.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -43,6 +44,16 @@ static const char *const RomDirectory = ROM_BROWSER_ROOT;
 enum { kPathSize = 320, kSavePathReserve = 5 };
 static char CurrentDirectory[kPathSize] = ROM_BROWSER_ROOT;
 static bool RecentView;
+/* Halcyon: favourites live in one text file of absolute ROM paths; each system
+ * folder gets a virtual "Favourites" folder listing that system's favourites. */
+#ifndef ROM_BROWSER_FAVORITES
+#define ROM_BROWSER_FAVORITES "/sdcard/CHROMAGIC/FAVORITES.TXT"
+#endif
+#ifndef ROM_BROWSER_CHEATS
+#define ROM_BROWSER_CHEATS "/sdcard/CHROMAGIC/CHEATS"
+#endif
+static bool FavoritesView;
+static const char kFavoritesFolder[] = "Favourites";
 /* The inserted cartridge's Magic Trick games (cart_store.c), shown as a
  * "Cartridge" folder at the library root. */
 static bool CartView;
@@ -62,6 +73,8 @@ typedef struct {
     bool Cart;
     bool Pinned; /* the cartridge's own game: first in the Cartridge list */
     bool Range;  /* a letter range of a big folder; Lo/Hi are buckets */
+    bool Favorites; /* the virtual Favourites folder */
+    bool Favorite;  /* this game is a favourite */
     unsigned char Lo, Hi;
 } RomEntry_t;
 
@@ -72,8 +85,35 @@ typedef struct RomCatalog {
 } RomCatalog_t;
 
 static RomCatalog_t Catalog;
-/* Bounded session-only location cache: no flash writes while browsing. */
-static struct { char Directory[kPathSize], Name[kPathSize]; bool Recent; int Range; } Locations[8];
+/* Halcyon: search and filters show a subset of the catalog. Indices given to
+ * the UI are positions in this view; the catalog itself is unchanged. */
+static struct { size_t *pMap; size_t Count, Capacity, Base; bool Active; } View;
+static size_t Raw(size_t Index)
+{
+    if (!View.Active) return Index;
+    return Index < View.Count ? View.pMap[Index] : (size_t)-1;
+}
+static size_t Visible(size_t RawIndex)
+{
+    if (!View.Active) return RawIndex;
+    for (size_t I = 0; I < View.Count; ++I) if (View.pMap[I] == RawIndex) return I;
+    return 0;
+}
+static void ResetView(void)
+{
+    /* Games found in subfolders for a search were appended after the folder's own entries. */
+    if (View.Active)
+        while (Catalog.Count > View.Base) {
+            --Catalog.Count;
+            free(Catalog.pEntries[Catalog.Count].pName);
+            free(Catalog.pEntries[Catalog.Count].pPath);
+        }
+    free(View.pMap);
+    View.pMap = NULL; View.Count = View.Capacity = View.Base = 0; View.Active = false;
+}
+/* Bounded session-only location cache: no flash writes while browsing.
+ * Mode: 0 folder, 1 Recent, 2 Favourites. */
+static struct { char Directory[kPathSize], Name[kPathSize]; unsigned char Mode; int Range; } Locations[8];
 static unsigned NextLocation;
 
 static bool IsRomName(const char *pName)
@@ -100,6 +140,7 @@ static int CompareNames(const void *pLeft, const void *pRight)
     const RomEntry_t *Left = pLeft, *Right = pRight;
     if (Left->Pinned != Right->Pinned) return Left->Pinned ? -1 : 1;
     if (Left->Recent != Right->Recent) return Left->Recent ? -1 : 1;
+    if (Left->Favorites != Right->Favorites) return Left->Favorites ? -1 : 1;
     if (Left->Range != Right->Range) return Left->Range ? -1 : 1;   /* ranges keep letter order, then folders */
     if (Left->Directory != Right->Directory) return Left->Directory ? -1 : 1;
     return RomTitle_Compare(Left->pName, Right->pName, Left->Directory);
@@ -107,6 +148,7 @@ static int CompareNames(const void *pLeft, const void *pRight)
 
 static void CloseCatalog(void)
 {
+    ResetView();
     for (size_t i = 0; i < Catalog.Count; ++i)
     {
         free(Catalog.pEntries[i].pName);
@@ -231,6 +273,96 @@ static esp_err_t AppendRecent(void)
     return Result;
 }
 
+/* Reads the favourites file (absent = empty) into a new buffer of
+ * kRomFavoritesMax bytes. The SD card must be mounted. */
+static esp_err_t ReadFavorites(char **ppText, size_t *pLength)
+{
+    *ppText = malloc(kRomFavoritesMax);
+    *pLength = 0;
+    if (!*ppText) return ESP_ERR_NO_MEM;
+    FILE *pFile = fopen(ROM_BROWSER_FAVORITES, "rb");
+    if (!pFile) return ESP_OK;
+    *pLength = fread(*ppText, 1, kRomFavoritesMax, pFile);
+    const bool Failed = ferror(pFile);
+    fclose(pFile);
+    return Failed ? ESP_FAIL : ESP_OK;
+}
+
+static bool EntryPath(size_t RawIndex, char *Path, size_t Size)
+{
+    if (RawIndex >= Catalog.Count || Catalog.pEntries[RawIndex].Directory) return false;
+    const int Length = Catalog.pEntries[RawIndex].pPath ? snprintf(Path, Size, "%s", Catalog.pEntries[RawIndex].pPath) :
+        snprintf(Path, Size, "%s/%s", CartView ? CART_STORE_ROOT : CurrentDirectory, Catalog.pEntries[RawIndex].pName);
+    return Length >= 0 && (size_t)Length < Size;
+}
+
+/* Sets each game's Favorite bit from the file: one hash per path, one lookup per game. */
+static void MarkFavorites(void)
+{
+    char *pText; size_t Length;
+    if (ReadFavorites(&pText, &Length) != ESP_OK || !Length) { free(pText); return; }
+    enum { kMaxFavorites = 512 };
+    uint32_t *pHashes = malloc(kMaxFavorites * sizeof(*pHashes));
+    if (pHashes) {
+        const size_t Count = RomView_FavoriteHashes(pText, Length, pHashes, kMaxFavorites);
+        RomView_SortHashes(pHashes, Count);
+        char Path[kPathSize];
+        for (size_t I = 0; I < Catalog.Count; ++I)
+            if (EntryPath(I, Path, sizeof(Path)))
+                Catalog.pEntries[I].Favorite = RomView_HasHash(pHashes, Count, RomView_Hash(Path, sizeof(Path)));
+    }
+    free(pHashes); free(pText);
+}
+
+/* The system folder a favourite must sit in to be listed here: "<root>/GB/". */
+static bool SystemPrefix(char *Prefix, size_t Size)
+{
+    if (CurrentSystem() == kRecentNone) return false;
+    const int Length = snprintf(Prefix, Size, "%s/", CurrentDirectory);
+    return Length >= 0 && (size_t)Length < Size;
+}
+
+typedef struct { esp_err_t Result; bool Found; bool List; } FavoriteVisit_t;
+static void VisitFavorite(const char *pPath, size_t Length, void *pArg)
+{
+    FavoriteVisit_t *Visit = pArg;
+    if (Visit->Result != ESP_OK || (Visit->Found && !Visit->List)) return;
+    char Path[kPathSize];
+    if (Length + kSavePathReserve >= sizeof(Path)) return;
+    memcpy(Path, pPath, Length); Path[Length] = '\0';
+    const char *pName = strrchr(Path, '/');
+    struct stat Stat;
+    if (!pName || !IsRomName(pName + 1) || stat(Path, &Stat) || !S_ISREG(Stat.st_mode)) return;
+    Visit->Found = true;
+    if (!Visit->List) return;
+    Visit->Result = AppendName(pName + 1, false);
+    if (Visit->Result != ESP_OK) return;
+    RomEntry_t *pEntry = &Catalog.pEntries[Catalog.Count - 1];
+    pEntry->Favorite = true;
+    if (!(pEntry->pPath = strdup(Path))) Visit->Result = ESP_ERR_NO_MEM;
+}
+
+/* In a system folder: the virtual "Favourites" folder when any of this
+ * system's favourites exist; inside it, those games. */
+static esp_err_t AppendFavorites(void)
+{
+    char Prefix[kPathSize];
+    if (!SystemPrefix(Prefix, sizeof(Prefix))) return ESP_OK;
+    char *pText; size_t Length;
+    esp_err_t Result = ReadFavorites(&pText, &Length);
+    if (Result != ESP_OK || !Length) { free(pText); return Result == ESP_ERR_NO_MEM ? Result : ESP_OK; }
+    FavoriteVisit_t Visit = {.Result = ESP_OK, .List = FavoritesView};
+    RomView_EachFavorite(pText, Length, Prefix, VisitFavorite, &Visit);
+    free(pText);
+    if (Visit.Result != ESP_OK) return Visit.Result;
+    if (!FavoritesView && Visit.Found) {
+        Result = AppendName(kFavoritesFolder, true);
+        if (Result == ESP_OK) Catalog.pEntries[Catalog.Count - 1].Favorites = true;
+        return Result;
+    }
+    return ESP_OK;
+}
+
 static esp_err_t ReadCatalog(size_t *pCount, bool ResumeLocation)
 {
     if (pCount == NULL)
@@ -271,6 +403,16 @@ static esp_err_t ReadCatalog(size_t *pCount, bool ResumeLocation)
             if (Result == ESP_OK && !(Catalog.pEntries[Catalog.Count-1].pPath = strdup(Path))) Result = ESP_ERR_NO_MEM;
         }
         goto Cleanup;
+    }
+
+    if (FavoritesView) {
+        struct stat Stat;
+        if (ResumeLocation && (stat(CurrentDirectory,&Stat) || !S_ISDIR(Stat.st_mode))) {
+            FavoritesView=false; strcpy(CurrentDirectory,RomDirectory);
+        } else {
+            Result=AppendFavorites();
+            goto Cleanup;
+        }
     }
 
     if (RecentView) {
@@ -360,6 +502,7 @@ static esp_err_t ReadCatalog(size_t *pCount, bool ResumeLocation)
         Result = ESP_FAIL;
     }
     if (Result==ESP_OK && !Range.Active) Result=AppendRecent();
+    if (Result==ESP_OK && !Range.Active) Result=AppendFavorites();
     /* The cartridge folder, when the inserted cart carries Magic Trick games
      * or a game of its own. */
     char OwnPath[kPathSize];
@@ -369,6 +512,7 @@ static esp_err_t ReadCatalog(size_t *pCount, bool ResumeLocation)
     }
 
 Cleanup:
+    if (Result == ESP_OK && !AtRoot()) MarkFavorites();
     TraceCatalog("unmount", Result);
     {
         const esp_err_t UnmountResult = SDCard_Unmount(pCard);
@@ -401,17 +545,24 @@ static esp_err_t OpenCatalog(size_t *pCount)
 
 static const char *NameAt(size_t Index)
 {
+    Index = Raw(Index);
     return Index < Catalog.Count ? Catalog.pEntries[Index].pName : NULL;
 }
 
 static bool IsDirectory(size_t Index)
 {
+    Index = Raw(Index);
     return Index < Catalog.Count && Catalog.pEntries[Index].Directory;
 }
 
 static esp_err_t EnterDirectory(size_t Index, size_t *pCount)
 {
     if (!IsDirectory(Index) || pCount == NULL) return ESP_ERR_INVALID_ARG;
+    Index = Raw(Index);
+    if (Catalog.pEntries[Index].Favorites) {
+        FavoritesView=true;
+        return ReadCatalog(pCount,false);
+    }
     if (Catalog.pEntries[Index].Recent) {
         RecentView=true;
         return ReadCatalog(pCount,false);
@@ -427,7 +578,7 @@ static esp_err_t EnterDirectory(size_t Index, size_t *pCount)
     }
     char Path[kPathSize];
     const int Length = snprintf(Path, sizeof(Path), "%s/%s", CurrentDirectory,
-                                NameAt(Index));
+                                Catalog.pEntries[Index].pName);
     if (Length < 0 || Length >= (int)sizeof(Path)) return ESP_ERR_INVALID_SIZE;
     memcpy(CurrentDirectory, Path, Length + 1);
     return ReadCatalog(pCount, false);
@@ -447,6 +598,13 @@ static esp_err_t ParentDirectory(size_t *pCount, size_t *pSelected)
         RecentView=false;
         *pSelected=0;
         return ReadCatalog(pCount,false);
+    }
+    if (FavoritesView) {
+        FavoritesView=false;
+        const esp_err_t Result=ReadCatalog(pCount,false);
+        *pSelected=0;
+        for (size_t I=0; Result==ESP_OK && I<Catalog.Count; ++I) if (Catalog.pEntries[I].Favorites) *pSelected=I;
+        return Result;
     }
     if (Range.Active) {
         const unsigned char Lo=Range.Lo;
@@ -493,33 +651,37 @@ esp_err_t RomBrowser_CloseMenu(void)
 /* Remembered locations tell a range view apart from its folder's top level. */
 static int RangeKey(void) { return Range.Active ? Range.Lo : -1; }
 
+static unsigned char ViewMode(void) { return RecentView ? 1 : FavoritesView ? 2 : 0; }
+
 static void Remember(size_t Index)
 {
+    Index = Raw(Index);
     if (Index >= Catalog.Count) return;
     unsigned Slot;
     for (Slot = 0; Slot < 8; ++Slot)
-        if (Locations[Slot].Recent==RecentView && Locations[Slot].Range==RangeKey() && !strcmp(Locations[Slot].Directory, CurrentDirectory)) break;
+        if (Locations[Slot].Mode==ViewMode() && Locations[Slot].Range==RangeKey() && !strcmp(Locations[Slot].Directory, CurrentDirectory)) break;
     if (Slot == 8) Slot = NextLocation++ % 8;
     snprintf(Locations[Slot].Directory, kPathSize, "%s", CurrentDirectory);
-    Locations[Slot].Recent=RecentView;
+    Locations[Slot].Mode=ViewMode();
     Locations[Slot].Range=RangeKey();
-    snprintf(Locations[Slot].Name, sizeof(Locations[Slot].Name), "%s", Catalog.pEntries[Index].pPath ? Catalog.pEntries[Index].pPath : NameAt(Index));
+    snprintf(Locations[Slot].Name, sizeof(Locations[Slot].Name), "%s", Catalog.pEntries[Index].pPath ? Catalog.pEntries[Index].pPath : Catalog.pEntries[Index].pName);
 }
 
 static size_t Restore(void)
 {
     for (unsigned Slot = 0; Slot < 8; ++Slot)
-        if (Locations[Slot].Recent==RecentView && Locations[Slot].Range==RangeKey() && !strcmp(Locations[Slot].Directory, CurrentDirectory))
+        if (Locations[Slot].Mode==ViewMode() && Locations[Slot].Range==RangeKey() && !strcmp(Locations[Slot].Directory, CurrentDirectory))
             for (size_t I = 0; I < Catalog.Count; ++I)
-                if (!strcmp(Locations[Slot].Name, Catalog.pEntries[I].pPath ? Catalog.pEntries[I].pPath : NameAt(I))) return I;
+                if (!strcmp(Locations[Slot].Name, Catalog.pEntries[I].pPath ? Catalog.pEntries[I].pPath : Catalog.pEntries[I].pName)) return Visible(I);
     return 0;
 }
 
 static bool RomPath(size_t Index, char *Path, size_t Size)
 {
-    if(Index>=Catalog.Count || IsDirectory(Index)) return false;
+    Index = Raw(Index);
+    if(Index>=Catalog.Count || Catalog.pEntries[Index].Directory) return false;
     int Length=Catalog.pEntries[Index].pPath ? snprintf(Path,Size,"%s",Catalog.pEntries[Index].pPath) :
-        snprintf(Path,Size,"%s/%s",CurrentDirectory,NameAt(Index));
+        snprintf(Path,Size,"%s/%s",CurrentDirectory,Catalog.pEntries[Index].pName);
     return Length>=0 && (size_t)Length<Size;
 }
 
@@ -556,9 +718,10 @@ static bool VideoPath(size_t Index, char *Path, size_t Size)
 static RomPlatform_t FolderPlatform(size_t Index)
 {
     if (!IsDirectory(Index) || CartView) return kRomPlatformUnknown;
+    Index = Raw(Index);
     if (Catalog.pEntries[Index].Cart) return kRomPlatformCart;
     /* Use the top-level system, so every range/nested folder inherits it. */
-    const char *Name = AtRoot() ? NameAt(Index) : CurrentDirectory + strlen(RomDirectory) + 1;
+    const char *Name = AtRoot() ? Catalog.pEntries[Index].pName : CurrentDirectory + strlen(RomDirectory) + 1;
     const size_t Length = strcspn(Name, "/");
     if (Length == 2 && strncasecmp(Name, "GB", 2) == 0) return kRomPlatformGB;
     if (Length == 3 && strncasecmp(Name, "GBC", 3) == 0) return kRomPlatformGBC;
@@ -573,10 +736,273 @@ static esp_err_t CheatMenu(CheatAction_t Action, size_t Index, CheatView_t *View
 {
     char Path[kPathSize];
     if(Action == kCheatOpen) {
-        if(Index >= Catalog.Count || IsDirectory(Index)) return ESP_ERR_INVALID_ARG;
+        if(Raw(Index) >= Catalog.Count || IsDirectory(Index)) return ESP_ERR_INVALID_ARG;
         if(!RomPath(Index,Path,sizeof(Path))) return ESP_ERR_INVALID_SIZE;
     }
     return Cheats_Menu(Action,Action==kCheatOpen?Path:NULL,Action==kCheatOpen?0:Index,View);
+}
+
+/* Hashes of the stems ("Game" for "Game.sav") of every file in Folder whose
+ * name ends in one of the suffixes; sorted. Caller frees. */
+static uint32_t *FolderStems(const char *pFolder, const char *const *pSuffixes, size_t *pCount)
+{
+    *pCount = 0;
+    size_t Capacity = 64;
+    uint32_t *pHashes = malloc(Capacity * sizeof(*pHashes));
+    DIR *pDirectory = pHashes ? opendir(pFolder) : NULL;
+    if (!pDirectory) return pHashes;
+    for (struct dirent *pEntry; (pEntry = readdir(pDirectory)) != NULL;) {
+        const size_t Length = strlen(pEntry->d_name);
+        for (const char *const *pSuffix = pSuffixes; *pSuffix; ++pSuffix) {
+            const size_t SuffixLength = strlen(*pSuffix);
+            if (Length <= SuffixLength || strcasecmp(pEntry->d_name + Length - SuffixLength, *pSuffix)) continue;
+            if (*pCount == Capacity) {
+                uint32_t *pMore = realloc(pHashes, Capacity * 2 * sizeof(*pHashes));
+                if (!pMore) break;
+                pHashes = pMore; Capacity *= 2;
+            }
+            pHashes[(*pCount)++] = RomView_Hash(pEntry->d_name, Length - SuffixLength);
+            break;
+        }
+    }
+    closedir(pDirectory);
+    RomView_SortHashes(pHashes, *pCount);
+    return pHashes;
+}
+
+static bool FileExists(const char *pPath)
+{
+    struct stat Stat;
+    return !stat(pPath, &Stat) && S_ISREG(Stat.st_mode);
+}
+
+/* Saves sit beside the game as "<stem>.sav" / "<stem>.state"; cheat packs at
+ * CHEATS/<path below BACKUPS>/<file name>.cmc. Games listed by path (Recent,
+ * Favourites, cartridge) are checked one by one; a folder in one pass. */
+static bool HasSave(size_t RawIndex, const uint32_t *pStems, size_t Stems)
+{
+    const RomEntry_t *pEntry = &Catalog.pEntries[RawIndex];
+    if (!pEntry->pPath) return RomView_HasHash(pStems, Stems, RomView_Hash(pEntry->pName, RomView_StemLength(pEntry->pName)));
+    char Path[kPathSize];
+    const size_t Stem = RomView_StemLength(pEntry->pPath);
+    if (Stem + 7 >= sizeof(Path)) return false;
+    memcpy(Path, pEntry->pPath, Stem);
+    strcpy(Path + Stem, ".sav"); if (FileExists(Path)) return true;
+    strcpy(Path + Stem, ".state"); return FileExists(Path);
+}
+
+static bool CheatPackPath(const char *pRom, char *Path, size_t Size)
+{
+    const size_t Root = strlen(RomDirectory);
+    if (strncmp(pRom, RomDirectory, Root)) return false;
+    const int Length = snprintf(Path, Size, "%s%s.cmc", ROM_BROWSER_CHEATS, pRom + Root);
+    return Length >= 0 && (size_t)Length < Size;
+}
+
+static bool HasCheats(size_t RawIndex, const uint32_t *pPacks, size_t Packs)
+{
+    const RomEntry_t *pEntry = &Catalog.pEntries[RawIndex];
+    if (!pEntry->pPath) return RomView_HasHash(pPacks, Packs, RomView_Hash(pEntry->pName, (size_t)-1));
+    char Path[kPathSize];
+    return CheatPackPath(pEntry->pPath, Path, sizeof(Path)) && FileExists(Path);
+}
+
+typedef struct {
+    RomFilter_t Filter;
+    const char *pQuery;
+    uint32_t *pFavorites; size_t Favorites;   /* path hashes, for kRomFilterFavorites */
+} ViewRule_t;
+
+static esp_err_t AddToView(size_t RawIndex)
+{
+    if (View.Count == View.Capacity) {
+        const size_t Capacity = View.Capacity ? View.Capacity * 2 : 64;
+        size_t *pMore = realloc(View.pMap, Capacity * sizeof(*pMore));
+        if (!pMore) return ESP_ERR_NO_MEM;
+        View.pMap = pMore; View.Capacity = Capacity;
+    }
+    View.pMap[View.Count++] = RawIndex;
+    return ESP_OK;
+}
+
+static bool TitleMatches(const char *pName, const char *pQuery)
+{
+    if (!pQuery || !*pQuery) return true;
+    char Title[256];
+    RomTitle_Make(pName, false, Title, sizeof(Title));
+    return RomView_Matches(Title, pQuery);
+}
+
+/* The hash set a filter needs for one folder: save stems beside the games, or
+ * cheat-pack names in the CHEATS mirror of that folder. */
+static uint32_t *FilterSet(RomFilter_t Filter, const char *pFolder, size_t *pCount)
+{
+    *pCount = 0;
+    if (Filter == kRomFilterSaves) {
+        static const char *const kSaves[] = {".sav", ".state", NULL};
+        return FolderStems(pFolder, kSaves, pCount);
+    }
+    if (Filter == kRomFilterCheats) {
+        static const char *const kPacks[] = {".cmc", NULL};
+        char Folder[kPathSize];
+        const int Length = snprintf(Folder, sizeof(Folder), "%s%s", ROM_BROWSER_CHEATS, pFolder + strlen(RomDirectory));
+        return Length > 0 && (size_t)Length < sizeof(Folder) ? FolderStems(Folder, kPacks, pCount) : NULL;
+    }
+    return NULL;
+}
+
+/* Adds the games in a subfolder (and its subfolders, up to Depth more levels)
+ * that pass the rule; each keeps its full path. */
+static esp_err_t ViewSubfolder(const char *pFolder, const ViewRule_t *pRule, unsigned Depth)
+{
+    size_t Hashes = 0;
+    uint32_t *pHashes = FilterSet(pRule->Filter, pFolder, &Hashes);
+    DIR *pDirectory = opendir(pFolder);
+    if (!pDirectory) { free(pHashes); return ESP_OK; }   /* a folder we cannot read adds nothing */
+    esp_err_t Result = ESP_OK;
+    for (struct dirent *pEntry; Result == ESP_OK && (pEntry = readdir(pDirectory)) != NULL;) {
+        if (pEntry->d_name[0] == '.') continue;
+        char Path[kPathSize];
+        const int Length = snprintf(Path, sizeof(Path), "%s/%s", pFolder, pEntry->d_name);
+        if (Length < 0 || (size_t)Length + kSavePathReserve >= sizeof(Path)) continue;
+        if (pEntry->d_type == DT_DIR) {
+            if (Depth) Result = ViewSubfolder(Path, pRule, Depth - 1);
+            continue;
+        }
+        if (!IsRomName(pEntry->d_name) || !TitleMatches(pEntry->d_name, pRule->pQuery)) continue;
+        if (pRule->Filter == kRomFilterFavorites &&
+            !RomView_HasHash(pRule->pFavorites, pRule->Favorites, RomView_Hash(Path, sizeof(Path)))) continue;
+        if (pRule->Filter == kRomFilterSaves &&
+            !RomView_HasHash(pHashes, Hashes, RomView_Hash(pEntry->d_name, RomView_StemLength(pEntry->d_name)))) continue;
+        if (pRule->Filter == kRomFilterCheats &&
+            !RomView_HasHash(pHashes, Hashes, RomView_Hash(pEntry->d_name, (size_t)-1))) continue;
+        if ((Result = AppendName(pEntry->d_name, false)) != ESP_OK) break;
+        RomEntry_t *pAdded = &Catalog.pEntries[Catalog.Count - 1];
+        pAdded->Favorite = pRule->Filter == kRomFilterFavorites;
+        if (!(pAdded->pPath = strdup(Path))) Result = ESP_ERR_NO_MEM;
+        else Result = AddToView(Catalog.Count - 1);
+    }
+    closedir(pDirectory);
+    free(pHashes);
+    return Result;
+}
+
+static int CompareViewTitles(const void *pLeft, const void *pRight)
+{
+    const RomEntry_t *Left = &Catalog.pEntries[*(const size_t *)pLeft], *Right = &Catalog.pEntries[*(const size_t *)pRight];
+    return RomTitle_Compare(Left->pName, Right->pName, false);
+}
+
+/* Halcyon: the games that pass Filter and match every word of Query (by
+ * display title), from this folder and, in an ordinary folder, its
+ * subfolders too, so searching inside GB finds games in GB/Unlicensed.
+ * Folders are hidden while a view is active. Selected is the UI's current
+ * position; *pSelected keeps that game if it is still shown. */
+static esp_err_t SetView(RomFilter_t Filter, const char *pQuery, size_t Selected, size_t *pCount, size_t *pSelected)
+{
+    if (!pCount || !pSelected) return ESP_ERR_INVALID_ARG;
+    size_t Keep = Raw(Selected);
+    char KeepPath[kPathSize] = "";
+    if (Keep < Catalog.Count) (void)EntryPath(Keep, KeepPath, sizeof(KeepPath));
+    ResetView();
+    const bool Searching = pQuery && *pQuery;
+    if (Filter == kRomFilterAll && !Searching) {
+        *pCount = Catalog.Count;
+        *pSelected = Keep < Catalog.Count ? Keep : 0;
+        return ESP_OK;
+    }
+    sdmmc_card_t *pCard = NULL;
+    esp_err_t Result = SDCard_Mount(&pCard);
+    if (Result != ESP_OK) return Result;
+    View.Base = Catalog.Count;
+    View.Active = true;   /* from here ResetView also drops the subfolder games */
+    ViewRule_t Rule = {.Filter = Filter, .pQuery = pQuery};
+    char *pText = NULL; size_t Length = 0;
+    if (Filter == kRomFilterFavorites && ReadFavorites(&pText, &Length) == ESP_OK && Length) {
+        enum { kMaxFavorites = 512 };
+        if ((Rule.pFavorites = malloc(kMaxFavorites * sizeof(*Rule.pFavorites)))) {
+            Rule.Favorites = RomView_FavoriteHashes(pText, Length, Rule.pFavorites, kMaxFavorites);
+            RomView_SortHashes(Rule.pFavorites, Rule.Favorites);
+        }
+    }
+    free(pText);
+    /* This folder's own games, from the catalog already read. */
+    size_t Hashes = 0;
+    uint32_t *pHashes = FilterSet(Filter, CurrentDirectory, &Hashes);
+    const size_t Own = Catalog.Count;
+    for (size_t I = 0; Result == ESP_OK && I < Own; ++I) {
+        const RomEntry_t *pEntry = &Catalog.pEntries[I];
+        if (pEntry->Directory) continue;
+        if (Filter == kRomFilterFavorites && !pEntry->Favorite) continue;
+        if (Filter == kRomFilterSaves && !HasSave(I, pHashes, Hashes)) continue;
+        if (Filter == kRomFilterCheats && !HasCheats(I, pHashes, Hashes)) continue;
+        if (!TitleMatches(pEntry->pName, pQuery)) continue;
+        Result = AddToView(I);
+    }
+    free(pHashes);
+    /* Subfolders of an ordinary folder (not Recent, Favourites, a letter range or the cartridge). */
+    for (size_t I = 0; Result == ESP_OK && I < Own && !RecentView && !FavoritesView && !CartView && !Range.Active; ++I) {
+        const RomEntry_t *pEntry = &Catalog.pEntries[I];
+        if (!pEntry->Directory || pEntry->Recent || pEntry->Favorites || pEntry->Cart || pEntry->Range) continue;
+        char Folder[kPathSize];
+        const int FolderLength = snprintf(Folder, sizeof(Folder), "%s/%s", CurrentDirectory, pEntry->pName);
+        if (FolderLength > 0 && (size_t)FolderLength < sizeof(Folder)) Result = ViewSubfolder(Folder, &Rule, 1);
+    }
+    free(Rule.pFavorites);
+    const esp_err_t Unmount = SDCard_Unmount(pCard);
+    if (Result == ESP_OK) Result = Unmount;
+    if (Result != ESP_OK) { ResetView(); return Result; }
+    if (View.Count > 1) qsort(View.pMap, View.Count, sizeof(*View.pMap), CompareViewTitles);
+    *pCount = View.Count;
+    *pSelected = 0;
+    char Path[kPathSize];
+    for (size_t I = 0; KeepPath[0] && I < View.Count; ++I)
+        if (EntryPath(View.pMap[I], Path, sizeof(Path)) && !strcmp(Path, KeepPath)) *pSelected = I;
+    return ESP_OK;
+}
+
+static bool IsFavorite(size_t Index)
+{
+    Index = Raw(Index);
+    return Index < Catalog.Count && Catalog.pEntries[Index].Favorite;
+}
+
+/* Adds or removes the game at Index in the favourites file: written to a
+ * temporary file first, so a failed write leaves the old list in place. */
+static esp_err_t ToggleFavorite(size_t Index)
+{
+    const size_t RawIndex = Raw(Index);
+    char Path[kPathSize];
+    if (!EntryPath(RawIndex, Path, sizeof(Path)) || CartView) return ESP_ERR_INVALID_ARG;
+    sdmmc_card_t *pCard = NULL;
+    esp_err_t Result = SDCard_Mount(&pCard);
+    if (Result != ESP_OK) return Result;
+    char *pText = NULL; size_t Length = 0;
+    Result = ReadFavorites(&pText, &Length);
+    int Added = -1;
+    if (Result == ESP_OK) {
+        Added = RomView_ToggleFavorite(pText, &Length, kRomFavoritesMax, Path);
+        if (Added < 0) Result = ESP_ERR_NO_MEM;
+    }
+    if (Result == ESP_OK) {
+        static const char kTemporary[] = ROM_BROWSER_FAVORITES ".TMP";
+        FILE *pFile = fopen(kTemporary, "wb");
+        if (!pFile) Result = ESP_FAIL;
+        else {
+            const bool Written = fwrite(pText, 1, Length, pFile) == Length;
+            if (fclose(pFile) != 0 || !Written) Result = ESP_FAIL;
+        }
+        if (Result == ESP_OK) {
+            /* FAT rename does not replace an existing file. */
+            (void)remove(ROM_BROWSER_FAVORITES);
+            if (rename(kTemporary, ROM_BROWSER_FAVORITES)) Result = ESP_FAIL;
+        } else (void)remove(kTemporary);
+    }
+    free(pText);
+    const esp_err_t Unmount = SDCard_Unmount(pCard);
+    if (Result == ESP_OK) Result = Unmount;
+    if (Result == ESP_OK) Catalog.pEntries[RawIndex].Favorite = Added == 1;
+    return Result;
 }
 
 static const RomBrowserDataSource_t Source = {
@@ -586,6 +1012,7 @@ static const RomBrowserDataSource_t Source = {
     .FolderPlatform = FolderPlatform, .VideoPath = VideoPath,
     .Cheats = CheatMenu, .CloseCheats = Cheats_Close, .RomPath = RomPath,
     .StartIndex = StartIndex,
+    .SetView = SetView, .IsFavorite = IsFavorite, .ToggleFavorite = ToggleFavorite,
 };
 
 const RomBrowserDataSource_t *RomBrowser_GetDataSource(void) { return &Source; }

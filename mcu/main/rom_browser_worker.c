@@ -41,6 +41,7 @@ typedef struct {
     size_t Index;
     uint32_t Generation;
     char Name[256];
+    RomFilter_t Filter;   /* kRomActionView; Name holds the query */
 } Job_t;
 static struct {
     TaskHandle_t Task;
@@ -63,15 +64,8 @@ static struct {
 } Worker;
 static portMUX_TYPE Lock = portMUX_INITIALIZER_UNLOCKED;
 
-static esp_err_t Begin(RomBrowserAction_t Action, size_t Index)
+static esp_err_t Queue(Job_t Job)
 {
-    Job_t Job = {.Action = Action, .Index = Index};
-    if (Action == kRomActionStart)
-    {
-        const char *Name = RomBrowser_GetDataSource()->NameAt(Index);
-        if (!Name || strlen(Name) >= sizeof(Job.Name)) return ESP_ERR_INVALID_ARG;
-        strcpy(Job.Name, Name);
-    }
     portENTER_CRITICAL(&Lock);
     Job.Generation = ++Worker.Generation;
     Worker.Job = Job;
@@ -82,6 +76,26 @@ static esp_err_t Begin(RomBrowserAction_t Action, size_t Index)
     portEXIT_CRITICAL(&Lock);
     xTaskNotifyGive(Worker.Task);
     return ESP_OK;
+}
+
+static esp_err_t Begin(RomBrowserAction_t Action, size_t Index)
+{
+    Job_t Job = {.Action = Action, .Index = Index};
+    if (Action == kRomActionStart)
+    {
+        const char *Name = RomBrowser_GetDataSource()->NameAt(Index);
+        if (!Name || strlen(Name) >= sizeof(Job.Name)) return ESP_ERR_INVALID_ARG;
+        strcpy(Job.Name, Name);
+    }
+    return Queue(Job);
+}
+
+static esp_err_t BeginView(RomFilter_t Filter, const char *Query, size_t Selected)
+{
+    Job_t Job = {.Action = kRomActionView, .Index = Selected, .Filter = Filter};
+    if (Query && strlen(Query) >= sizeof(Job.Name)) return ESP_ERR_INVALID_ARG;
+    if (Query) strcpy(Job.Name, Query);
+    return Queue(Job);
 }
 
 static void Cancel(void) { (void)Begin(kRomActionClose, 0); }
@@ -262,6 +276,14 @@ static void RunJob(const Job_t *Job)
         case kRomActionParent:
             Result.Error = S->Parent(&Result.Count, &Result.Selected);
             break;
+        case kRomActionView:
+            Result.Error = S->SetView ? S->SetView(Job->Filter, Job->Name, Job->Index, &Result.Count, &Result.Selected)
+                                      : ESP_ERR_NOT_SUPPORTED;
+            break;
+        case kRomActionFavorite:
+            Result.Error = S->ToggleFavorite ? S->ToggleFavorite(Job->Index) : ESP_ERR_NOT_SUPPORTED;
+            Result.Selected = Job->Index;
+            break;
         case kRomActionStart:
             /* The prior artwork read and unmount have completed on this task. */
             free(Worker.Pixels); Worker.Pixels = NULL;
@@ -377,6 +399,7 @@ esp_err_t RomBrowserWorker_Init(void)
         .Begin = Begin, .Poll = Poll, .Cancel = Cancel,
         .RequestArt = RequestArt, .CopyArt = CopyArt,
         .RequestVideo = RequestVideo, .CopyVideo = CopyVideo, .RequestBadge = RequestBadge, .CopyBadge = CopyBadge,
+        .BeginView = BeginView,
     };
     RomBrowserUI_RegisterAsync(&Backend);
     return ESP_OK;
