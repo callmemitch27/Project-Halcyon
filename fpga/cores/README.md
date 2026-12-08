@@ -16,7 +16,8 @@ Each core directory contains only the files that differ from the shared upstream
 
 **`gb-gbc/`**
 - `src/`: changed board and emulator files. Highlights: core reload (`core_reload.sv`), USB capture removed (CDC serial kept), save-state plumbing, and an OSD line-0 prefetch fix in `mm_burst_read_to_stream.v`.
-- `savestate/rtl/`: snapshot memory and control used by native save states.
+- `src/Gameboy_MiSTer/rtl/hdma.v` and `timer.v`: upstream Gameboy_MiSTer files at `c01e0da` and `1b131a0` (PHI-synced HDMA, timer rewrite). The shared copies stay at the older versions because `../esp32t` builds its own `gb.v` against them.
+- `savestate/rtl/`: snapshot memory and control used by native save states. `snapshot_control` reports the save-state layout (`LAYOUT`, set in `emu_system_top.v`) in native status bits 11..8; bump it whenever saved core state changes, and the MCU refuses state files from another layout.
 - `src/rtl/EMU/capture_engine_lowered.v`: a Verilog netlist generated from `src/Gameboy_MiSTer/rtl/gb_savestates.vhd` and `../esp32t/src/rtl/EMU/CORE/bus_savestates.vhd` by `generate/lower_capture.py` (GHDL `--synth`, then Yosys `proc; opt; fsm`). The VHDL is the source of truth.
 
 **`game-gear/`**

@@ -26,6 +26,8 @@ The vendored core in `fpga/esp32t/src/Gameboy_MiSTer` matches upstream `44f43d5`
 
 **Risks:** merge conflicts in `gb.v`, `sprites.v` and `video.v`, which ModRetro and Magic Trick both modified; timing closure; games that relied on old inaccuracies; flash-cart timing.
 
+**Status (2026-12-08):** picks 1, 2, 5 and 7 are on branch `halcyon/gb-core-mister-picks` with a save-state layout version (now 3); pick 4 touches only the vendored `sgb.v`, which no build uses; picks 3 (Workboy only) and 6 (bug not present: this tree never took upstream's 16-bit OAM) need nothing. Lint only. Next: Gowin build with utilisation and timing reports, then the gate below.
+
 **Gate for each pick:** Blargg (cpu_instrs, instr_timing, mem_timing, dmg_sound/cgb_sound), Mooneye acceptance, dmg-acid2, cgb-acid2, then a fixed game list (Link's Awakening DX, Pokémon Crystal with RTC, Super Mario Land 2, Wario Land 3, Tetris DX, one EverDrive cart). Ship as an opt-in core until it passes.
 
 ## 2. Game browser overhaul (MCU only)
