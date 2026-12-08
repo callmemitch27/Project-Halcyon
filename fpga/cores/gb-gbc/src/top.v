@@ -1230,6 +1230,22 @@ module top #(parameter ISSIMU=0)
         .allowed(!virtual_enable_g && !virtual_start_pending_g && !cart_maintenance_request_g && !core_reload_hold_g),
         .request(gg_cheat_request),.payload(gg_cheat_payload),.status(gg_cheat_status_g),
         .code_x(gg_code_h),.clear_x(gg_clear_h));
+    // Wireless link cable (docs/link-cable.md): ESP32 commands and link-port
+    // events between the system monitor (gClk) and the core's link.v (hClk).
+    wire        link_g_cmd_valid;
+    wire  [7:0] link_g_cmd, link_g_cmd_byte;
+    wire        link_g_ev_valid, link_g_ev_taken;
+    wire  [2:0] link_g_ev_type;
+    wire  [7:0] link_g_ev_byte;
+    wire [22:0] link_h_net_ctl;
+    wire [14:0] link_h_net_sts;
+    link_net_cdc u_link_net_cdc(
+        .gclk(gClk), .g_reset(~lock_o), .hclk(hClk), .h_reset(~lock_o),
+        .g_cmd_valid(link_g_cmd_valid), .g_cmd(link_g_cmd), .g_cmd_byte(link_g_cmd_byte),
+        .g_ev_valid(link_g_ev_valid), .g_ev_type(link_g_ev_type), .g_ev_byte(link_g_ev_byte),
+        .g_ev_taken(link_g_ev_taken),
+        .h_net_ctl(link_h_net_ctl), .h_net_sts(link_h_net_sts));
+
     emu_system_top u_emu_system_top(
         .gg_code_h(gg_code_h),.gg_clear_h(gg_clear_h),
         .state_gclk(gClk),.state_greset(~lock_o),.state_request_g(state_request_g),
@@ -1320,6 +1336,8 @@ module top #(parameter ISSIMU=0)
         .LINK_CLK_DIR_LV(LINK_CLK_DIR_LV),
         .LINK_IN(LINK_IN),
         .LINK_OUT(LINK_OUT),
+        .link_net_ctl(link_h_net_ctl),
+        .link_net_sts(link_h_net_sts),
 
         .lcd_on_int(lcd_on_int),
         .lcd_off_overwrite(lcd_off_overwrite),
@@ -1534,6 +1552,9 @@ module top #(parameter ISSIMU=0)
 
     system_monitor u_system_monitor(
         .gg_cheat_request(gg_cheat_request), .gg_cheat_payload(gg_cheat_payload),
+        .link_cmd_valid(link_g_cmd_valid), .link_cmd(link_g_cmd), .link_cmd_byte(link_g_cmd_byte),
+        .link_ev_valid(link_g_ev_valid), .link_ev_type(link_g_ev_type), .link_ev_byte(link_g_ev_byte),
+        .link_ev_taken(link_g_ev_taken),
         .appear_off(appear_off),
         .VERSION_DET(VERSION_DET),
         .POWERED_BY_LIPO(),

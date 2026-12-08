@@ -21,6 +21,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "fw.h"
+#include "wifi_link.h"
 #include "osd.h"
 #include "pwrmgr.h"
 #include "player_num.h"
@@ -558,6 +559,11 @@ static void ProcessMessage(const RxMsg_t *const pMsg)
             break;
         case kRxCmd_CartStream:
             CartBulk_OnStreamEvent(pMsg->Payload, pMsg->Len);
+            break;
+        case kRxCmd_LinkEvent:
+#ifdef CONFIG_CHROMAGIC_WIFI_FILES
+            WifiLink_OnFpgaEvent(pMsg->Payload, pMsg->Len);
+#endif
             break;
         default:
             ESP_LOGE(TAG, "Unknown cmd: %d", pMsg->Addr);

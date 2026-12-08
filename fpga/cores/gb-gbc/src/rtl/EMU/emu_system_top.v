@@ -90,6 +90,8 @@ module emu_system_top
     output              LINK_CLK_DIR_LV,
     input               LINK_IN,
     output              LINK_OUT,
+    input   [22:0]      link_net_ctl,   // wireless link cable (link.v, hclk)
+    output  [14:0]      link_net_sts,
 
     output [15:0]       left,
     output [15:0]       right,
@@ -598,6 +600,8 @@ module emu_system_top
         .serial_clk_out(serial_clk_out),
         .serial_data_in(serial_data_in),
         .serial_data_out(serial_data_out),
+        .link_net_ctl(link_net_ctl),
+        .link_net_sts(link_net_sts),
 
         // savestates
         .increaseSSHeaderCount(1'd1),

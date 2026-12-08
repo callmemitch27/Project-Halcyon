@@ -1,4 +1,5 @@
 #include "wifi_files_ui.h"
+#include "link_cable_ui.h"
 #include "native_state_ui.h"
 #include "osd_default.h"
 
@@ -563,6 +564,16 @@ static void CreateMenuSystem(lv_obj_t *const pScreen)
         },
     };
     if (Tab_AddItem(pList, &WifiFiles, pScreen) != kOSD_Result_Ok) return;
+
+    static TabItem_t LinkCable = {
+        .Widget = {
+            .Name = "LINK CABLE",
+            .fnDraw = LinkCableUI_Draw,
+            .fnOnButton = LinkCableUI_OnButton,
+            .fnOnTransition = LinkCableUI_OnTransition,
+        },
+    };
+    if (Tab_AddItem(pList, &LinkCable, pScreen) != kOSD_Result_Ok) return;
 #endif
 
     static TabItem_t StartUp = {

@@ -259,6 +259,37 @@ static bool WifiJoin(const char *Name,const char *Password)
 { snprintf(JoinedSSID,sizeof(JoinedSSID),"%s",Name); snprintf(JoinedPassword,sizeof(JoinedPassword),"%s",Password); return strlen(Password)>=8; }
 static void WifiToggle(bool Enabled) { WifiEnabled = Enabled; }
 static void WifiSnapshot(WifiFilesStatus *Out) { *Out = WifiStatus; }
+#include "link_cable_ui.h"
+static LinkCableStatus LinkStatus;
+static unsigned LinkToggles;
+static void LinkToggle(bool Enable) { ++LinkToggles; LinkStatus.On = Enable; }
+static void LinkSnapshot(LinkCableStatus *Out) { *Out = LinkStatus; }
+static void TestLinkCable(lv_obj_t *Screen) {
+    const char *T, *I, *F;
+    LinkCableStatus S = {0};
+    LinkCableUI_Lines(&S, &T, &I, &F);
+    assert(!strcmp(T, "LINK OFF") && !strcmp(I, "CABLE PORT") && !strcmp(F, "A: TURN ON"));
+    S.On = true; LinkCableUI_Lines(&S, &T, &I, &F);
+    assert(!strcmp(T, "LINK ON") && !strcmp(I, "JOINING WI-FI") && !strcmp(F, "A: TURN OFF"));
+    S.Router = true; LinkCableUI_Lines(&S, &T, &I, &F); assert(!strcmp(I, "PLAY GB GAME"));
+    S.Port = true; LinkCableUI_Lines(&S, &T, &I, &F); assert(!strcmp(I, "LOOKING..."));
+    S.Linked = true; LinkCableUI_Lines(&S, &T, &I, &F); assert(!strcmp(I, "LINKED"));
+    LinkCableUI_Register(LinkToggle, LinkSnapshot);
+    strcpy(LinkStatus.Message, "SET UP WI-FI FIRST");
+    LinkCableUI_Draw(Screen);
+    lv_obj_update_layout(Screen);
+    assert(Text(Screen, "LINK OFF") && Text(Screen, "SET UP WI-FI FIRST") && Text(Screen, "A: TURN ON"));
+    LinkCableUI_OnButton(kButton_B, kButtonState_Pressed, NULL); assert(LinkToggles == 0);
+    LinkCableUI_OnButton(kButton_A, kButtonState_Pressed, NULL); assert(LinkToggles == 1 && LinkStatus.On);
+    LinkStatus.Router = LinkStatus.Port = LinkStatus.Linked = true;
+    strcpy(LinkStatus.Partner, "192.168.1.20");
+    LinkCableUI_Draw(Screen);
+    lv_obj_update_layout(Screen);
+    assert(Text(Screen, "LINKED") && Text(Screen, "192.168.1.20") && Text(Screen, "A: TURN OFF"));
+    LinkCableUI_OnButton(kButton_A, kButtonState_Pressed, NULL); assert(LinkToggles == 2 && !LinkStatus.On);
+    LinkCableUI_OnTransition(NULL);
+    assert(!Text(Screen, "LINK ON") && !Text(Screen, "LINK OFF"));
+}
 #include "native_state_ui.h"
 static NativeStateView StateView;
 static unsigned StateSaves, StateLoads, StateSlot;
@@ -992,6 +1023,7 @@ int main(void) {
     assert(!WifiFilesUI_HandlesButton(kButton_Up) && !WifiFilesUI_HandlesButton(kButton_Right));
     /* Leaving Wi-Fi must not touch SD/art/preview/launch while its lease is held. */
     WifiFilesUI_OnTransition(NULL);
+    TestLinkCable(Screen);
     unsigned BeforeWifiOpens=Opens,BeforeWifiStarts=Starts,BeforeWifiArts=ArtRequests;
     DrawScreen(&Menu,Screen);
     assert(Text(Screen,"WI-FI ACTIVE\nTURN WI-FI OFF TO PLAY"));

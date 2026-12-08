@@ -1,6 +1,7 @@
 #include "wifi_files.h"
 #include "lynx_step.h"
 #include "core_switch.h"
+#include "wifi_link.h"
 #define LYNX_HEAP(Tag) LYNX_STEP("%s heap=%u min=%u largest=%u", Tag, (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT), \
     (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT))
 #include "wifi_files_ui.h"
@@ -745,6 +746,7 @@ static void Start(void)
         Message("PLAY A GB GAME FIRST");
         return;
     }
+    if (WifiLink_IsActive()) { Message("TURN LINK CABLE OFF"); return; }
     portENTER_CRITICAL(&Lock);
     if(Status.Busy)
     {

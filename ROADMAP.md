@@ -65,7 +65,10 @@ Physical cartridges stay at 1x: bus timing at 2x is unsafe, and 4x for CGB doubl
 
 ## 5. Wireless link cable
 
-Base on Shiny Relay's CWL2 protocol (`docs/PROTOCOL.md` in Shiny Relay): a small FPGA link-port bridge plus the ESP32 link task. This is the largest item and goes last, after items 1 to 4 show how much FPGA and RAM headroom remains. Being protocol-compatible with Shiny Relay lets a Halcyon Chromatic link with a Shiny Relay one.
+Base on Shiny Relay's CWL2 protocol (`docs/PROTOCOL.md` in Shiny Relay): a small FPGA link-port bridge plus the ESP32 link task. Being protocol-compatible with Shiny Relay lets a Halcyon Chromatic link with a Shiny Relay one.
+
+- ~~LAN link (FPGA bridge in the GB/GBC core, ESP32 link task, SYSTEM > LINK CABLE)~~: written and simulated, see `docs/link-cable.md`. Still to do: a Gowin build with a utilisation report and clean timing, then a two-unit hardware test (Pokemon trade and battle, Tetris, a Shiny Relay unit as the partner).
+- Later, if there is room: ESP-NOW (no router), Shiny Relay's internet relay, send-ahead.
 
 ## Done
 

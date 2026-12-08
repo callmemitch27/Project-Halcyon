@@ -9,6 +9,15 @@ module system_monitor(
     output reload_n, reload_hold,
     output gg_cheat_request,
     output [47:0] gg_cheat_payload,
+    // Wireless link cable (link_net_cdc.v): commands on UART address 0x13,
+    // events on TX channel 14.
+    output              link_cmd_valid,
+    output      [7:0]   link_cmd,
+    output      [7:0]   link_cmd_byte,
+    input               link_ev_valid,
+    input       [2:0]   link_ev_type,
+    input       [7:0]   link_ev_byte,
+    output              link_ev_taken,
     input               clk,
     input               reset,
     input               BTN_A,
@@ -88,7 +97,7 @@ module system_monitor(
     wire    [6:0]   rx_address;
     wire    [79:0]  rx_data;
     wire            rx_data_val;
-    localparam integer NUM_CH = 14;
+    localparam integer NUM_CH = 15;
     wire [$clog2(NUM_CH)-1:0] tx_channel;
     wire write_done;
 
@@ -590,8 +599,22 @@ module system_monitor(
 
     wire [9:0] maintenance_stock_mask =
         {{7{~cart_session_active}}, 1'b1, {2{~cart_session_active}}};
+    // Wireless link cable: request the channel once per event and hold it in
+    // link_net_cdc until the packet is sent (link_ev_taken).
+    reg link_ev_req_sent = 1'b0;
+    always @(posedge clk or posedge reset)
+        if (reset)
+            link_ev_req_sent <= 1'b0;
+        else if (link_ev_taken)
+            link_ev_req_sent <= 1'b0;
+        else if (link_ev_valid)
+            link_ev_req_sent <= 1'b1;
+    wire link_ev_req = link_ev_valid & ~link_ev_req_sent;
+    assign link_ev_taken = write_done && (tx_channel == 14) && link_ev_req_sent;
+
     wire [NUM_CH-1:0] channelsNewDataValid =
     {
+        link_ev_req,
         cart_stream_event_new,
         audio_snapshot_new,
         audio_snapshot_new,
@@ -616,6 +639,7 @@ module system_monitor(
                               (tx_channel == 11) ? 8'd10 :
                               (tx_channel == 12) ? 8'd10 :
                               (tx_channel == 13) ? 8'd1 :
+                              (tx_channel == 14) ? 8'd2 : // link cable event
                               8'd1;
 
     wire [7:0] tx_bytepos;
@@ -678,6 +702,7 @@ module system_monitor(
                 endcase
             13: if (tx_bytepos == 0)
                 tx_senddata = cart_stream_event_sequence;
+            14: tx_senddata = (tx_bytepos == 0) ? {5'd0, link_ev_type} : link_ev_byte;
             default: tx_senddata = 8'd0;
         endcase
     end
@@ -740,4 +765,8 @@ module system_monitor(
     // RAM cheat codes from the MCU (UART 0x12), as in the Game Gear core.
     assign gg_cheat_request = rx_data_val && rx_address==7'h12 && rx_length==6;
     assign gg_cheat_payload = rx_data[47:0];
+    // Wireless link cable command [cmd, byte] (UART 0x13).
+    assign link_cmd_valid = rx_data_val && rx_address==7'h13 && rx_length==2;
+    assign link_cmd       = rx_data[15:8];
+    assign link_cmd_byte  = rx_data[7:0];
 endmodule
