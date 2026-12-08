@@ -16,9 +16,14 @@ Each core directory contains only the files that differ from the shared upstream
 
 **`gb-gbc/`**
 - `src/`: changed board and emulator files. Highlights: core reload (`core_reload.sv`), USB capture removed (CDC serial kept), save-state plumbing, and an OSD line-0 prefetch fix in `mm_burst_read_to_stream.v`.
-- `src/Gameboy_MiSTer/rtl/hdma.v` and `timer.v`: upstream Gameboy_MiSTer files at `c01e0da` and `1b131a0` (PHI-synced HDMA, timer rewrite). The shared copies stay at the older versions because `../esp32t` builds its own `gb.v` against them.
-- `savestate/rtl/`: snapshot memory and control used by native save states. `snapshot_control` reports the save-state layout (`LAYOUT`, set in `emu_system_top.v`) in native status bits 11..8; bump it whenever saved core state changes, and the MCU refuses state files from another layout.
+- `savestate/rtl/`: snapshot memory and control used by native save states.
 - `src/rtl/EMU/capture_engine_lowered.v`: a Verilog netlist generated from `src/Gameboy_MiSTer/rtl/gb_savestates.vhd` and `../esp32t/src/rtl/EMU/CORE/bus_savestates.vhd` by `generate/lower_capture.py` (GHDL `--synth`, then Yosys `proc; opt; fsm`). The VHDL is the source of truth.
+
+**`gb-gbc-next/`** (Halcyon, opt-in, experimental)
+- The `gb-gbc` core plus upstream [Gameboy_MiSTer](https://github.com/MiSTer-devel/Gameboy_MiSTer) fixes (`460addc`, `179ec75`, `c01e0da`, `1b131a0`): HDMA end at `$FFFF`, boot ROM unmapped by FF50 bit 0, OAM DMA and HDMA on a PHI clock synced to the CPU, timer rewrite with the APU frame sequencer clocked from DIV. SD (virtual) cartridge waits are kept.
+- Holds only the files it changes: `src/rtl/EMU/CORE/{gb.v,video.v,gbc_snd.vhd}`, `src/rtl/EMU/emu_system_top.v`, `src/Gameboy_MiSTer/rtl/{hdma.v,timer.v,reg_savestates.vhd}` and `savestate/rtl/snapshot_control.sv`. Its `sources.tcl` and `build.tcl` take everything else from `../gb-gbc` and `../../esp32t` by relative path, so the default `gb-gbc` build and the shared files are unchanged.
+- Builds `halcyon-gb-gbc-next.fs` for slot `0x000000` (same next-boot address as `gb-gbc`). It replaces the stock GB/GBC core only when chosen in the installer.
+- Save states: `snapshot_control` reports a state layout (`LAYOUT`, set in `emu_system_top.v`, this core 3) in native status bits 11..8; the stock core reports 0. The MCU writes the layout into the state file header and refuses a state from the other core, so states never cross between them. Bump `LAYOUT` whenever saved core state changes.
 
 **`game-gear/`**
 - `gg_system.v` and `generated/video.v`: Verilog netlists generated from the SMS_MiSTer VHDL in `vendor/SMS_MiSTer/rtl` by `generate/build_sim.py`, using GHDL with the adapters in `generate/rtl`. The Game Gear cheat hook was then added by `generate/integrate_gg_cheats.py`, and the PSG clock and cartridge RAM size were changed by hand as recorded in `generate/psg-clock-and-cart-ram.patch`. Source-location comments in the netlists point at the corresponding VHDL file; line numbers refer to GHDL's preprocessed copies.
@@ -37,6 +42,8 @@ The released images were built with Gowin EDA **V1.9.12.04**. You need your own 
 ```sh
 gw_sh build.tcl
 ```
+
+The opt-in GB/GBC core builds the same way from `gb-gbc-next/` (`cd gb-gbc-next && gw_sh build.tcl`).
 
 The bitstream lands in `impl/pnr/`. Write the GB/GBC image at flash offset `0x000000` and the Game Gear image at `0x100000`. The MCU firmware for these cores is in [`../../mcu`](../../mcu). FPGA and MCU must be installed as a matched pair.
 

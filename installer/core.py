@@ -16,6 +16,12 @@ IMAGES = {
     'fpga_lynx': ('magic-trick-lynx.fs', '9dc68edd11b90f21625764439e84c81f8eee1f69485b16faabbaf0b3653d9518'),
     'fpga_chromagic': ('chromagic-1.0.1-fpga.fs', '79791d915060a9898c9be6adc7ab22f298cbea9619c6bb765b8667db62c337a2'),
 }
+# Images the installer can use only when the download bundles them. 'fpga_gb_next' is the opt-in
+# Halcyon GB/GBC core (fpga/cores/gb-gbc-next), written to slot 0 in place of 'fpga_gb'. Its
+# digest stays None until a Gowin build of it is bundled; until then it is never offered.
+OPTIONAL_IMAGES = {
+    'fpga_gb_next': ('halcyon-gb-gbc-next.fs', None),
+}
 TABLE_OFFSET = 0x8000
 STOCK_APP = (0x10000, 0x100000)
 THREE_SYSTEMS_APP = (0x260000, 0x1A0000)
@@ -57,15 +63,37 @@ KNOWN_RUNNING_FPGA = re.compile(r'18\.\d+|50\.[1234]')
 
 def image(key):
     """Return the path of a bundled image after checking its SHA-256."""
-    name, digest = IMAGES[key]
+    name, digest = IMAGES[key] if key in IMAGES else OPTIONAL_IMAGES[key]
     path = FIRMWARE_DIR / name
-    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+    if digest is None or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
         raise ValueError(f'Bundled firmware {name} is missing or damaged. Extract the complete download. Nothing was written.')
     return path
 
 
 def check_images(keys=None):
     return {k: image(k) for k in (keys or IMAGES)}
+
+
+def bundled(key):
+    """True if an optional image is in this download and intact."""
+    try:
+        image(key)
+        return True
+    except ValueError:
+        return False
+
+
+def gb_core_key(gb_next=False):
+    """The image written to the Game Boy slot (0): the stock core, or the opt-in next core."""
+    if not gb_next:
+        return 'fpga_gb'
+    if not bundled('fpga_gb_next'):
+        raise ValueError('This download has no experimental GB/GBC core. Nothing was written.')
+    return 'fpga_gb_next'
+
+
+def digest(key):
+    return (IMAGES[key] if key in IMAGES else OPTIONAL_IMAGES[key])[1]
 
 
 def is_chromatic(vid, pid):
@@ -234,7 +262,7 @@ def parse_core_record(flash):
             if re.fullmatch(r'0x[0-9a-f]{6}', k) and isinstance(v, str) and re.fullmatch(r'[0-9a-f]{64}', v)}
 
 
-def fpga_plan(layout, running, record):
+def fpga_plan(layout, running, record, gb_key='fpga_gb'):
     """Which FPGA writes an install needs:
     (write ChroMagic first, write Game Gear, write NES, write Lynx, write Game Boy)."""
     multiboot_in_slot0 = layout == 'three-systems' or (running is not None and running.get('fpga', '').startswith('50.'))
@@ -242,7 +270,7 @@ def fpga_plan(layout, running, record):
     gg_current = trusted and record.get(SLOT_GG) == IMAGES['fpga_gg'][1]
     lynx_current = trusted and record.get(SLOT_LYNX) == IMAGES['fpga_lynx'][1]
     nes_current = trusted and record.get(SLOT_NES) == IMAGES['fpga_nes'][1]
-    gb_current = trusted and record.get(SLOT_GB) == IMAGES['fpga_gb'][1]
+    gb_current = trusted and record.get(SLOT_GB) == digest(gb_key)
     write_gg = not gg_current
     write_lynx = not lynx_current
     write_nes = not nes_current
@@ -621,10 +649,13 @@ def confirm(expected, log, sleep, window=CONFIRM_WINDOW):
     raise NoVersionAnswer(message) if after is None else ValueError(message)
 
 
-def install(port, backup_dir, log, sleep=time.sleep):
-    """Install or upgrade Magic Trick 1.0 beta (MCU, both FPGA cores, partition table)."""
-    files, running = preconditions(port, log, ['mcu', 'table_three_systems', 'fpga_gb', 'fpga_gg', 'fpga_nes',
+def install(port, backup_dir, log, sleep=time.sleep, gb_next=False):
+    """Install or upgrade Magic Trick 1.0 beta (MCU, both FPGA cores, partition table).
+    gb_next writes the opt-in next GB/GBC core to slot 0 instead of the stock one (bundled builds only)."""
+    gb_key = gb_core_key(gb_next)
+    files, running = preconditions(port, log, ['mcu', 'table_three_systems', gb_key, 'fpga_gg', 'fpga_nes',
                                                'fpga_lynx', 'fpga_chromagic'])
+    files['fpga_gb'] = files[gb_key]   # the window's progress step stays 'fpga_gb' for either core
     s = Session(port, backup_dir, log, 'install', sleep)
     data, layout, app = s.backup()
     port = s.port   # can change if the backup had to restart the FPGA
@@ -632,9 +663,9 @@ def install(port, backup_dir, log, sleep=time.sleep):
     # slot 1 is partly erased the engine keeps reading it and blocks further flash access,
     # so slot 1 must only be written while a non-multiboot image is in slot 0 (fpga_plan).
     record = parse_core_record(data) if layout == 'three-systems' else {}
-    temporary, write_gg, write_nes, write_lynx, write_gb = fpga_plan(layout, running, record)
+    temporary, write_gg, write_nes, write_lynx, write_gb = fpga_plan(layout, running, record, gb_key)
     s.checkpoint('fpga_planned', core_record=record, write_chromagic=temporary, write_gg=write_gg, write_nes=write_nes,
-                 write_lynx=write_lynx, write_gb=write_gb)
+                 write_lynx=write_lynx, write_gb=write_gb, gb_core=gb_key)
     emit('plan', steps=['check', 'backup', 'mcu'] + (['fpga_chromagic'] if temporary else []) +
          (['fpga_gg'] if write_gg else []) + (['fpga_nes'] if write_nes else []) +
          (['fpga_lynx'] if write_lynx else []) +
@@ -649,15 +680,16 @@ def install(port, backup_dir, log, sleep=time.sleep):
     write_and_verify(port, THREE_SYSTEMS_APP[0], files['mcu'], log)
     s.checkpoint('mcu_verified')
 
+    gb_label = 'Game Boy / Game Boy Color' + (' (experimental)' if gb_next else '')
     # 2. FPGA: Game Gear and Lynx slots first (never booted at power-on), Game Boy slot 0 last.
     steps = ([('fpga_chromagic', SLOT_GB, 'temporary ChroMagic')] if temporary else []) + \
             ([('fpga_gg', SLOT_GG, 'Game Gear')] if write_gg else []) + \
             ([('fpga_nes', SLOT_NES, 'NES')] if write_nes else []) + \
             ([('fpga_lynx', SLOT_LYNX, 'Atari Lynx')] if write_lynx else []) + \
-            ([('fpga_gb', SLOT_GB, 'Game Boy / Game Boy Color')] if write_gb else [])
+            ([('fpga_gb', SLOT_GB, gb_label)] if write_gb else [])
     for slot, label, writing in ((SLOT_GG, 'Game Gear', write_gg), (SLOT_NES, 'NES', write_nes),
                                  (SLOT_LYNX, 'Atari Lynx', write_lynx),
-                                 (SLOT_GB, 'Game Boy / Game Boy Color', write_gb)):
+                                 (SLOT_GB, gb_label, write_gb)):
         if not writing:
             log(f'The {label} FPGA core on your Chromatic is already this version. Skipping it.')
     keep = {slot: digest for slot, digest in record.items()
@@ -681,7 +713,7 @@ def install(port, backup_dir, log, sleep=time.sleep):
 
     if steps:
         port = reconnect_after_fpga(log, sleep)
-        port = write_record(port, s.folder, {SLOT_GB: IMAGES['fpga_gb'][1], SLOT_GG: IMAGES['fpga_gg'][1],
+        port = write_record(port, s.folder, {SLOT_GB: digest(gb_key), SLOT_GG: IMAGES['fpga_gg'][1],
                                       SLOT_NES: IMAGES['fpga_nes'][1], SLOT_LYNX: IMAGES['fpga_lynx'][1]}, log)
         s.checkpoint('core_record_written')
     # 3. Partition table last: this switches the MCU to the new application.

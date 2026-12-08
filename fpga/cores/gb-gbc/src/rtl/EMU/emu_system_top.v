@@ -427,10 +427,7 @@ module emu_system_top
     wire state_supported=virtual_enable && virtual_initialized &&
        (virtual_mapper_select==1 || virtual_mapper_select==4 ||
         (virtual_mapper_select==3 && !virtual_mbc30)); // MBC30 (64 KiB RAM) untested
-    // State layout 2: MiSTer core picks (HDMA target, PHI-synced DMA/HDMA) changed
-    // the saved register words. Layout 3: timer rewrite and APU frame sequencer.
-    // Bump LAYOUT whenever saved core state changes.
-    snapshot_control #(.LAYOUT(4'd3)) state_control(
+    snapshot_control state_control(
       .gclk(state_gclk),.greset(state_greset),.hclk(hclk),.hreset(~reset_n),
       .request_g(state_request_g),.load_g(state_load_g),.import_g(state_import_g),.busy_g(state_busy_g),.status_g(state_status_g),
       .enabled_h(virtual_enable),.reset_core_h(gbreset_effective),.supported_h(state_supported),
