@@ -45,3 +45,5 @@ installer/.tool-build/
 
 # Local MCU builds
 mcu/build-*/
+# Claude Code worktrees
+.claude/
