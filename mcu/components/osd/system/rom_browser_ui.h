@@ -34,11 +34,23 @@ typedef struct RomBrowserDataSource {
     esp_err_t (*SetView)(RomFilter_t Filter, RomSort_t Sort, const char *Query, size_t Selected, size_t *pCount, size_t *pSelected);
     bool (*IsFavorite)(size_t Index);
     esp_err_t (*ToggleFavorite)(size_t Index);
+    /* Halcyon: Continue card and the in-game quick sheet (all optional).
+     * LastGame runs on the UI task (no SD access): the last game's title,
+     * whether it is the game running now, and whether it has an automatic
+     * save state (slot A) to resume from. The rest run on the worker. */
+    bool (*LastGame)(char *Title, size_t Size, bool *Running, bool *Auto);
+    esp_err_t (*Continue)(void);
+    esp_err_t (*ContinueAuto)(void);   /* start the last game, then load slot A */
+    void (*Resume)(void);          /* UI task: close the menu, back to the running game. */
+    esp_err_t (*StopGame)(void);
+    bool (*CanStop)(void);         /* UI task: false where stopping a game is unsafe */
+    esp_err_t (*ActiveCheats)(CheatView_t *View);
 } RomBrowserDataSource_t;
 
 typedef enum {
     kRomActionOpen, kRomActionEnter, kRomActionParent, kRomActionStart, kRomActionClose,
     kRomActionView, kRomActionFavorite,   /* Halcyon; must stay before the cheat actions */
+    kRomActionContinue, kRomActionStop, kRomActionActiveCheats, kRomActionContinueAuto,   /* Halcyon */
     kRomActionCheatsOpen, kRomActionCheatsView, kRomActionCheatsToggle, kRomActionCheatsDisableAll
 } RomBrowserAction_t;
 typedef struct {
@@ -79,3 +91,15 @@ void RomBrowserUI_SetError(esp_err_t Error);
 void RomBrowserUI_SetErrorText(const char *pDetail);
 
 bool RomBrowserUI_HasPickerFocus(void);
+/* Halcyon quick sheet: the Games tab, when it next draws, closes the running
+ * game (saving it) or opens the running game's cheat list. */
+void RomBrowserUI_RequestQuit(void);
+void RomBrowserUI_RequestActiveCheats(void);
+/* The library opens on the systems, not the Continue card (quick sheet's All games). */
+void RomBrowserUI_RequestBrowse(void);
+/* Close the menu and return to the running game (no-op without a data source hook). */
+void RomBrowserUI_Resume(void);
+/* True with the title when an SD game is running (the quick sheet's cue). */
+bool RomBrowserUI_RunningGame(char *Title, size_t Size);
+/* Whether the running game can be quit to the library (not on every core). */
+bool RomBrowserUI_CanQuit(void);

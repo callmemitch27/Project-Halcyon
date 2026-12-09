@@ -18,6 +18,12 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 - **Favourites:** star any game; each system gets a Favourites folder listing them, wherever they live on the card.
 - **Fix:** folders with 600+ games no longer fail with TOO MANY GAMES HERE.
 
+**Menus and save states**
+- **Continue card:** the games library opens on the last game you played. A plays it; while it is running, A goes back to it.
+- **Quick sheet:** pressing Menu during a game opens a short list first: Resume, Save State, Load State, All Games (switch game without quitting), Cheats and Quit Game. B shows the full menu.
+- **Slot A (automatic save state):** saved for you when you quit or switch game. Start on the Continue card picks up exactly where you left off; A starts from the game's own save instead. Slots 1 and 2 stay manual.
+- Quit is off on the Atari Lynx and NES cores (it froze the screen there); use All Games to switch.
+
 **Build and install**
 - Builds with ESP-IDF v5.3 and carries its own version (`halcyon-0.1.0`, shown on the Status screen).
 - `installer/halcyon_mcu.py` installs a Halcyon build on a Chromatic already running Magic Trick 1.0: verified backup first, then the MCU app only.

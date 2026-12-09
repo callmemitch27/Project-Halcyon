@@ -356,6 +356,18 @@ static void SetActive(bool Value)
     }
 }
 
+bool VirtualCart_ActiveRomPath(char *pPath, size_t Size)
+{
+    if (!pPath || !Size) return false;
+    portENTER_CRITICAL(&StateLock);
+    const size_t Length = Active ? strnlen(ActiveRomPath, sizeof(ActiveRomPath)) : 0;
+    const bool Fits = Length && Length < Size;
+    if (Fits) { memcpy(pPath, ActiveRomPath, Length); pPath[Length] = '\0'; }
+    portEXIT_CRITICAL(&StateLock);
+    if (!Fits) pPath[0] = '\0';
+    return Fits;
+}
+
 bool VirtualCart_IsActive(void)
 {
     bool Value;
@@ -2358,7 +2370,19 @@ esp_err_t VirtualCart_Start(const char *pPath)
 
 esp_err_t VirtualCart_Stop(void)
 {
-    if (!SetRunning(true)) return ESP_ERR_INVALID_STATE;
+    /* Halcyon: a game that writes its save often keeps the background save
+     * busy; wait for it (up to 5 s) instead of failing the quit. */
+    bool Acquired = false;
+    for (unsigned Wait = 0; Wait < 500 && !(Acquired = SetRunning(true)); ++Wait)
+    {
+        portENTER_CRITICAL(&StateLock);
+        /* Only the background save is waited for: never a load or a state action. */
+        const bool Blocked = LoadRequested || StateUncertain || NativeRequested || !AutosaveRunning;
+        portEXIT_CRITICAL(&StateLock);
+        if (Blocked) break;
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    if (!Acquired) { printf("VIRTUAL_CART_STOP result=busy\n"); return ESP_ERR_INVALID_STATE; }
 
     esp_err_t Result = ESP_OK;
     sdmmc_card_t *pCard = NULL;
@@ -2408,6 +2432,7 @@ Cleanup:
         }
     }
     (void)SetRunning(false);
+    printf("VIRTUAL_CART_STOP result=%s\n", esp_err_to_name(Result));
     return Result;
 }
 

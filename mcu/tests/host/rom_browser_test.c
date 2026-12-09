@@ -8,6 +8,9 @@
 #include "sd_card.h"
 #include "recent_games.h"
 #include "play_counts.h"
+#include "last_game.h"
+#include "core_switch.h"
+#include <strings.h>
 
 static RomBrowserDataSource_t Source;
 static RecentGames_t History[3];
@@ -37,6 +40,64 @@ esp_err_t VirtualCart_Start(const char *pPath) {
     assert(!Mounted && Mounts == Unmounts);
     ++Starts; snprintf(StartedPath, sizeof(StartedPath), "%s", pPath);
     return ESP_OK;
+}
+/* Halcyon: the last game and the running game, for Continue and the quick sheet. */
+static char LastPath[320], ActivePath[320];
+static unsigned Stops;
+static CoreSystem_t Core = kCoreSystem_GB;
+bool CoreSwitch_IsCore(CoreSystem_t System) { return System == Core; }
+esp_err_t LastGame_Read(char Path[LAST_GAME_PATH_SIZE]) {
+    snprintf(Path, LAST_GAME_PATH_SIZE, "%s", LastPath);
+    return LastPath[0] ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+bool VirtualCart_IsActive(void) { return ActivePath[0] != '\0'; }
+bool VirtualCart_ActiveRomPath(char *pPath, size_t Size) {
+    snprintf(pPath, Size, "%s", ActivePath);
+    return ActivePath[0] != '\0';
+}
+esp_err_t VirtualCart_Stop(void) { ++Stops; ActivePath[0] = '\0'; return ESP_OK; }
+/* Slot A (auto save state). */
+static unsigned AutoSaves; static char AutoSaved[320], AutoPending[320];
+esp_err_t AutoState_Save(void) { ++AutoSaves; snprintf(AutoSaved, sizeof(AutoSaved), "%s", ActivePath); return ESP_OK; }
+bool AutoState_Has(const char *Path) { return Path && AutoSaved[0] && !strcmp(Path, AutoSaved); }
+esp_err_t AutoState_SetPendingLoad(const char *Path) { snprintf(AutoPending, sizeof(AutoPending), "%s", Path); return ESP_OK; }
+void AutoState_ClearPendingLoad(void) { AutoPending[0] = '\0'; }
+static void TestContinue(void) {
+    char Title[64]; bool Running = true; CheatView_t View;
+    LastPath[0] = ActivePath[0] = '\0';
+    assert(!Source.LastGame(Title, sizeof(Title), &Running, NULL) && !Running);
+    assert(Source.Continue() == ESP_ERR_NOT_FOUND);
+    /* Nothing running: Continue starts the last game. */
+    strcpy(LastPath, "/sdcard/CHROMAGIC/BACKUPS/GB/Alpha (USA).gb");
+    assert(Source.LastGame(Title, sizeof(Title), &Running, NULL) && !Running && strcasestr(Title, "alpha"));
+    unsigned Before = Starts;
+    assert(Source.Continue() == ESP_OK && Starts == Before + 1 && !strcmp(StartedPath, LastPath));
+    /* A game running: the card names it, and Continue goes back to it without a restart. */
+    strcpy(ActivePath, "/sdcard/CHROMAGIC/BACKUPS/GB/Beta.gb");
+    assert(Source.LastGame(Title, sizeof(Title), &Running, NULL) && Running && strcasestr(Title, "beta"));
+    Before = Starts;
+    assert(Source.Continue() == ESP_OK && Starts == Before);
+    /* Quit stops (and so saves) only a running game. */
+    /* Not on the Lynx or NES core: stopping there froze the screen. */
+    Core = kCoreSystem_Lynx;
+    assert(!Source.CanStop() && Source.StopGame() == ESP_ERR_NOT_SUPPORTED && Stops == 0 && ActivePath[0]);
+    Core = kCoreSystem_NES; assert(!Source.CanStop());
+    Core = kCoreSystem_GB; assert(Source.CanStop());
+    assert(Source.StopGame() == ESP_OK && Stops == 1 && !ActivePath[0]);
+    /* Quit wrote slot A for that game: the card can resume it, which arms the load. */
+    assert(AutoSaves == 1 && !strcmp(AutoSaved, "/sdcard/CHROMAGIC/BACKUPS/GB/Beta.gb"));
+    bool Auto = false;
+    strcpy(LastPath, AutoSaved);
+    assert(Source.LastGame(Title, sizeof(Title), &Running, &Auto) && Auto && !Running);
+    Before = Starts;
+    assert(Source.ContinueAuto() == ESP_OK && Starts == Before + 1 && !strcmp(AutoPending, AutoSaved));
+    strcpy(LastPath, "/sdcard/CHROMAGIC/BACKUPS/GB/Alpha (USA).gb");
+    assert(Source.LastGame(Title, sizeof(Title), &Running, &Auto) && !Auto);
+    assert(Source.ContinueAuto() == ESP_ERR_NOT_FOUND);
+    ActivePath[0] = '\0'; AutoPending[0] = '\0';
+    assert(Source.StopGame() == ESP_OK && Stops == 1);
+    assert(Source.ActiveCheats(&View) == ESP_ERR_INVALID_STATE);
+    LastPath[0] = '\0';
 }
 static void FileAt(const char *pName) {
     FILE *pFile = fopen(pName, "wb"); assert(pFile); assert(fclose(pFile) == 0);
@@ -517,9 +578,10 @@ int main(void) {
     assert(rmdir(ROM_BROWSER_ROOT "/Big/Hacks")==0 && rmdir(ROM_BROWSER_ROOT "/Big")==0);
     TestViewsAndFavorites();
     TestTagsAndSort();
+    TestContinue();
     assert(rmdir(ROM_BROWSER_ROOT) == 0);
     assert(Mounts == Unmounts && !Mounted);
-    puts("PASS: real folder enumeration, full ROM paths, back selection, SD ownership and path limits");
+    puts("PASS: real folder enumeration, full ROM paths, back selection, SD ownership and path limits, continue and quit");
 }
 
 #include "cheats.h"

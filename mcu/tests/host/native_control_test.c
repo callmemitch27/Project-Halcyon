@@ -45,6 +45,12 @@ esp_err_t VirtualCart_StateCaptureSlot(bool L,unsigned Slot,uint32_t G){
  if(Result==ESP_OK)Mask|=1u<<(Slot-1);
  return Result;
 }
+/* Slot A resume: the pending load in NVS, the core switch, the running game. */
+static char PendingAuto[256], SwitchPath[256], ActiveGame[256];
+bool AutoState_GetPendingLoad(char*P,size_t S){snprintf(P,S,"%s",PendingAuto);return PendingAuto[0];}
+void AutoState_ClearPendingLoad(void){PendingAuto[0]=0;NativeStateControl_ArmAutoLoad(NULL);}
+bool CoreSwitch_PeekPending(char*P,size_t S){snprintf(P,S,"%s",SwitchPath);return SwitchPath[0];}
+bool VirtualCart_ActiveRomPath(char*P,size_t S){snprintf(P,S,"%s",ActiveGame);return ActiveGame[0];}
 static void Refresh(void){NativeStateView V;Read(&V);Step();}
 int main(void){
  assert(NativeStateControl_Init()==ESP_OK);assert(View.Shortcuts); /* default ON with nothing stored */
@@ -122,5 +128,28 @@ int main(void){
  assert(View.Phase==kStateUISaved && View.Closing);
  NativeStateControl_Buttons(0);Clock+=1100;Step();assert(Pulses==P0+2 && View.Closing);
  Clock+=200;Step();assert(Pulses==P0+3 && !View.Closing);
+ /* Slot A (3) is never saved from the menu and never becomes the shortcuts' slot. */
+ NativeStateControl_Buttons(0);Clock+=2000;Step();
+ assert(!Request(false,3));Mask=7;Refresh();
+ unsigned Shortcut=View.Slot;L0=Loads;assert(Request(true,3));Step();
+ assert(Loads==L0+1 && LastSlot==3 && View.Slot==Shortcut && View.OpSlot==3);
+ NativeStateControl_Buttons(0);Clock+=2000;Step();
+ HasStoredSlot=true;StoredSlot=3;assert(NativeStateControl_Init()==ESP_OK && View.Slot==1);
+ /* Resume after a core switch's restart: armed only when the switch is for that game. */
+ strcpy(PendingAuto,"/sd/A.gb");SwitchPath[0]=0;assert(NativeStateControl_Init()==ESP_OK && !AutoArmed && !PendingAuto[0]);
+ strcpy(PendingAuto,"/sd/A.gb");strcpy(SwitchPath,"/sd/A.gb");assert(NativeStateControl_Init()==ESP_OK && AutoArmed);
+ /* No game yet: waits. The game runs: slot 3 loads once, quietly (the menu stays shut). */
+ ActiveGame[0]=0;L0=Loads;P0=Pulses;Step();assert(AutoArmed && Loads==L0);
+ strcpy(ActiveGame,"/sd/A.gb");Step();Step();
+ assert(!AutoArmed && !PendingAuto[0] && Loads==L0+1 && LastSlot==3 && View.Phase==kStateUIIdle && !View.Closing);
+ Clock+=2000;Step();assert(Pulses==P0 && View.Slot==1);
+ /* Another game starts instead: dropped. Slot 3 empty: dropped after 15 s. */
+ strcpy(PendingAuto,"/sd/A.gb");NativeStateControl_ArmAutoLoad(PendingAuto);strcpy(ActiveGame,"/sd/B.gb");
+ L0=Loads;Step();assert(!AutoArmed && !PendingAuto[0] && Loads==L0);
+ Mask=3;strcpy(ActiveGame,"/sd/A.gb");strcpy(PendingAuto,"/sd/A.gb");NativeStateControl_ArmAutoLoad(PendingAuto);
+ Step();assert(AutoArmed);Clock+=16000;Step();assert(!AutoArmed && Loads==L0);
+ /* No game for 90 s: dropped. */
+ ActiveGame[0]=0;strcpy(PendingAuto,"/sd/A.gb");NativeStateControl_ArmAutoLoad(PendingAuto);
+ Clock+=60000;Step();assert(AutoArmed);Clock+=31000;Step();assert(!AutoArmed);
  puts("PASS async native controller: empty slot, duplicate requests, autosave wait, errors, stale game, PC/recovery lockout, persisted shortcuts and feedback, three slots, menu close after Load, large result before closing");
 }

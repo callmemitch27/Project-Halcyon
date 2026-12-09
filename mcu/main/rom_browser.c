@@ -12,6 +12,9 @@
 #include "cart_store.h"
 #include "rom_view.h"
 #include "play_counts.h"
+#include "last_game.h"
+#include "core_switch.h"
+#include "auto_state.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -653,6 +656,7 @@ static esp_err_t ParentDirectory(size_t *pCount, size_t *pSelected)
     return Result;
 }
 
+static void SaveAutoBeforeSwitch(void);
 static esp_err_t StartRom(const char *pName)
 {
     printf("ROM_BROWSER_LOAD name=\"%s\"\n", pName != NULL ? pName : "");
@@ -661,6 +665,7 @@ static esp_err_t StartRom(const char *pName)
     char Path[kPathSize];
     const int Length = snprintf(Path, sizeof(Path), "%s/%s", CartView ? CART_STORE_ROOT : CurrentDirectory, pName);
     if (Length < 0 || Length + kSavePathReserve >= (int)sizeof(Path)) return ESP_ERR_INVALID_SIZE;
+    SaveAutoBeforeSwitch();
     return VirtualCart_Start(Path);
 }
 
@@ -711,6 +716,7 @@ static esp_err_t StartIndex(size_t Index)
 {
     char Path[kPathSize];
     if (!RomPath(Index,Path,sizeof(Path))) return ESP_ERR_INVALID_ARG;
+    SaveAutoBeforeSwitch();
     return VirtualCart_Start(Path);
 }
 
@@ -1062,6 +1068,78 @@ static esp_err_t ToggleFavorite(size_t Index)
     return Result;
 }
 
+/* ---- Halcyon: Continue card and in-game quick sheet ---- */
+static bool LastGameTitle(char *Title, size_t Size, bool *Running, bool *Auto)
+{
+    char Path[LAST_GAME_PATH_SIZE], ActivePath[kPathSize];
+    if (Running) *Running = false;
+    if (Auto) *Auto = false;
+    const bool Active = VirtualCart_ActiveRomPath(ActivePath, sizeof(ActivePath));
+    /* The running game is the one to continue; else the last game started. */
+    if (Active) snprintf(Path, sizeof(Path), "%s", ActivePath);
+    else if (LastGame_Read(Path) != ESP_OK) return false;
+    if (Running) *Running = Active;
+    if (Auto) *Auto = !Active && AutoState_Has(Path);
+    const char *Name = strrchr(Path, '/');
+    RomTitle_Make(Name ? Name + 1 : Path, false, Title, Size);
+    return Title[0] != '\0';
+}
+
+/* Leaving a running game for another: its slot A first (best effort). */
+static void SaveAutoBeforeSwitch(void)
+{
+    if (VirtualCart_IsActive()) (void)AutoState_Save();
+}
+
+static esp_err_t ContinueLast(void)
+{
+    char Path[LAST_GAME_PATH_SIZE];
+    if (VirtualCart_IsActive()) return RomBrowser_CloseMenu();
+    esp_err_t Result = LastGame_Read(Path);
+    if (Result != ESP_OK) return ESP_ERR_NOT_FOUND;
+    printf("ROM_BROWSER_CONTINUE path=\"%s\"\n", Path);
+    return VirtualCart_Start(Path);
+}
+
+/* Start on the Continue card: the last game, then its slot A once it runs
+ * (the save-state controller loads it, also after a core switch's restart). */
+static esp_err_t ContinueAuto(void)
+{
+    char Path[LAST_GAME_PATH_SIZE];
+    if (VirtualCart_IsActive()) return RomBrowser_CloseMenu();
+    if (LastGame_Read(Path) != ESP_OK) return ESP_ERR_NOT_FOUND;
+    if (!AutoState_Has(Path)) return ESP_ERR_NOT_FOUND;
+    printf("ROM_BROWSER_CONTINUE_AUTO path=\"%s\"\n", Path);
+    esp_err_t Result = AutoState_SetPendingLoad(Path);
+    if (Result == ESP_OK) Result = VirtualCart_Start(Path);
+    if (Result != ESP_OK) AutoState_ClearPendingLoad();
+    return Result;
+}
+
+static void ResumeGame(void) { (void)RomBrowser_CloseMenu(); }
+
+/* The Atari Lynx and NES cores carry a stub cartridge engine: stopping their
+ * game leaves the core with nothing to run and the screen froze (Lynx, as with
+ * Wi-Fi Files on 2026-11-18, and from the quick sheet's Quit). There, switching
+ * game (a core reload) is the way out; Quit is offered on the other cores. */
+static bool CanStopGame(void) { return !CoreSwitch_HasCartStub(); }
+
+static esp_err_t StopGame(void)
+{
+    if (!VirtualCart_IsActive()) return ESP_OK;
+    if (!CanStopGame()) return ESP_ERR_NOT_SUPPORTED;
+    (void)AutoState_Save();   /* slot A: where you quit */
+    printf("ROM_BROWSER_QUIT\n");
+    return VirtualCart_Stop();
+}
+
+static esp_err_t ActiveCheats(CheatView_t *View)
+{
+    char Path[kPathSize];
+    if (!VirtualCart_ActiveRomPath(Path, sizeof(Path))) return ESP_ERR_INVALID_STATE;
+    return Cheats_Menu(kCheatOpen, Path, 0, View);
+}
+
 static const RomBrowserDataSource_t Source = {
     .Open = OpenCatalog, .NameAt = NameAt, .Close = CloseCatalog, .Start = StartRom,
     .IsDirectory = IsDirectory, .Enter = EnterDirectory, .Parent = ParentDirectory,
@@ -1070,6 +1148,8 @@ static const RomBrowserDataSource_t Source = {
     .Cheats = CheatMenu, .CloseCheats = Cheats_Close, .RomPath = RomPath,
     .StartIndex = StartIndex,
     .SetView = SetView, .IsFavorite = IsFavorite, .ToggleFavorite = ToggleFavorite,
+    .LastGame = LastGameTitle, .Continue = ContinueLast, .ContinueAuto = ContinueAuto, .Resume = ResumeGame,
+    .StopGame = StopGame, .CanStop = CanStopGame, .ActiveCheats = ActiveCheats,
 };
 
 const RomBrowserDataSource_t *RomBrowser_GetDataSource(void) { return &Source; }

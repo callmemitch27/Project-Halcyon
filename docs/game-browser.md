@@ -1,5 +1,13 @@
 # Game browser (Project Halcyon)
 
+At the top of the library, the CONTINUE card shows the last game played:
+
+| Button | Does |
+|---|---|
+| A | Play it from its game save (RESUME while it is running: back to the game) |
+| Start | Resume from slot A, the automatic save state written when you last quit or switched game (shown as START:RESUME when there is one) |
+| Down | The systems |
+
 Controls inside a game folder (for example GB, GBC, NES):
 
 | Button | Does |
