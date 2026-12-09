@@ -404,13 +404,18 @@ void BootResume_Run(const BootResumeCartridge_t *Cartridge)
     bool Present = Cartridge ? Cartridge->Present : true;
     esp_err_t Result = Cartridge ? Cartridge->Result : ESP_ERR_INVALID_STATE;
     if (Result != ESP_OK) { printf("BOOT_RESUME skip=cartridge_unknown\n"); goto Fallback; }
+    /* START-UP = GAMES MENU outranks an inserted cartridge too: the menu opens
+     * over it, and its games stay in the library's Cartridge folder. */
+    if (StartUp_GetMode() == kStartUpMode_GamesMenu) {
+        printf("BOOT_RESUME skip=startup_menu cartridge=%d\n", Present ? 1 : 0);
+        goto Fallback;
+    }
     if (Present && Cartridge && Cartridge->MagicTrick) {
         CART_DIAG("BOOT_CART magic_trick_cart");
         if (BootCartGame()) goto Fallback;
         goto Done;
     }
     if (Present) { printf("BOOT_RESUME skip=cartridge\n"); goto Done; }
-    if (StartUp_GetMode() == kStartUpMode_GamesMenu) { printf("BOOT_RESUME skip=startup_menu\n"); goto Fallback; }
     Result = LastGame_Read(Path);
     if (Result != ESP_OK) { printf("BOOT_RESUME skip=no_last_game\n"); goto Fallback; }
 

@@ -1,7 +1,9 @@
 #pragma once
 
-/* What a power-on without a cartridge does: resume the last SD game (the
- * default) or open the GAMES menu. Read once by boot_resume.c. */
+/* What a power-on does: resume the last SD game (the default; an inserted
+ * cartridge plays instead) or open the GAMES menu (with or without a
+ * cartridge; its games are in the Cartridge folder). Read once by
+ * boot_resume.c. */
 
 #include <stdbool.h>
 #include "osd_shared.h"

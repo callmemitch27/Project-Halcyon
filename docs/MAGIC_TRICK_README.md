@@ -103,7 +103,9 @@ On later startups, an inserted cartridge takes priority. With no cartridge, the
 MCU checks live button state and loads the remembered SD game through the normal
 loader. Hold **B while turning the device on** for five seconds, then release it
 to open BACKUPS instead. To always open the games menu, set System →
-**START-UP** to GAMES MENU (LAST GAME is the default).
+**START-UP** to GAMES MENU (LAST GAME is the default). GAMES MENU applies with
+a cartridge in too: the menu opens over it, and its games are in the library's
+Cartridge folder.
 Cartridge detection cross-checks two read-only header samples when the presence
 flag is asserted, because this device also asserts it with an empty slot.
 Opening the menu manually or enabling C. MAGICIAN also prevents automatic loading.
