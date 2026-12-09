@@ -54,7 +54,7 @@ Built on `halcyon/fast-forward` (see CHANGES.md, 2026-12-09); waits for a hardwa
 - The request comes from UART command `0x14` (the quick sheet's FAST FORWARD row) or Menu+B held. `system_control[15]` was not free after all: Lynx stretch uses it.
 - SD games only: the virtual cart stalls the CPU on cache misses through `cart_wait`, so 2x reads are safe. Physical cartridges stay at 1x.
 - The panel stays genlocked, at 1x: `ff_video_retimer.v` writes every other core frame into the PSRAM frame buffer at 2x and drives the panel from a 1x timing generator that reads it back.
-- Audio is muted at the filter output while it runs.
+- Sound plays at 2x tempo, one octave up. Normal pitch would need audio from the kept frames stretched back to 1x (one block RAM), with a seam every frame.
 - The cartridge RTC counts from a free-running `hClk` divider, not the CPU clock enable, so it keeps real time.
 
 Left: the Game Gear core.

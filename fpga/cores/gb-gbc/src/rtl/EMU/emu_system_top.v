@@ -25,7 +25,6 @@ module emu_system_top
     output              turbo_allowed_h,
     output              turbo_abort_h,
     input               turbo_speedup_h,
-    input               turbo_active_h,
     
     input               customPaletteEna,
     input [63:0]        paletteBGIn,
@@ -657,7 +656,8 @@ module emu_system_top
         .rewind_active(1'd0)
     );
     
-    wire [15:0] filter_l, filter_r;
+    // At 2x the APU runs twice as fast against this fixed-rate filter, so
+    // sound plays at 2x tempo and one octave up.
     audio_filter_deterministic u_audio_filter
     (
        .reset    (~reset_n | state_hold),
@@ -666,13 +666,9 @@ module emu_system_top
        .core_l   (snd_l),
        .core_r   (snd_r),
 
-       .filter_l (filter_l),
-       .filter_r (filter_r)
+       .filter_l (left),
+       .filter_r (right)
     );
-
-    // Fast forward doubles the pitch: mute while it runs.
-    assign left  = turbo_active_h ? 16'd0 : filter_l;
-    assign right = turbo_active_h ? 16'd0 : filter_r;
     
 
 endmodule

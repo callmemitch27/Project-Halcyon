@@ -136,7 +136,7 @@ void QuickSheetUI_Draw(lv_obj_t *Screen) {
     else if (Q.Choice == kRowSave || Q.Choice == kRowLoad)
         Status = !States(&S) ? (S.Supported ? "STATES UNAVAILABLE" : "NO STATES FOR THIS GAME")
                : Q.Choice == kRowLoad && !SlotSaved(&S, Q.Slot) ? "SLOT IS EMPTY  <>: SLOT" : "<>: CHANGE SLOT";
-    else if (Q.Choice == kRowFast) Status = FastForwardUI_Available() ? "NO SOUND WHILE ON" : "GAME BOY GAMES ONLY";
+    else if (Q.Choice == kRowFast) Status = FastForwardUI_Available() ? "SOUND PLAYS AT 2X TOO" : "GAME BOY GAMES ONLY";
     else if (Q.Choice == kRowGames) Status = "THIS GAME SAVES IF YOU SWITCH";
     else if (Q.Choice == kRowCheats) Status = "CHANGES APPLY NEXT START";
     else if (Q.Choice == kRowQuit) Status = RomBrowserUI_CanQuit() ? "SAVES THE GAME FIRST" : "SWITCH GAME IN ALL GAMES";

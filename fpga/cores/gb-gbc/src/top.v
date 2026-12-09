@@ -1291,7 +1291,6 @@ module top #(parameter ISSIMU=0)
         .turbo_allowed_h(turbo_allowed_h),
         .turbo_abort_h(turbo_abort_h),
         .turbo_speedup_h(turbo_speedup_h),
-        .turbo_active_h(turbo_active_h),
 
         .customPaletteEna(paletteBGIn[63]),
         .paletteOff(system_control[12]),
