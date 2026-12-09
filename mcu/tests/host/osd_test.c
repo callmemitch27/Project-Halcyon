@@ -1208,7 +1208,7 @@ int main(void) {
         /* Fast forward: the row under Resume toggles it; Resume keeps it on. */
         FastForwardUI_Register(FFAvail,FFSend);
         Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
-        assert(VisibleText(Screen,"2X SPEED  OFF") && VisibleText(Screen,"SOUND PLAYS AT 2X TOO"));
+        assert(VisibleText(Screen,"2X SPEED  OFF") && VisibleText(Screen,"2X CLOCK SPEED"));
         Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
         assert(FastForwardUI_IsOn() && FFSends==1 && FFLast && QuickSheetUI_IsOpen() && VisibleText(Screen,"2X SPEED  ON"));
         Snapshot("quick-sheet-fast-forward-on");
