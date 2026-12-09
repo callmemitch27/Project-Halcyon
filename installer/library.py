@@ -19,8 +19,8 @@ from pathlib import Path
 
 GAMES, ART, VIDEO, CHEATS = 'CHROMAGIC/BACKUPS', 'CHROMAGIC/ART', 'CHROMAGIC/VIDEO', 'CHROMAGIC/CHEATS'
 INDEX = 'CHROMAGIC/INDEX'   # one game index per system folder (docs/game-browser.md, "Index file")
-EXTENSIONS = {'.gb': 'GB', '.gbc': 'GBC', '.gg': 'GG', '.sms': 'SMS', '.nes': 'NES', '.lnx': 'LYNX', '.lyx': 'LYNX'}
-SYSTEM_NAMES = {'GB': 'Game Boy', 'GBC': 'Game Boy Color', 'GG': 'Game Gear', 'SMS': 'Master System', 'NES': 'NES', 'LYNX': 'Lynx'}
+EXTENSIONS = {'.gb': 'GB', '.gbc': 'GBC', '.gg': 'GG', '.sms': 'SMS', '.nes': 'NES', '.lnx': 'LYNX', '.lyx': 'LYNX', '.sg': 'SG'}
+SYSTEM_NAMES = {'GB': 'Game Boy', 'GBC': 'Game Boy Color', 'GG': 'Game Gear', 'SMS': 'Master System', 'NES': 'NES', 'LYNX': 'Lynx', 'SG': 'SG-1000'}
 VIDEO_EXTENSIONS = {'.mp4', '.mkv', '.webm', '.mov', '.avi', '.m4v'}
 
 # Which pack catalogues to try for each system folder, in order (PACK_FORMAT.md "Shared catalogues").
@@ -33,6 +33,8 @@ PACKS = {
     'SMS': [('sega', 'SMS'), ('sega', 'GameGear')],
     'NES': [('nintendo-consoles', 'NES')],
     'LYNX': [('atari', 'AtariLynx')],
+    # SG-1000 games run on the Game Gear core in Master System mode. No box art pack yet.
+    'SG': [],
 }
 ART_CREDIT = 'Box art: ScreenScraper, via the MiSTer Artwork Pack by chipster6502.'
 
@@ -769,7 +771,7 @@ def add_games(target, sources, log=print, cheats=True):
     emit('step', key='lib_scan')
     games = collect_games(sources)
     if not games:
-        raise ValueError('No games found there. Pick .gb, .gbc, .gg, .sms, .nes, .lnx or .lyx files, or zip files with '
+        raise ValueError('No games found there. Pick .gb, .gbc, .gg, .sms, .sg, .nes, .lnx or .lyx files, or zip files with '
                          'them inside.')
     on_card = {}
     for path, size, system in card_games(target):

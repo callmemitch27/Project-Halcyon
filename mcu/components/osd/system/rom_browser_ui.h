@@ -9,7 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef enum { kRomPlatformUnknown, kRomPlatformGB, kRomPlatformGBC, kRomPlatformGG, kRomPlatformSMS, kRomPlatformNES, kRomPlatformLynx,
+typedef enum { kRomPlatformUnknown, kRomPlatformGB, kRomPlatformGBC, kRomPlatformGG, kRomPlatformSMS, kRomPlatformNES, kRomPlatformLynx, kRomPlatformSG,
                kRomPlatformCart /* the library root's "Cartridge" folder */ } RomPlatform_t;
 
 typedef struct RomBrowserDataSource {

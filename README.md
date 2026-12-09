@@ -2,13 +2,16 @@
 
 Open-source custom firmware for the ModRetro Chromatic.
 
-Project Halcyon plays your own Game Boy, Game Boy Color, NES, Game Gear, Master System and Atari Lynx games from an SD card or cartridge, with a faster game browser built for big libraries. **No games are included.**
+Project Halcyon plays your own Game Boy, Game Boy Color, NES, Game Gear, Master System, SG-1000 and Atari Lynx games from an SD card or cartridge, with a faster game browser built for big libraries. **No games are included.**
 
 > **Status: pre-release, version 0.1.0.** Built on Magic Trick 1.0 beta (`2ab9774`). Every change against the base is logged in [CHANGES.md](CHANGES.md); what comes next is in [ROADMAP.md](ROADMAP.md).
 
 Project Halcyon is an independent community project. It is not made by, affiliated with or endorsed by ModRetro, Nintendo, Sega or Atari. "ModRetro Chromatic", "Game Boy" and other names are used only to describe compatibility.
 
 ## Recent features and fixes
+
+**Systems**
+- **SG-1000:** `.sg` games run on the Game Gear core in Master System mode (no new FPGA image). Put them in `CHROMAGIC/BACKUPS/SG`.
 
 **Game browser**
 - **Jump to letter:** Left/Right in a game folder moves to the previous or next letter.

@@ -88,7 +88,12 @@ void QuickSheetUI_Draw(lv_obj_t *Screen) {
     if (!Q.SaveSlot) Q.SaveSlot = S.Slot >= 1 && S.Slot < kNativeStateAutoSlot ? S.Slot : 1;
     /* Load starts on slot A when it holds a state (where you last left off). */
     if (!Q.Slot) Q.Slot = SlotSaved(&S, kNativeStateAutoSlot) ? kNativeStateAutoSlot : Q.SaveSlot;
-    if (!Q.Panel) Create(Screen);
+    if (!Q.Panel) {
+        Create(Screen);
+        /* LVGL's pool is shared with the library screen underneath: log what is left. */
+        lv_mem_monitor_t Mem; lv_mem_monitor(&Mem);
+        printf("QUICK_SHEET open lvgl_free=%u biggest=%u\n", (unsigned)Mem.free_size, (unsigned)Mem.free_biggest_size);
+    }
     lv_obj_move_foreground(Q.Panel);
     char Text[48];
     for (unsigned I = 0; I < kRows; ++I) {
