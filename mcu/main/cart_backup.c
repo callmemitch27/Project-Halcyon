@@ -44,7 +44,7 @@ enum {
     kIoBufferSize = kCartBulkBlockSize,
     kFileBufferSize = 16 * 1024,
     kRomBufferCount = 2,
-    kRomWriterStack = 3 * 1024,
+    kRomWriterStack = 4 * 1024, /* printf on a failed write needs room */
     kBackupTaskStack = 8 * 1024,
     kBackupTaskPriority = 4,
     kFileStemSize = 33,
@@ -79,6 +79,7 @@ typedef struct {
     uint64_t Write_us;
     uint64_t Checksum_us;
     uint32_t Checksum;
+    long Offset;
     bool Active;
 } RomWriter_t;
 
@@ -359,9 +360,50 @@ static esp_err_t BeginRomBankRange(const CartInfo_t *pInfo, uint32_t Bank,
     return Result;
 }
 
+/* Writes Length bytes at Offset, retrying a refused SD write. Seen on
+ * hardware: a ROM backup's write fails now and then (fwrite short) and the
+ * same backup passes on the next try. The ROM file is a temporary one,
+ * written unbuffered, so a retry seeks back and writes the whole block again. */
+static esp_err_t WriteAtWithRetry(FILE *pFile, long Offset, const uint8_t *pData,
+                                  size_t Length, const char *pWhat)
+{
+    enum { kAttempts = 3 };
+    for (int Attempt = 1; Attempt <= kAttempts; ++Attempt)
+    {
+        errno = 0;
+        if (fwrite(pData, 1, Length, pFile) == Length)
+        {
+            if (Attempt > 1)
+            {
+                printf("CARTBACKUP_SD_WRITE_RECOVERED what=%s offset=%ld attempt=%d\n",
+                       pWhat, Offset, Attempt);
+            }
+            return ESP_OK;
+        }
+        const int Error = errno;
+        printf("CARTBACKUP_SD_WRITE_FAIL what=%s offset=%ld length=%u attempt=%d/%d errno=%d (%s)\n",
+               pWhat, Offset, (unsigned)Length, Attempt, kAttempts, Error,
+               strerror(Error));
+        clearerr(pFile);
+        if (Attempt == kAttempts) break;
+        vTaskDelay(pdMS_TO_TICKS(50 * Attempt));
+        if (fseek(pFile, Offset, SEEK_SET) != 0)
+        {
+            printf("CARTBACKUP_SD_SEEK_FAIL what=%s offset=%ld errno=%d (%s)\n",
+                   pWhat, Offset, errno, strerror(errno));
+            break;
+        }
+    }
+    return ESP_FAIL;
+}
+
 static esp_err_t WriteAndSync(FILE *pFile, const uint8_t *pData, size_t Length)
 {
-    return fwrite(pData, 1, Length, pFile) == Length ? ESP_OK : ESP_FAIL;
+    errno = 0;
+    if (fwrite(pData, 1, Length, pFile) == Length) return ESP_OK;
+    printf("CARTBACKUP_SD_WRITE_FAIL what=save length=%u errno=%d (%s)\n",
+           (unsigned)Length, errno, strerror(errno));
+    return ESP_FAIL;
 }
 
 static esp_err_t FinishFile(FILE **ppFile)
@@ -372,12 +414,16 @@ static esp_err_t FinishFile(FILE **ppFile)
     }
     FILE *pFile = *ppFile;
     esp_err_t Result = ESP_OK;
+    errno = 0;
     if (fflush(pFile) != 0 || fsync(fileno(pFile)) != 0)
     {
+        printf("CARTBACKUP_SD_FLUSH_FAIL errno=%d (%s)\n", errno, strerror(errno));
         Result = ESP_FAIL;
     }
+    errno = 0;
     if (fclose(pFile) != 0)
     {
+        printf("CARTBACKUP_SD_CLOSE_FAIL errno=%d (%s)\n", errno, strerror(errno));
         Result = ESP_FAIL;
     }
     *ppFile = NULL;
@@ -404,11 +450,12 @@ static void RomWriterTask(void *pArg)
         pWriter->Checksum += BankSum;
         pWriter->Checksum_us += esp_timer_get_time() - Start_us;
         Start_us = esp_timer_get_time();
-        if (pWriter->Result == ESP_OK &&
-            fwrite(RomBankBuffers[BufferIndex], 1, kBankSize,
-                   pWriter->pFile) != kBankSize)
+        if (pWriter->Result == ESP_OK)
         {
-            pWriter->Result = ESP_FAIL;
+            pWriter->Result = WriteAtWithRetry(pWriter->pFile, pWriter->Offset,
+                                               RomBankBuffers[BufferIndex],
+                                               kBankSize, "rom");
+            pWriter->Offset += kBankSize;
         }
         pWriter->Write_us += esp_timer_get_time() - Start_us;
         (void)xQueueSend(pWriter->FreeQueue, &BufferIndex, portMAX_DELAY);
@@ -497,6 +544,7 @@ static esp_err_t DumpRom(const CartInfo_t *pInfo, RomWriter_t *pWriter)
         }
         if (pWriter->Result != ESP_OK)
         {
+            printf("CARTBACKUP_FAIL_STAGE=sd-write bank=%lu\n", (unsigned long)Bank);
             return pWriter->Result;
         }
         int64_t StepStart_us = esp_timer_get_time();
