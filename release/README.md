@@ -1,6 +1,6 @@
 # Prebuilt releases
 
-Project Halcyon has no release yet. Builds of the Project Halcyon Installer for Mac, Windows and Linux will be published on [GitHub Releases](https://github.com/callmemitch27/Project-Halcyon/releases); CI already builds them as artifacts (`Project-Halcyon-<platform>`). The installer bundles the halcyon-0.1.0 MCU firmware and Magic Trick's four FPGA cores; see the [installer guide](../installer/README.md) before you start.
+The first beta, **v0.1.0-beta.1**, is on [GitHub Releases](https://github.com/callmemitch27/Project-Halcyon/releases): the Project Halcyon Installer for Windows, Linux and Mac (Apple Silicon and Intel). It is a beta: back up your saves first. CI builds the same installers as artifacts (`Project-Halcyon-<platform>`). The installer bundles the halcyon-0.1.0 MCU firmware and Magic Trick's four FPGA cores; see the [installer guide](../installer/README.md) before you start.
 
 No private flash dumps, saves, games, media, or local build logs are distributed.
 
