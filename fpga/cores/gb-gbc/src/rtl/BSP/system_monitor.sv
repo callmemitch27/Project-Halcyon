@@ -82,13 +82,26 @@ module system_monitor(
     input               audio_snapshot_ready_x,
     input [79:0]        audio_snapshot_status_x,
     input [79:0]        audio_snapshot_codec_x
+`ifdef HALCYON_FLASH_PROBE
+    // Halcyon flash probe test build only (flash_probe/README.md).
+    , output            flash_cs_n,
+    output              flash_sck,
+    output              flash_mosi,
+    input               flash_miso,
+    output              flash_wp_n,
+    output              flash_hold_n
+`endif
 );
 
     wire    [7:0]   rx_length;
     wire    [6:0]   rx_address;
     wire    [79:0]  rx_data;
     wire            rx_data_val;
+`ifdef HALCYON_FLASH_PROBE
+    localparam integer NUM_CH = 15;   // channel 14: flash probe result
+`else
     localparam integer NUM_CH = 14;
+`endif
     wire [$clog2(NUM_CH)-1:0] tx_channel;
     wire write_done;
 
@@ -590,8 +603,29 @@ module system_monitor(
 
     wire [9:0] maintenance_stock_mask =
         {{7{~cart_session_active}}, 1'b1, {2{~cart_session_active}}};
+`ifdef HALCYON_FLASH_PROBE
+    // MCU packet 0x13 (4 bytes: 0, then a 24-bit flash address, high byte first) runs the
+    // read-only probe; the result comes back on channel 14 (10 bytes:
+    // JEDEC ID 3, status registers 1-3, 4 bytes read at the address).
+    wire flash_probe_done, flash_probe_busy;
+    wire [23:0] flash_probe_jedec;
+    wire [7:0] flash_probe_sr1, flash_probe_sr2, flash_probe_sr3;
+    wire [31:0] flash_probe_data;
+    flash_probe u_flash_probe(
+        .clk(clk), .reset(reset),
+        .start(rx_data_val && rx_address == 7'h13 && rx_length == 4 && !flash_probe_busy),
+        .address(rx_data[23:0]),
+        .busy(flash_probe_busy), .done(flash_probe_done),
+        .jedec(flash_probe_jedec), .sr1(flash_probe_sr1), .sr2(flash_probe_sr2), .sr3(flash_probe_sr3),
+        .data(flash_probe_data),
+        .flash_cs_n(flash_cs_n), .flash_sck(flash_sck), .flash_mosi(flash_mosi), .flash_miso(flash_miso),
+        .flash_wp_n(flash_wp_n), .flash_hold_n(flash_hold_n));
+`endif
     wire [NUM_CH-1:0] channelsNewDataValid =
     {
+`ifdef HALCYON_FLASH_PROBE
+        flash_probe_done,
+`endif
         cart_stream_event_new,
         audio_snapshot_new,
         audio_snapshot_new,
@@ -616,6 +650,9 @@ module system_monitor(
                               (tx_channel == 11) ? 8'd10 :
                               (tx_channel == 12) ? 8'd10 :
                               (tx_channel == 13) ? 8'd1 :
+`ifdef HALCYON_FLASH_PROBE
+                              (tx_channel == 14) ? 8'd10 :
+`endif
                               8'd1;
 
     wire [7:0] tx_bytepos;
@@ -678,6 +715,22 @@ module system_monitor(
                 endcase
             13: if (tx_bytepos == 0)
                 tx_senddata = cart_stream_event_sequence;
+`ifdef HALCYON_FLASH_PROBE
+            14:
+                case (tx_bytepos)
+                    0: tx_senddata = flash_probe_jedec[23:16];
+                    1: tx_senddata = flash_probe_jedec[15:8];
+                    2: tx_senddata = flash_probe_jedec[7:0];
+                    3: tx_senddata = flash_probe_sr1;
+                    4: tx_senddata = flash_probe_sr2;
+                    5: tx_senddata = flash_probe_sr3;
+                    6: tx_senddata = flash_probe_data[31:24];
+                    7: tx_senddata = flash_probe_data[23:16];
+                    8: tx_senddata = flash_probe_data[15:8];
+                    9: tx_senddata = flash_probe_data[7:0];
+                    default: tx_senddata = 8'd0;
+                endcase
+`endif
             default: tx_senddata = 8'd0;
         endcase
     end

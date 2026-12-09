@@ -1,0 +1,15 @@
+// Flash probe test build only: the FPGA's configuration flash pins (from the
+// commented-out lines in src/board/evt1_x2/evt1_x2.cst). IO_TYPE assumes the
+// flash runs at 3.3 V like the neighbouring ESP32 pins: check the schematic.
+IO_LOC "FLASH_MCLK" H1;
+IO_LOC "FLASH_MCSN" D2;
+IO_LOC "FLASH_MOSI" C1;
+IO_LOC "FLASH_MISO" H2;
+IO_LOC "FLASH_MD2" E8;
+IO_LOC "FLASH_MD3" F8;
+IO_PORT "FLASH_MCLK" IO_TYPE=LVCMOS33 DRIVE=8;
+IO_PORT "FLASH_MCSN" IO_TYPE=LVCMOS33 DRIVE=8 PULL_MODE=UP;
+IO_PORT "FLASH_MOSI" IO_TYPE=LVCMOS33 DRIVE=8;
+IO_PORT "FLASH_MISO" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_PORT "FLASH_MD2" IO_TYPE=LVCMOS33 DRIVE=8 PULL_MODE=UP;
+IO_PORT "FLASH_MD3" IO_TYPE=LVCMOS33 DRIVE=8 PULL_MODE=UP;

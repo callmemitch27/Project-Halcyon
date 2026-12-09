@@ -12,10 +12,12 @@
 #include "cart_mapper.h"
 #include "pc_backup.h"
 #include "pc_connect_proto.h"
+#include "fpga_tx.h"
 #include "pc_sd.h"
 #include "player_num.h"
 
 #include "driver/uart.h"
+#include <stdlib.h>
 #include "esp_app_desc.h"
 #include "esp_check.h"
 #include "esp_console.h"
@@ -528,6 +530,25 @@ static int WifiCommand(int argc, char **argv)
 #endif
 }
 
+/* fpgaflash [address]: asks the flash probe test core (fpga/cores/gb-gbc/
+ * flash_probe/README.md) to read the configuration flash. The answer arrives
+ * as an FPGA_FLASH line; any other core stays silent. Read-only. */
+static int FpgaFlashCommand(int argc, char **argv)
+{
+    /* Slot 1 + 0x18: every Gowin image here has DE DE DE DE there, after FF
+     * padding that a floating MISO line would also read as. */
+    unsigned long Address = 0x100018;
+    if (argc > 2) { printf("FPGA_FLASH usage=fpgaflash [hex address]\n"); return 1; }
+    if (argc == 2) {
+        char *pEnd = NULL;
+        Address = strtoul(argv[1], &pEnd, 16);
+        if (!pEnd || *pEnd || Address > 0xFFFFFC) { printf("FPGA_FLASH error=bad address\n"); return 1; }
+    }
+    const esp_err_t Result = FPGA_Tx_FlashProbe((uint32_t)Address);
+    printf("FPGA_FLASH request address=%06lx result=%s\n", Address, esp_err_to_name(Result));
+    return Result == ESP_OK ? 0 : 1;
+}
+
 static int UnsupportedCommand(int argc, char **argv)
 {
     (void)argc;
@@ -540,6 +561,7 @@ esp_err_t PCConnect_RegisterConsoleCommands(void)
     const esp_console_cmd_t Commands[] = {
         { .command = "connect", .help = "Web ChroMagician protocol", .func = ConnectCommand },
         { .command = "wifi", .help = "Web ChroMagician Wi-Fi network", .func = WifiCommand },
+        { .command = "fpgaflash", .help = "Flash probe test core: read the FPGA's flash ID", .func = FpgaFlashCommand },
         { .command = "tabs", .help = "Web ChroMagician menu tabs (unsupported)", .func = UnsupportedCommand },
         { .command = "ra", .help = "RetroAchievements (unsupported)", .func = UnsupportedCommand },
         { .command = "set", .help = "ChroMagic settings (unsupported)", .func = UnsupportedCommand },

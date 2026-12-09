@@ -66,6 +66,16 @@ module top #(parameter ISSIMU=0)
     output  reg         FPGA_LED_G,
     output  reg         FPGA_LED_B,
 
+`ifdef HALCYON_FLASH_PROBE
+    // Halcyon flash probe test build only (flash_probe/README.md): the FPGA's
+    // configuration flash, free for user logic with -use_mspi_as_gpio 1.
+    output              FLASH_MCSN,
+    output              FLASH_MCLK,
+    output              FLASH_MOSI,
+    input               FLASH_MISO,
+    output              FLASH_MD2,      // WP#, held high
+    output              FLASH_MD3,      // HOLD#, held high
+`endif
 
     input               IR_RX,
     output              IR_LED,
@@ -1611,6 +1621,10 @@ module top #(parameter ISSIMU=0)
         .audio_snapshot_ready_x(audio_boot_snapshot_ready),
         .audio_snapshot_status_x(audio_boot_status),
         .audio_snapshot_codec_x(audio_boot_codec)
+`ifdef HALCYON_FLASH_PROBE
+        , .flash_cs_n(FLASH_MCSN), .flash_sck(FLASH_MCLK), .flash_mosi(FLASH_MOSI),
+        .flash_miso(FLASH_MISO), .flash_wp_n(FLASH_MD2), .flash_hold_n(FLASH_MD3)
+`endif
     );
 
     UART2

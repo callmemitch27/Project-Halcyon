@@ -559,6 +559,14 @@ static void ProcessMessage(const RxMsg_t *const pMsg)
         case kRxCmd_CartStream:
             CartBulk_OnStreamEvent(pMsg->Payload, pMsg->Len);
             break;
+        case kRxCmd_FlashProbe:
+        {
+            const uint8_t *p = pMsg->Payload;
+            if (pMsg->Len != 10) { printf("FPGA_FLASH bad_length=%u\n", (unsigned)pMsg->Len); break; }
+            printf("FPGA_FLASH jedec=%02x%02x%02x sr1=%02x sr2=%02x sr3=%02x data=%02x%02x%02x%02x\n",
+                   p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9]);
+            break;
+        }
         default:
             ESP_LOGE(TAG, "Unknown cmd: %d", pMsg->Addr);
             break;
