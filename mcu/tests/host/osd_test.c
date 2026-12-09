@@ -1225,6 +1225,13 @@ int main(void) {
         DrawScreen(&Menu,Screen); assert(VisibleText(Screen,"SAVE STATE  2"));
         Menu.fnOnButton(kButton_Right,kButtonState_Pressed,NULL);
         DrawScreen(&Menu,Screen); assert(VisibleText(Screen,"SAVE STATE  1"));
+        /* With slot A saved, a fresh sheet's Load starts on A. */
+        Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL);
+        MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
+        Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+        DrawScreen(&Menu,Screen); assert(QuickSheetUI_IsOpen() && VisibleText(Screen,"LOAD STATE  A"));
+        Snapshot("quick-sheet-load-default-auto");
+        StateView.ValidMask=1;
         /* Left/Right never switch tabs under the sheet; B gives the full menu. */
         Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
         assert(!QuickSheetUI_IsOpen() && !VisibleText(Screen,"A: OK   B: FULL MENU") && VisibleText(Screen,"RESUME"));

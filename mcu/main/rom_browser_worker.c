@@ -9,6 +9,7 @@
 #include "pwrmgr.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -320,6 +321,11 @@ static void RunJob(const Job_t *Job)
             free(Worker.Pixels); Worker.Pixels = NULL;
             break;
     }
+    portENTER_CRITICAL(&Lock);
+    const bool Kept = Worker.Generation == Job->Generation;
+    portEXIT_CRITICAL(&Lock);
+    if (Job->Action == kRomActionStop || !Kept)
+        printf("ROM_BROWSER_JOB action=%d error=%s kept=%u\n", (int)Job->Action, esp_err_to_name(Result.Error), Kept ? 1u : 0u);
     portENTER_CRITICAL(&Lock);
     if (Worker.Generation == Job->Generation)
     {

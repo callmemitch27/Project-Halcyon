@@ -869,7 +869,7 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
     }
     if (!Blocked && C.State == kIdle) {
         /* Halcyon: the quick sheet's Quit and Cheats arrive through this tab. */
-        if (atomic_exchange(&QuitRequested, false)) { C.Stopping = true; Begin(kRomActionStop); }
+        if (atomic_exchange(&QuitRequested, false)) { printf("ROM_BROWSER_UI quit\n"); C.Stopping = true; Begin(kRomActionStop); }
         else if (atomic_exchange(&CheatsRequested, false)) { C.CheatsFromGame = true; Begin(kRomActionActiveCheats); }
         else Open();
     }
@@ -886,6 +886,7 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
                 else if (Job.Error != ESP_OK) RomBrowserUI_SetError(Job.Error);
             }
             else if (Job.Action == kRomActionStop) {
+                printf("ROM_BROWSER_UI stopped error=%s\n", esp_err_to_name(Job.Error));
                 C.Stopping = false;
                 if (Job.Error != ESP_OK) RomBrowserUI_SetErrorText("COULD NOT CLOSE\nTHE GAME");
                 else Open();
@@ -1295,6 +1296,7 @@ OSD_Result_t RomBrowserUI_OnButton(Button_t Button, ButtonState_t State, void *A
 }
 OSD_Result_t RomBrowserUI_OnTransition(void *Arg) {
     (void)Arg;
+    printf("ROM_BROWSER_UI transition state=%d stopping=%u\n", (int)C.State, C.Stopping ? 1u : 0u);
     ResetScroll(); ForgetArt();
     portENTER_CRITICAL(&ContextLock);
     C.TrackingLoad = false; C.State = kIdle; C.RenderValid = false;

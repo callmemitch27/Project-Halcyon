@@ -86,7 +86,8 @@ void QuickSheetUI_Draw(lv_obj_t *Screen) {
     if (!Q.Open || !Screen) return;
     NativeStateView S; NativeStateUI_ReadView(&S);
     if (!Q.SaveSlot) Q.SaveSlot = S.Slot >= 1 && S.Slot < kNativeStateAutoSlot ? S.Slot : 1;
-    if (!Q.Slot) Q.Slot = Q.SaveSlot;
+    /* Load starts on slot A when it holds a state (where you last left off). */
+    if (!Q.Slot) Q.Slot = SlotSaved(&S, kNativeStateAutoSlot) ? kNativeStateAutoSlot : Q.SaveSlot;
     if (!Q.Panel) Create(Screen);
     lv_obj_move_foreground(Q.Panel);
     char Text[48];

@@ -44,9 +44,15 @@ esp_err_t AutoState_Save(void)
     char Path[LAST_GAME_PATH_SIZE];
     if (!VirtualCart_ActiveRomPath(Path, sizeof(Path))) return ESP_ERR_INVALID_STATE;
     bool Supported = false, Uncertain = false; uint8_t Mask = 0; uint32_t Session = 0;
-    esp_err_t R = VirtualCart_NativeSlotInfo(&Supported, &Mask, &Uncertain, &Session);
-    if (R != ESP_OK) return R;
-    if (!Supported || Uncertain || !Session) return ESP_ERR_NOT_SUPPORTED;
+    esp_err_t R = ESP_ERR_NOT_FINISHED;
+    /* Busy while the game's own save is being written: wait for it (up to 3 s). */
+    for (unsigned Try = 0; Try < 60 && (R = VirtualCart_NativeSlotInfo(&Supported, &Mask, &Uncertain, &Session)) == ESP_ERR_NOT_FINISHED; ++Try)
+        vTaskDelay(pdMS_TO_TICKS(50));
+    if (R != ESP_OK || !Supported || Uncertain || !Session) {
+        printf("AUTO_STATE skip info=%s supported=%u uncertain=%u session=%lu\n", esp_err_to_name(R),
+               Supported ? 1u : 0u, Uncertain ? 1u : 0u, (unsigned long)Session);
+        return R != ESP_OK ? R : ESP_ERR_NOT_SUPPORTED;
+    }
     /* The core may be mid-frame or another state action may be finishing: retry briefly. */
     for (unsigned Try = 0; Try < 15; ++Try) {
         R = VirtualCart_StateCaptureSlot(false, kAutoStateSlot, Session);
