@@ -21,6 +21,8 @@ static bool Saved(const NativeStateView *S,unsigned N) { return N>=1 && N<=kNati
 static void Rebuild(void) { if(Panel)lv_obj_del(Panel);Panel=NULL; }
 void NativeStateUI_Register(NativeStateRead R,NativeStateRequest Q,NativeStateShortcuts H) { Read=R;Request=Q;Shortcuts=H; }
 bool NativeStateUI_IsOpen(void) { return Expanded; }
+void NativeStateUI_ReadView(NativeStateView *V) { if(!V)return; memset(V,0,sizeof(*V)); if(Read)Read(V); }
+bool NativeStateUI_Request(bool Load,unsigned N) { return Request && Request(Load,N); }
 void NativeStateUI_Open(void) { Expanded=true;Slot=0;Choice=0;Rebuild(); }
 bool NativeStateUI_HandlesButton(Button_t B) { return atomic_load(&OpenRequested) || (Panel && (Expanded || B==kButton_A)); }
 static lv_obj_t *Label(int X,int Y,int W,bool Large) {
@@ -35,7 +37,8 @@ static void Row(unsigned I,const char *Text,bool Enabled,bool Selected) {
     lv_obj_set_style_pad_left(Rows[I],3,0);lv_obj_set_style_pad_top(Rows[I],1,0);
 }
 /* Opening a slot puts the cursor on Load when it holds a state, so A, A never overwrites it. */
-static void OpenSlot(const NativeStateView *S,unsigned N) { Slot=N;Choice=Saved(S,N)?kRowLoad:kRowSave; }
+/* Slot A is read-only: the cursor starts on Load (or Cancel when it is empty). */
+static void OpenSlot(const NativeStateView *S,unsigned N) { Slot=N;Choice=Saved(S,N)?kRowLoad:N==kNativeStateAutoSlot?kRowCancel:kRowSave; }
 static void CloseSlot(void) { Choice=Slot?Slot-1:0;Slot=0; }
 OSD_Result_t NativeStateUI_Draw(void *Screen) {
     if(!Screen)return kOSD_Result_Err_NullDataPtr;
@@ -67,20 +70,20 @@ OSD_Result_t NativeStateUI_Draw(void *Screen) {
     for(unsigned I=0;I<4;I++)Show(Rows[I],false);
     lv_label_set_text_static(Footer,"A: CHOOSE   B: BACK");
     if(InFlight) {
-        Slot=0;Choice=S.Slot?S.Slot-1:0;
+        Slot=0;Choice=S.OpSlot?S.OpSlot-1:0;
         lv_label_set_text_static(Title,"SAVE STATES");
         lv_obj_set_pos(Status,6,30);lv_obj_set_width(Status,120);
         if(S.Phase==kStateUIWaiting)lv_label_set_text_static(Status,"Waiting for\ngame save...");
-        else{snprintf(Text,sizeof(Text),"%s slot %u...",S.Phase==kStateUISaving?"Saving to":"Loading",S.Slot);lv_label_set_text(Status,Text);}
+        else{snprintf(Text,sizeof(Text),"%s slot %c...",S.Phase==kStateUISaving?"Saving to":"Loading",NativeStateSlotName(S.OpSlot));lv_label_set_text(Status,Text);}
         Show(Note,true);lv_label_set_text_static(Note,"Keep the game open.");lv_label_set_text_static(Footer,"PLEASE WAIT");return kOSD_Result_Ok;
     }
     if(S.Closing && (S.Phase==kStateUISaved || S.Phase==kStateUILoaded)) {
         /* A shortcut, or Load in this menu: the result in the same place as
          * "Saving/Loading...", then the menu closes and the game continues. */
-        Slot=0;Choice=S.Slot?S.Slot-1:0;
+        Slot=0;Choice=S.OpSlot?S.OpSlot-1:0;
         lv_label_set_text_static(Title,"SAVE STATES");
         lv_obj_set_pos(Status,6,30);lv_obj_set_width(Status,120);
-        snprintf(Text,sizeof(Text),"%s\nSlot %u",S.Phase==kStateUISaved?"State saved":"State loaded",S.Slot);
+        snprintf(Text,sizeof(Text),"%s\nSlot %c",S.Phase==kStateUISaved?"State saved":"State loaded",NativeStateSlotName(S.OpSlot));
         lv_label_set_text(Status,Text);
         Show(Note,false);lv_label_set_text_static(Footer,"");return kOSD_Result_Ok;
     }
@@ -89,10 +92,12 @@ OSD_Result_t NativeStateUI_Draw(void *Screen) {
     if(Slot && !Usable)CloseSlot();
     if(Slot) {
         bool Full=Saved(&S,Slot);
-        snprintf(Text,sizeof(Text),"SLOT %u",Slot);lv_label_set_text(Title,Text);
-        lv_label_set_text_static(Status,Full?"Holds a saved state":"Empty");
-        if(!Full && Choice==kRowLoad)Choice=kRowSave;
-        Row(kRowSave,"Save here",true,Choice==kRowSave);
+        const bool Auto=Slot==kNativeStateAutoSlot;
+        snprintf(Text,sizeof(Text),"SLOT %c",NativeStateSlotName(Slot));lv_label_set_text(Title,Text);
+        lv_label_set_text_static(Status,Auto?(Full?"Where you last quit":"Saved when you quit"):Full?"Holds a saved state":"Empty");
+        if(!Full && Choice==kRowLoad)Choice=Auto?kRowCancel:kRowSave;
+        if(Auto && Choice==kRowSave)Choice=Full?kRowLoad:kRowCancel;
+        Row(kRowSave,Auto?"Save (automatic)":"Save here",!Auto,Choice==kRowSave);
         Row(kRowLoad,"Load",Full,Choice==kRowLoad);
         Row(kRowCancel,"Cancel",true,Choice==kRowCancel);
         Show(Note,Choice!=kRowCancel && (Full || Choice==kRowLoad));
@@ -106,7 +111,7 @@ OSD_Result_t NativeStateUI_Draw(void *Screen) {
     else if(Choice==3)lv_label_set_text_static(Status,"MENU+SEL / MENU+START");
     else{snprintf(Text,sizeof(Text),"Shortcuts use slot %u",S.Slot);lv_label_set_text(Status,S.Shortcuts?Text:"Kept on the SD card");}
     for(unsigned I=0;I<kNativeStateSlots;I++) {
-        snprintf(Text,sizeof(Text),"Slot %u: %s",I+1,Saved(&S,I+1)?"Saved":"Empty");
+        snprintf(Text,sizeof(Text),"Slot %c: %s",NativeStateSlotName(I+1),Saved(&S,I+1)?"Saved":"Empty");
         Row(I,Text,Usable,Choice==I);
     }
     Row(3,S.Shortcuts?"Shortcuts: ON":"Shortcuts: OFF",true,Choice==3);
@@ -123,10 +128,11 @@ OSD_Result_t NativeStateUI_OnButton(Button_t B,ButtonState_t State,void *Arg) {
     if(B==kButton_Up)Choice=(Choice+Count-1)%Count;
     if(B==kButton_Down)Choice=(Choice+1)%Count;
     if(Slot && Choice==kRowLoad && !Saved(&S,Slot))Choice=B==kButton_Up?kRowSave:kRowCancel;
+    if(Slot==kNativeStateAutoSlot && Choice==kRowSave)Choice=B==kButton_Down&&Saved(&S,Slot)?kRowLoad:kRowCancel;
     if(B!=kButton_A)return kOSD_Result_Ok;
     if(Slot) {
         unsigned N=Slot;
-        if(Choice==kRowSave && Usable && Request)Request(false,N);
+        if(Choice==kRowSave && N!=kNativeStateAutoSlot && Usable && Request)Request(false,N);
         else if(Choice==kRowLoad && Usable && Saved(&S,N) && Request)Request(true,N);
         CloseSlot();
     }
