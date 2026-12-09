@@ -74,6 +74,10 @@ Already on Magic Trick 1.0 and building from source? `installer/halcyon_mcu.py` 
 - **FPGA:** Gowin EDA V1.9.12.04. See [fpga/cores/README.md](fpga/cores/README.md).
 - **Installer:** see [installer/README.md](installer/README.md).
 
+## Support
+
+Project Halcyon is free. If it made your Chromatic better, you can [sponsor its development on GitHub](https://github.com/sponsors/callmemitch27).
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). **Never upload ROMs, BIOS files or links to them.** Issues and pull requests containing them are closed.
