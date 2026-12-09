@@ -109,7 +109,7 @@ void QuickSheetUI_Draw(lv_obj_t *Screen) {
         const char *End = Selected ? "" : "#";
         switch (I) {
             case kRowResume: snprintf(Text, sizeof(Text), "RESUME"); break;
-            case kRowFast: snprintf(Text, sizeof(Text), "FAST FWD  %s%s%s", On ? Slot : "", FastForwardUI_IsOn() ? "ON" : "OFF", On ? End : ""); break;
+            case kRowFast: snprintf(Text, sizeof(Text), "2X SPEED  %s%s%s", On ? Slot : "", FastForwardUI_IsOn() ? "ON" : "OFF", On ? End : ""); break;
             case kRowSave: snprintf(Text, sizeof(Text), "SAVE STATE  %s%u%s", On ? Slot : "", Q.SaveSlot, On ? End : ""); break;
             case kRowLoad: snprintf(Text, sizeof(Text), "LOAD STATE  %s%c%s", On ? Slot : "", NativeStateSlotName(Q.Slot), On ? End : ""); break;
             case kRowGames: snprintf(Text, sizeof(Text), "ALL GAMES"); break;
@@ -136,7 +136,7 @@ void QuickSheetUI_Draw(lv_obj_t *Screen) {
     else if (Q.Choice == kRowSave || Q.Choice == kRowLoad)
         Status = !States(&S) ? (S.Supported ? "STATES UNAVAILABLE" : "NO STATES FOR THIS GAME")
                : Q.Choice == kRowLoad && !SlotSaved(&S, Q.Slot) ? "SLOT IS EMPTY  <>: SLOT" : "<>: CHANGE SLOT";
-    else if (Q.Choice == kRowFast) Status = FastForwardUI_Available() ? "2X SPEED, NO SOUND" : "GAME BOY GAMES ONLY";
+    else if (Q.Choice == kRowFast) Status = FastForwardUI_Available() ? "NO SOUND WHILE ON" : "GAME BOY GAMES ONLY";
     else if (Q.Choice == kRowGames) Status = "THIS GAME SAVES IF YOU SWITCH";
     else if (Q.Choice == kRowCheats) Status = "CHANGES APPLY NEXT START";
     else if (Q.Choice == kRowQuit) Status = RomBrowserUI_CanQuit() ? "SAVES THE GAME FIRST" : "SWITCH GAME IN ALL GAMES";

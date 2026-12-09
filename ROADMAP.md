@@ -57,7 +57,7 @@ Built on `halcyon/fast-forward` (see CHANGES.md, 2026-12-09); waits for a hardwa
 - Audio is muted at the filter output while it runs.
 - The cartridge RTC counts from a free-running `hClk` divider, not the CPU clock enable, so it keeps real time.
 
-Left: a hot keys page entry for Menu+B, and the Game Gear core.
+Left: the Game Gear core.
 
 ## 5. Wireless link cable
 

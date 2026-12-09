@@ -319,6 +319,7 @@ static void CreateMenuControls(lv_obj_t *const pScreen)
         { .Widget = { .Name = "HK: RESET EMU",      .fnDraw = HotKeys_DrawResetEmulation, .fnOnTransition = HotKeys_OnTransition } },
         { .Widget = { .Name = "HK: SAVE STATE",     .fnDraw = HotKeys_DrawSaveState,      .fnOnTransition = HotKeys_OnTransition } },
         { .Widget = { .Name = "HK: LOAD STATE",     .fnDraw = HotKeys_DrawLoadState,      .fnOnTransition = HotKeys_OnTransition } },
+        { .Widget = { .Name = "HK: 2X SPEED",       .fnDraw = HotKeys_DrawSpeed,          .fnOnTransition = HotKeys_OnTransition } },
     };
 
     for (size_t i = 0; i < ARRAY_SIZE(HotKeyPages); i++)

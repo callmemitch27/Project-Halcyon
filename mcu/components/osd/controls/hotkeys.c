@@ -18,6 +18,7 @@ typedef enum HKID {
     kHKID_ResetEmuCore,
     kHKID_SaveState,
     kHKID_LoadState,
+    kHKID_Speed,
     kNumHotKeys
 } HKID_t;
 
@@ -27,6 +28,7 @@ typedef enum HKFlashMode {
     kHKFlash_ResetButtons,
     kHKFlash_Select,
     kHKFlash_Start,
+    kHKFlash_B,
 } HKFlashMode_t;
 
 typedef struct HKEntry {
@@ -61,6 +63,12 @@ static HKEntry_t gHotKeys[kNumHotKeys] = {
         .pName = "LOAD STATE",
         .pDescr = "MENU + START",
         .eFlashMode = kHKFlash_Start,
+    },
+    /* Halcyon: 2x speed while held, Game Boy games from the SD card (FPGA). */
+    [kHKID_Speed] = {
+        .pName = "2X SPEED (HOLD)",
+        .pDescr = "MENU + B",
+        .eFlashMode = kHKFlash_B,
     },
 };
 
@@ -333,6 +341,11 @@ OSD_Result_t HotKeys_DrawSaveState(void* arg)
 OSD_Result_t HotKeys_DrawLoadState(void* arg)
 {
     return HotKeys_DrawForID(arg, kHKID_LoadState);
+}
+
+OSD_Result_t HotKeys_DrawSpeed(void* arg)
+{
+    return HotKeys_DrawForID(arg, kHKID_Speed);
 }
 
 static OSD_Result_t HotKeys_DrawForID(void* arg, HKID_t eID)
@@ -609,6 +622,12 @@ static void HotKeys_DrawFlashSegments(lv_obj_t *pScreen, HKFlashMode_t eFlashMod
             drawSeg[kHKFlashSeg_Start0] = true;
             drawSeg[kHKFlashSeg_Start1] = true;
             drawSeg[kHKFlashSeg_Start2] = true;
+            break;
+        case kHKFlash_B:
+            drawSeg[kHKFlashSeg_B0] = true;
+            drawSeg[kHKFlashSeg_B1] = true;
+            drawSeg[kHKFlashSeg_B2] = true;
+            drawSeg[kHKFlashSeg_B3] = true;
             break;
         default:
             break;

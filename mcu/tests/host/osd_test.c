@@ -1208,19 +1208,19 @@ int main(void) {
         /* Fast forward: the row under Resume toggles it; Resume keeps it on. */
         FastForwardUI_Register(FFAvail,FFSend);
         Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
-        assert(VisibleText(Screen,"FAST FWD  OFF") && VisibleText(Screen,"2X SPEED, NO SOUND"));
+        assert(VisibleText(Screen,"2X SPEED  OFF") && VisibleText(Screen,"NO SOUND WHILE ON"));
         Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
-        assert(FastForwardUI_IsOn() && FFSends==1 && FFLast && QuickSheetUI_IsOpen() && VisibleText(Screen,"FAST FWD  ON"));
+        assert(FastForwardUI_IsOn() && FFSends==1 && FFLast && QuickSheetUI_IsOpen() && VisibleText(Screen,"2X SPEED  ON"));
         Snapshot("quick-sheet-fast-forward-on");
         Menu.fnOnButton(kButton_Right,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
-        assert(!FastForwardUI_IsOn() && FFSends==2 && !FFLast && VisibleText(Screen,"FAST FWD  OFF"));
+        assert(!FastForwardUI_IsOn() && FFSends==2 && !FFLast && VisibleText(Screen,"2X SPEED  OFF"));
         Menu.fnOnButton(kButton_Left,kButtonState_Pressed,NULL);
         assert(FastForwardUI_IsOn() && FFSends==3);
         Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL); Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);
         assert(Resumes==1 && FastForwardUI_IsOn() && FFSends==3);   /* Resume keeps it */
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
         Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
-        assert(QuickSheetUI_IsOpen() && VisibleText(Screen,"FAST FWD  ON"));
+        assert(QuickSheetUI_IsOpen() && VisibleText(Screen,"2X SPEED  ON"));
         Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL);
         /* Anything else in the menu ends it: B (full menu) here. */
         Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL);
