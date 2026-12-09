@@ -1,17 +1,18 @@
 #include "quick_sheet_ui.h"
 #include "native_state_ui.h"
+#include "fast_forward_ui.h"
 #include "rom_browser_ui.h"
 #include <stdio.h>
 #include <string.h>
 
 LV_FONT_DECLARE(chromatic_banner);
 
-enum { kRowResume, kRowSave, kRowLoad, kRowGames, kRowCheats, kRowQuit, kRows,
-       kPanelX = 14, kPanelY = 27, kPanelW = 132, kPanelH = 110, kRowY = 16, kRowH = 12 };
+enum { kRowResume, kRowFast, kRowSave, kRowLoad, kRowGames, kRowCheats, kRowQuit, kRows,
+       kPanelX = 14, kPanelY = 26, kPanelW = 132, kPanelH = 115, kRowY = 16, kRowH = 11 };
 static const uint32_t Accent = 0x66ff66;   /* the Games tab's green */
 
 static struct {
-    lv_obj_t *Panel, *Title, *Rows[kRows], *Status, *Footer;
+    lv_obj_t *Panel, *Title, *List, *Bar, *Status, *Footer;
     bool Open, ConfirmQuit, Acted;   /* Acted: a save or load was asked here */
     unsigned Choice, Slot, SaveSlot;   /* Slot: load 1, 2, A. SaveSlot: 1, 2. */
     char Game[64];
@@ -38,6 +39,7 @@ static bool Enabled(const NativeStateView *S, unsigned Row) {
     if (Row == kRowSave) return States(S);
     if (Row == kRowLoad) return States(S) && SlotSaved(S, Q.Slot);
     if (Row == kRowQuit) return RomBrowserUI_CanQuit();
+    if (Row == kRowFast) return FastForwardUI_Available();
     return true;
 }
 
@@ -64,16 +66,23 @@ static void Create(lv_obj_t *Screen) {
     lv_obj_set_style_anim_speed(Q.Title, 24, 0);
     lv_label_set_long_mode(Q.Title, LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_label_set_text(Q.Title, Q.Game);
-    for (unsigned I = 0; I < kRows; ++I) {
-        /* The games list's bold font, on a bar like its selection. */
-        Q.Rows[I] = Label(kRowY + I * kRowH, false);
-        lv_obj_set_pos(Q.Rows[I], 3, kRowY + I * kRowH); lv_obj_set_size(Q.Rows[I], kPanelW - 6, kRowH - 1);
-        lv_obj_set_style_text_font(Q.Rows[I], &chromatic_banner, 0);
-        lv_obj_set_style_text_letter_space(Q.Rows[I], -1, 0);
-        lv_obj_set_style_pad_left(Q.Rows[I], 5, 0); lv_obj_set_style_pad_top(Q.Rows[I], 1, 0);
-        lv_obj_set_style_bg_color(Q.Rows[I], lv_color_hex(Accent), 0);
-        lv_label_set_recolor(Q.Rows[I], true);
-    }
+    /* Two labels draw the rows: one multi-line label for the rows not chosen
+     * and a bar for the chosen one. A label per row ran LVGL's 32 KB heap out
+     * once the full menu is up underneath. */
+    Q.List = Label(kRowY + 1, false);
+    lv_obj_set_x(Q.List, 8); lv_obj_set_width(Q.List, kPanelW - 14);
+    lv_obj_set_style_text_font(Q.List, &chromatic_banner, 0);
+    lv_obj_set_style_text_letter_space(Q.List, -1, 0);
+    lv_obj_set_style_text_line_space(Q.List, kRowH - 8, 0);   /* 8 px font, one row per kRowH */
+    lv_label_set_recolor(Q.List, true);
+    /* The games list's bold font, on a bar like its selection. */
+    Q.Bar = Label(kRowY, false);
+    lv_obj_set_pos(Q.Bar, 3, kRowY); lv_obj_set_size(Q.Bar, kPanelW - 6, kRowH - 1);
+    lv_obj_set_style_text_font(Q.Bar, &chromatic_banner, 0);
+    lv_obj_set_style_text_letter_space(Q.Bar, -1, 0);
+    lv_obj_set_style_pad_left(Q.Bar, 5, 0); lv_obj_set_style_pad_top(Q.Bar, 1, 0);
+    lv_obj_set_style_bg_color(Q.Bar, lv_color_hex(Accent), 0); lv_obj_set_style_bg_opa(Q.Bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_text_color(Q.Bar, lv_color_black(), 0);
     Q.Status = Label(kRowY + kRows * kRowH + 1, false);
     lv_obj_set_style_pad_left(Q.Status, 4, 0);
     Q.Footer = Label(kPanelH - 9, false);
@@ -90,24 +99,31 @@ void QuickSheetUI_Draw(lv_obj_t *Screen) {
     if (!Q.Slot) Q.Slot = SlotSaved(&S, kNativeStateAutoSlot) ? kNativeStateAutoSlot : Q.SaveSlot;
     if (!Q.Panel) Create(Screen);
     lv_obj_move_foreground(Q.Panel);
-    char Text[48];
+    char Text[48], List[kRows * 48];
+    size_t Used = 0; List[0] = 0;
     for (unsigned I = 0; I < kRows; ++I) {
         const bool Selected = I == Q.Choice, On = Enabled(&S, I);
-        /* Selected rows are filled in the accent with black text; the slot number is gold. */
+        /* The chosen row is black on the accent bar; elsewhere the slot number is
+         * gold and a row that can't be used is grey (recolour doesn't nest). */
         const char *Slot = Selected ? "" : "#ffcd48 ";
         const char *End = Selected ? "" : "#";
         switch (I) {
             case kRowResume: snprintf(Text, sizeof(Text), "RESUME"); break;
+            case kRowFast: snprintf(Text, sizeof(Text), "FAST FWD  %s%s%s", On ? Slot : "", FastForwardUI_IsOn() ? "ON" : "OFF", On ? End : ""); break;
             case kRowSave: snprintf(Text, sizeof(Text), "SAVE STATE  %s%u%s", On ? Slot : "", Q.SaveSlot, On ? End : ""); break;
             case kRowLoad: snprintf(Text, sizeof(Text), "LOAD STATE  %s%c%s", On ? Slot : "", NativeStateSlotName(Q.Slot), On ? End : ""); break;
             case kRowGames: snprintf(Text, sizeof(Text), "ALL GAMES"); break;
             case kRowCheats: snprintf(Text, sizeof(Text), "CHEATS"); break;
             default: snprintf(Text, sizeof(Text), "%s", Q.ConfirmQuit ? "QUIT? A: YES" : "QUIT GAME"); break;
         }
-        SetText(Q.Rows[I], Text);
-        lv_obj_set_style_bg_opa(Q.Rows[I], Selected ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-        lv_obj_set_style_text_color(Q.Rows[I], Selected ? lv_color_black() : lv_color_hex(On ? 0xffffff : 0x777777), 0);
+        if (Selected) {
+            SetText(Q.Bar, Text);
+            lv_obj_set_y(Q.Bar, kRowY + I * kRowH);
+        }
+        Used += snprintf(List + Used, sizeof(List) - Used, "%s%s%s%s", I ? "\n" : "",
+                         Selected ? "" : On ? "" : "#777777 ", Selected ? "" : Text, Selected || On ? "" : "#");
     }
+    SetText(Q.List, List);
     const char *Status = NULL;
     /* Results from before this sheet opened (or from a shortcut) are not shown. */
     if (!Q.Acted && !Busy(&S)) S.Phase = kStateUIIdle;
@@ -120,6 +136,7 @@ void QuickSheetUI_Draw(lv_obj_t *Screen) {
     else if (Q.Choice == kRowSave || Q.Choice == kRowLoad)
         Status = !States(&S) ? (S.Supported ? "STATES UNAVAILABLE" : "NO STATES FOR THIS GAME")
                : Q.Choice == kRowLoad && !SlotSaved(&S, Q.Slot) ? "SLOT IS EMPTY  <>: SLOT" : "<>: CHANGE SLOT";
+    else if (Q.Choice == kRowFast) Status = FastForwardUI_Available() ? "2X SPEED, NO SOUND" : "GAME BOY GAMES ONLY";
     else if (Q.Choice == kRowGames) Status = "THIS GAME SAVES IF YOU SWITCH";
     else if (Q.Choice == kRowCheats) Status = "CHANGES APPLY NEXT START";
     else if (Q.Choice == kRowQuit) Status = RomBrowserUI_CanQuit() ? "SAVES THE GAME FIRST" : "SWITCH GAME IN ALL GAMES";
@@ -137,17 +154,21 @@ OSD_Result_t QuickSheetUI_OnButton(Button_t Button, ButtonState_t State) {
     if (Busy(&S)) return kOSD_Result_Ok;
     const unsigned Was = Q.Choice;
     switch (Button) {
-        case kButton_B: QuickSheetUI_Close(); break;
+        /* Fast forward stays on only for Resume: anything else in the menu ends it. */
+        case kButton_B: FastForwardUI_Off(); QuickSheetUI_Close(); break;
         case kButton_Up: Q.Choice = (Q.Choice + kRows - 1) % kRows; break;
         case kButton_Down: Q.Choice = (Q.Choice + 1) % kRows; break;
         case kButton_Left:
         case kButton_Right:
-            if (Q.Choice == kRowSave) Q.SaveSlot = 3 - Q.SaveSlot;   /* 1 <-> 2 */
+            if (Q.Choice == kRowFast) FastForwardUI_Set(!FastForwardUI_IsOn());
+            else if (Q.Choice == kRowSave) Q.SaveSlot = 3 - Q.SaveSlot;   /* 1 <-> 2 */
             else if (Q.Choice == kRowLoad)
                 Q.Slot = Button == kButton_Right ? Q.Slot % kNativeStateSlots + 1 : (Q.Slot + kNativeStateSlots - 2) % kNativeStateSlots + 1;
             break;
         case kButton_A:
+            if (Q.Choice != kRowResume && Q.Choice != kRowFast) FastForwardUI_Off();
             switch (Q.Choice) {
+                case kRowFast: FastForwardUI_Set(!FastForwardUI_IsOn()); break;
                 case kRowResume: QuickSheetUI_Close(); RomBrowserUI_Resume(); break;
                 case kRowSave: if (Enabled(&S, kRowSave)) Q.Acted = NativeStateUI_Request(false, Q.SaveSlot); break;
                 /* A successful load closes the menu by itself (save-state controller). */

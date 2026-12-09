@@ -261,6 +261,7 @@ static void WifiToggle(bool Enabled) { WifiEnabled = Enabled; }
 static void WifiSnapshot(WifiFilesStatus *Out) { *Out = WifiStatus; }
 #include "native_state_ui.h"
 #include "quick_sheet_ui.h"
+#include "fast_forward_ui.h"
 /* Halcyon: Continue card and quick sheet fixtures. */
 static bool FixtureRunning, FixtureHasLast, FixtureAuto;
 static unsigned ContinueAutos, Continues, Resumes, Stops, ActiveCheatOpens;
@@ -282,6 +283,10 @@ static unsigned StateSaves, StateLoads, StateSlot;
 static void StateRead(NativeStateView *V) { *V=StateView; }
 static bool StateRequest(bool Load,unsigned Slot) { if(Load)StateLoads++;else StateSaves++;StateSlot=Slot;StateView.OpSlot=(uint8_t)Slot;if(Slot!=kNativeStateAutoSlot)StateView.Slot=(uint8_t)Slot;return true; }
 static void StateShortcuts(bool Enabled) { StateView.Shortcuts=Enabled; }
+static bool FFAvailable=true; static int FFSends=0; static bool FFLast=false;
+static bool FFAvail(void){return FFAvailable;}
+static void FFSend(bool On){++FFSends;FFLast=On;}
+
 int main(void) {
     lv_init(); OSD_Common_Init(); Firmware_Initialize();
     assert(Battery_Init(&BatteryWidget) == kOSD_Result_Ok);
@@ -1200,10 +1205,40 @@ int main(void) {
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
         assert(QuickSheetUI_IsOpen() && VisibleText(Screen,"RESUME") && VisibleText(Screen,"KIRBY"));
         Snapshot("quick-sheet");
+        /* Fast forward: the row under Resume toggles it; Resume keeps it on. */
+        FastForwardUI_Register(FFAvail,FFSend);
+        Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(VisibleText(Screen,"FAST FWD  OFF") && VisibleText(Screen,"2X SPEED, NO SOUND"));
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(FastForwardUI_IsOn() && FFSends==1 && FFLast && QuickSheetUI_IsOpen() && VisibleText(Screen,"FAST FWD  ON"));
+        Snapshot("quick-sheet-fast-forward-on");
+        Menu.fnOnButton(kButton_Right,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(!FastForwardUI_IsOn() && FFSends==2 && !FFLast && VisibleText(Screen,"FAST FWD  OFF"));
+        Menu.fnOnButton(kButton_Left,kButtonState_Pressed,NULL);
+        assert(FastForwardUI_IsOn() && FFSends==3);
+        Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL); Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);
+        assert(Resumes==1 && FastForwardUI_IsOn() && FFSends==3);   /* Resume keeps it */
+        MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
+        Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(QuickSheetUI_IsOpen() && VisibleText(Screen,"FAST FWD  ON"));
+        Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL);
+        /* Anything else in the menu ends it: B (full menu) here. */
+        Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL);
+        assert(!FastForwardUI_IsOn() && FFSends==4 && !FFLast);
+        MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
+        /* Not on this core: greyed out, A does nothing. */
+        FFAvailable=false;
+        Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(VisibleText(Screen,"GAME BOY GAMES ONLY"));
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); assert(!FastForwardUI_IsOn() && FFSends==4);
+        FFAvailable=true;
+        /* Save state with fast forward on: it turns off. */
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); FastForwardUI_Set(true); assert(FFSends==5);
         Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
         Snapshot("quick-sheet-save");
         Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);
         assert(StateSaves==Saves+1 && StateSlot==1);
+        assert(!FastForwardUI_IsOn() && FFSends==6 && !FFLast);
         StateView.Phase=kStateUISaved; DrawScreen(&Menu,Screen);
         assert(VisibleText(Screen,"SAVED TO SLOT 1")); Snapshot("quick-sheet-saved");
         StateView.Phase=kStateUIIdle;
@@ -1228,7 +1263,7 @@ int main(void) {
         /* With slot A saved, a fresh sheet's Load starts on A. */
         Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL);
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
-        Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+        for (unsigned I=0;I<3;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
         DrawScreen(&Menu,Screen); assert(QuickSheetUI_IsOpen() && VisibleText(Screen,"LOAD STATE  A"));
         Snapshot("quick-sheet-load-default-auto");
         StateView.ValidMask=1;
@@ -1238,17 +1273,17 @@ int main(void) {
         Snapshot("quick-sheet-full-menu");
         /* Resume closes the menu. */
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
-        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); assert(Resumes==1 && !QuickSheetUI_IsOpen());
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); assert(Resumes==2 && !QuickSheetUI_IsOpen());
         /* Cheats: the running game's list in the Games tab; B returns to the library. */
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
         /* All games: the library on the systems, the running game still on its card. */
-        for (unsigned I=0;I<3;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+        for (unsigned I=0;I<4;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
         Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen); DrawScreen(&Menu,Screen);
         lv_refr_now(NULL);
         assert(!QuickSheetUI_IsOpen() && VisibleText(Screen,"GAMES") && VisibleText(Screen,"RESUME") && RomBrowserUI_HasPickerFocus());
         assert(Stops==0); Snapshot("quick-sheet-all-games");
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
-        for (unsigned I=0;I<4;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+        for (unsigned I=0;I<5;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
         Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen); DrawScreen(&Menu,Screen);
         lv_refr_now(NULL);
         assert(ActiveCheatOpens==1 && VisibleText(Screen,"CHEATS") && VisibleText(Screen,"INFINITE LIVES"));

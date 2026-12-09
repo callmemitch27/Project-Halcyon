@@ -32,6 +32,7 @@ add_executable(osd_test osd_test.c
   "${FW_ROOT}/components/osd/system/cart_backup_ui.c"
   "${FW_ROOT}/components/osd/system/native_state_ui.c"
   "${FW_ROOT}/components/osd/system/quick_sheet_ui.c"
+  "${FW_ROOT}/components/osd/system/fast_forward_ui.c"
   "${FW_ROOT}/components/osd/status/fw.c"
   "${FW_ROOT}/components/menu_mgr/menu_mgr.c"
   "${FW_ROOT}/components/common/osd_shared.c"
@@ -73,7 +74,7 @@ add_executable(sd_mount_test sd_mount_test.c)
 target_link_libraries(sd_mount_test PRIVATE lvgl_host m)
 add_test(NAME sd_mount COMMAND sd_mount_test)
 
-add_executable(virtual_geometry_test virtual_geometry_test.c "${FW_ROOT}/main/cart_mapper.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
+add_executable(virtual_geometry_test virtual_geometry_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c" "${FW_ROOT}/main/cart_mapper.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
 target_compile_options(virtual_geometry_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(virtual_geometry_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(virtual_geometry_test PRIVATE lvgl_host m)
@@ -82,7 +83,7 @@ add_test(NAME virtual_rom_extent COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_LIST_DIR}/checksum_diagnostic_test.py" "$<TARGET_FILE:virtual_geometry_test>")
 add_test(NAME virtual_folder_paths COMMAND virtual_geometry_test paths)
 
-add_executable(virtual_transition_test virtual_transition_test.c "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
+add_executable(virtual_transition_test virtual_transition_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
 target_compile_options(virtual_transition_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(virtual_transition_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(virtual_transition_test PRIVATE lvgl_host m)
@@ -91,7 +92,7 @@ if(DEFINED VIRTUAL_CART_TEST_SOURCE)
 endif()
 add_test(NAME virtual_final_save COMMAND virtual_transition_test)
 
-add_executable(virtual_load_test virtual_load_test.c
+add_executable(virtual_load_test virtual_load_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c"
   "${FW_ROOT}/main/cart_mapper.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
 target_compile_options(virtual_load_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(virtual_load_test PRIVATE ${DEAD_STRIP})
@@ -188,20 +189,20 @@ target_link_options(pc_mode_wifi_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(pc_mode_wifi_test PRIVATE lvgl_host m)
 add_test(NAME wifi_usb_mode_exclusion COMMAND pc_mode_wifi_test)
 
-add_executable(native_state_test native_state_test.c "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
+add_executable(native_state_test native_state_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c" "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
 target_compile_options(native_state_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(native_state_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(native_state_test PRIVATE lvgl_host m)
 add_test(NAME native_state_battery_protection COMMAND native_state_test)
 
 # Invoked with real-game exports after the full-board gameplay simulation.
-add_executable(native_state_game_save_test native_state_game_save_test.c "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
+add_executable(native_state_game_save_test native_state_game_save_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c" "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
 target_compile_options(native_state_game_save_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(native_state_game_save_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(native_state_game_save_test PRIVATE lvgl_host m)
 
 find_package(Threads REQUIRED)
-add_executable(native_state_autosave_test native_state_autosave_test.c "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
+add_executable(native_state_autosave_test native_state_autosave_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c" "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
 target_compile_definitions(native_state_autosave_test PRIVATE HOST_FREERTOS_PTHREAD_LOCKS)
 target_compile_options(native_state_autosave_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(native_state_autosave_test PRIVATE ${DEAD_STRIP})
@@ -240,13 +241,13 @@ add_executable(state_file_test state_file_test.c "${FW_ROOT}/main/state_file.c")
 target_include_directories(state_file_test PRIVATE "${FW_ROOT}/main")
 add_test(NAME native_state_file_format COMMAND state_file_test)
 
-add_executable(native_state_sd_test native_state_sd_test.c "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
+add_executable(native_state_sd_test native_state_sd_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c" "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
 target_compile_options(native_state_sd_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(native_state_sd_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(native_state_sd_test PRIVATE lvgl_host m)
 add_test(NAME native_state_sd_persistence COMMAND native_state_sd_test)
 
-add_executable(native_gg_state_test native_gg_state_test.c "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
+add_executable(native_gg_state_test native_gg_state_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c" "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
 target_compile_options(native_gg_state_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(native_gg_state_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(native_gg_state_test PRIVATE lvgl_host m)
