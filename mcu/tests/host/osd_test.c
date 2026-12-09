@@ -260,10 +260,27 @@ static bool WifiJoin(const char *Name,const char *Password)
 static void WifiToggle(bool Enabled) { WifiEnabled = Enabled; }
 static void WifiSnapshot(WifiFilesStatus *Out) { *Out = WifiStatus; }
 #include "native_state_ui.h"
+#include "quick_sheet_ui.h"
+/* Halcyon: Continue card and quick sheet fixtures. */
+static bool FixtureRunning, FixtureHasLast, FixtureAuto;
+static unsigned ContinueAutos, Continues, Resumes, Stops, ActiveCheatOpens;
+static bool FixtureLastGame(char *Title, size_t Size, bool *Running, bool *Auto) {
+    if (Auto) *Auto = FixtureAuto && !FixtureRunning;
+    if (!FixtureHasLast && !FixtureRunning) return false;
+    snprintf(Title, Size, "%s", FixtureRunning ? "KIRBY" : "ZELDA LINKS AWAKENING DX");
+    *Running = FixtureRunning; return true;
+}
+static esp_err_t FixtureContinue(void) { ++Continues; return ESP_OK; }
+static esp_err_t FixtureContinueAuto(void) { ++ContinueAutos; return ESP_OK; }
+static void FixtureResume(void) { ++Resumes; }
+static bool FixtureStubCore;
+static bool FixtureCanStop(void) { return !FixtureStubCore; }
+static esp_err_t FixtureStop(void) { ++Stops; FixtureRunning = false; return ESP_OK; }
+static esp_err_t FixtureActiveCheats(CheatView_t *View) { ++ActiveCheatOpens; return CheatMenu(kCheatOpen, 0, View); }
 static NativeStateView StateView;
 static unsigned StateSaves, StateLoads, StateSlot;
 static void StateRead(NativeStateView *V) { *V=StateView; }
-static bool StateRequest(bool Load,unsigned Slot) { if(Load)StateLoads++;else StateSaves++;StateSlot=Slot;StateView.Slot=(uint8_t)Slot;return true; }
+static bool StateRequest(bool Load,unsigned Slot) { if(Load)StateLoads++;else StateSaves++;StateSlot=Slot;StateView.OpSlot=(uint8_t)Slot;if(Slot!=kNativeStateAutoSlot)StateView.Slot=(uint8_t)Slot;return true; }
 static void StateShortcuts(bool Enabled) { StateView.Shortcuts=Enabled; }
 int main(void) {
     lv_init(); OSD_Common_Init(); Firmware_Initialize();
@@ -1101,10 +1118,18 @@ int main(void) {
     Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL);Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);
     DrawScreen(&Menu,Screen);Snapshot("state-slot-saved");
     Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);assert(StateLoads==1 && StateSlot==1 && StateSaves==2);
-    /* Slot 3 is empty: it opens on Save, and Load cannot be chosen. */
+    /* Slot A is read-only: empty, it opens on Cancel and neither Save nor Load can be chosen. */
     Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+    DrawScreen(&Menu,Screen);assert(VisibleText(Screen,"Slot A: Empty"));
     Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+    DrawScreen(&Menu,Screen);assert(VisibleText(Screen,"SLOT A"));Snapshot("state-slot-auto-empty");
     Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);assert(StateLoads==1 && StateSaves==2);
+    /* Saved, it opens on Load; Save stays out of reach. */
+    StateView.ValidMask=7;Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);
+    Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL);Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+    DrawScreen(&Menu,Screen);assert(VisibleText(Screen,"Where you last quit"));Snapshot("state-slot-auto");
+    Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL);StateView.ValidMask=3;
+    assert(StateLoads==1 && StateSaves==2);
     Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL);Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL);
     StateView.Phase=kStateUIWaiting;DrawScreen(&Menu,Screen);Snapshot("state-waiting");
     Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL);
@@ -1152,6 +1177,127 @@ int main(void) {
     assert(StateLoads==2 && StateSlot==1);
     StateView.Supported=false;StateView.Valid=false;StateView.ValidMask=0;DrawScreen(&Menu,Screen);Snapshot("state-unsupported");
     Menu.fnOnTransition(NULL);
-    puts("PASS: menu routing, list scrolling, exact file selection, progress, immediate completion, errors, cleanup, firmware layout");
+    {   /* Halcyon: the Continue card on the games root, then the in-game quick sheet. */
+        static RomBrowserDataSource_t Quick;
+        Quick = Source;
+        Quick.LastGame = FixtureLastGame; Quick.Continue = FixtureContinue; Quick.ContinueAuto = FixtureContinueAuto; Quick.Resume = FixtureResume;
+        Quick.StopGame = FixtureStop; Quick.CanStop = FixtureCanStop; Quick.ActiveCheats = FixtureActiveCheats;
+        RomBrowserUI_RegisterDataSource(&Quick);
+        FolderFixture=false; SystemFixture=true; Depth=0; StrayFile=false;
+        ThreeSystems=true; FourSystems=FiveSystems=SixSystems=false; CheatError=ESP_OK;
+        FixtureHasLast=true; FixtureRunning=false;
+        WifiStatus=(WifiFilesStatus){0}; WifiEnabled=false;   /* Wi-Fi blocks the Games tab */
+        for (unsigned I=0; I<8 && !VisibleText(Screen,"CONTINUE"); ++I) {
+            Menu.fnOnButton(kButton_Left,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        }
+        /* A fresh open lands on Continue: the headline names the game. */
+        assert(VisibleText(Screen,"CONTINUE") && VisibleText(Screen,"ZELDA LINKS AWAKENING DX"));
+        assert(VisibleText(Screen,"A:PLAY DN:SYSTEMS") && RomBrowserUI_HasPickerFocus());
+        Snapshot("games-continue");
+        Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen); DrawScreen(&Menu,Screen);
+        assert(VisibleText(Screen,"GAMES") && VisibleText(Screen,"CONTINUE"));
+        Snapshot("games-continue-system");
+        Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(VisibleText(Screen,"ZELDA LINKS AWAKENING DX"));
+        Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(!RomBrowserUI_HasPickerFocus());   /* Up again: back to the tabs */
+        Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        const int Before = Starts;
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(Continues==1 && Starts==Before && VisibleText(Screen,"LOADING GAME"));
+        Snapshot("games-continue-loading");
+        /* The game runs; opening the menu shows the quick sheet. */
+        FixtureRunning=true;
+        StateView=(NativeStateView){.Available=true,.Supported=true,.Slot=1,.ValidMask=1,.Valid=true};
+        const unsigned Saves=StateSaves, Loads=StateLoads;
+        MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
+        assert(QuickSheetUI_IsOpen() && VisibleText(Screen,"RESUME") && VisibleText(Screen,"KIRBY"));
+        Snapshot("quick-sheet");
+        Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        Snapshot("quick-sheet-save");
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);
+        assert(StateSaves==Saves+1 && StateSlot==1);
+        StateView.Phase=kStateUISaved; DrawScreen(&Menu,Screen);
+        assert(VisibleText(Screen,"SAVED TO SLOT 1")); Snapshot("quick-sheet-saved");
+        StateView.Phase=kStateUIIdle;
+        /* Load: slot 2 is empty and cannot load; slot 1 can. */
+        Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); Menu.fnOnButton(kButton_Right,kButtonState_Pressed,NULL);
+        DrawScreen(&Menu,Screen); assert(VisibleText(Screen,"SLOT IS EMPTY  <>: SLOT")); Snapshot("quick-sheet-load-empty");
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); assert(StateLoads==Loads);
+        Menu.fnOnButton(kButton_Left,kButtonState_Pressed,NULL); Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);
+        assert(StateLoads==Loads+1 && StateSlot==1);
+        /* Slot A loads from the sheet; saving goes only to 1 or 2. */
+        StateView.ValidMask=5;
+        Menu.fnOnButton(kButton_Left,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(VisibleText(Screen,"LOAD STATE  A"));
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); assert(StateLoads==Loads+2 && StateSlot==3 && StateView.Slot==1);
+        StateView.Phase=kStateUILoaded; DrawScreen(&Menu,Screen);
+        assert(VisibleText(Screen,"LOADED SLOT A")); Snapshot("quick-sheet-loaded-auto");
+        StateView.Phase=kStateUIIdle;
+        Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL); Menu.fnOnButton(kButton_Right,kButtonState_Pressed,NULL);
+        DrawScreen(&Menu,Screen); assert(VisibleText(Screen,"SAVE STATE  2"));
+        Menu.fnOnButton(kButton_Right,kButtonState_Pressed,NULL);
+        DrawScreen(&Menu,Screen); assert(VisibleText(Screen,"SAVE STATE  1"));
+        /* With slot A saved, a fresh sheet's Load starts on A. */
+        Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL);
+        MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
+        Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+        DrawScreen(&Menu,Screen); assert(QuickSheetUI_IsOpen() && VisibleText(Screen,"LOAD STATE  A"));
+        Snapshot("quick-sheet-load-default-auto");
+        StateView.ValidMask=1;
+        /* Left/Right never switch tabs under the sheet; B gives the full menu. */
+        Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(!QuickSheetUI_IsOpen() && !VisibleText(Screen,"A: OK   B: FULL MENU") && VisibleText(Screen,"RESUME"));
+        Snapshot("quick-sheet-full-menu");
+        /* Resume closes the menu. */
+        MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); assert(Resumes==1 && !QuickSheetUI_IsOpen());
+        /* Cheats: the running game's list in the Games tab; B returns to the library. */
+        MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
+        /* All games: the library on the systems, the running game still on its card. */
+        for (unsigned I=0;I<3;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen); DrawScreen(&Menu,Screen);
+        lv_refr_now(NULL);
+        assert(!QuickSheetUI_IsOpen() && VisibleText(Screen,"GAMES") && VisibleText(Screen,"RESUME") && RomBrowserUI_HasPickerFocus());
+        assert(Stops==0); Snapshot("quick-sheet-all-games");
+        MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
+        for (unsigned I=0;I<4;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen); DrawScreen(&Menu,Screen);
+        lv_refr_now(NULL);
+        assert(ActiveCheatOpens==1 && VisibleText(Screen,"CHEATS") && VisibleText(Screen,"INFINITE LIVES"));
+        Snapshot("quick-sheet-cheats");
+        Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(VisibleText(Screen,"RESUME"));   /* the library again, with the running game's card */
+        /* Lynx / NES core: Quit is greyed out and does nothing. */
+        FixtureStubCore=true;
+        MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
+        Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL); Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen); lv_refr_now(NULL);
+        assert(Stops==0 && QuickSheetUI_IsOpen() && VisibleText(Screen,"SWITCH GAME IN ALL GAMES") && VisibleText(Screen,"QUIT GAME"));
+        Snapshot("quick-sheet-quit-lynx");
+        Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL); FixtureStubCore=false;
+        /* Quit asks once more, then stops the game from the Games tab. */
+        MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
+        Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL); Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);
+        DrawScreen(&Menu,Screen); assert(Stops==0 && VisibleText(Screen,"QUIT? A: YES")); Snapshot("quick-sheet-quit");
+        FixtureAuto=true;   /* quitting wrote slot A */
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen); DrawScreen(&Menu,Screen);
+        lv_refr_now(NULL);
+        assert(Stops==1 && !QuickSheetUI_IsOpen() && VisibleText(Screen,"CONTINUE"));
+        /* The card offers slot A: A plays from the game save, Start resumes. */
+        assert(VisibleText(Screen,"A:PLAY START:RESUME")); Snapshot("games-continue-auto");
+        Menu.fnOnButton(kButton_Start,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(ContinueAutos==1 && Continues==1 && VisibleText(Screen,"LOADING GAME"));
+        FixtureAuto=false;
+        /* No game running: no sheet. A save-state shortcut opening the menu skips it too. */
+        MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
+        assert(!QuickSheetUI_IsOpen());
+        FixtureRunning=true; MenuVisible=false; NativeStateUI_RequestOpen();
+        DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
+        assert(!QuickSheetUI_IsOpen() && NativeStateUI_IsOpen());
+        Menu.fnOnTransition(NULL);
+        RomBrowserUI_RegisterDataSource(&Source);
+    }
+    puts("PASS: menu routing, list scrolling, exact file selection, progress, immediate completion, errors, cleanup, firmware layout, continue card, quick sheet");
     return 0;
 }

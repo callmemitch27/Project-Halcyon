@@ -14,6 +14,7 @@ LV_FONT_DECLARE(chromatic_banner);
 #include "osd.h"
 #include "battery.h"
 #include "rom_browser_ui.h"
+#include "quick_sheet_ui.h"
 
 #include <stddef.h>
 #include <stdbool.h>
@@ -42,6 +43,7 @@ typedef struct MenuMgrCtx
     lv_obj_t *pInactiveSystem;
     lv_obj_t *pBackupTitle;
     lv_obj_t *pWifiStatus;
+    bool WasVisible, StatesRequested;   /* Halcyon quick sheet */
 } MenuMgrCtx_t;
 
 const lv_point_t _MenuOrigin_px = {
@@ -212,6 +214,26 @@ static OSD_Result_t MenuMgr_Draw(void* arg)
         TabCollection_t *List=_Ctx.pMenus[kTabID_System]->Menu;
         if(List)List->pCurrent=(TabItem_t *)sys_dlist_peek_head(&List->WidgetList);
         NativeStateUI_Open();
+        /* Only a shortcut that is opening the menu right now skips the sheet. */
+        _Ctx.StatesRequested=!OSD_IsVisible();
+    }
+
+    /* Halcyon: opening the menu during an SD game shows the quick sheet first
+     * (not when a save-state shortcut opened it). Closing the menu closes it. */
+    const bool Visible=OSD_IsVisible();
+    if(Visible && !_Ctx.WasVisible) {
+        if(!_Ctx.StatesRequested && !NativeStateUI_IsOpen()) (void)QuickSheetUI_OpenIfPlaying();
+        _Ctx.StatesRequested=false;
+    }
+    if(!Visible && QuickSheetUI_IsOpen()) QuickSheetUI_Close();
+    _Ctx.WasVisible=Visible;
+    const QuickSheetRequest_t Request=QuickSheetUI_TakeRequest();
+    if(Request!=kQuickSheetRequestNone && _Ctx.pMenus[kTabID_Backups]) {
+        /* All games, Quit and Cheats run in the Games tab: switch, then hand the request over. */
+        MenuMgr_OnTransition(NULL);_Ctx.eCurTab=kTabID_Backups;
+        if(Request==kQuickSheetRequestQuit)RomBrowserUI_RequestQuit();
+        else if(Request==kQuickSheetRequestCheats)RomBrowserUI_RequestActiveCheats();
+        else RomBrowserUI_RequestBrowse();
     }
 
     /* The game can change between a Game Boy and a color game while the menu
@@ -267,6 +289,7 @@ static OSD_Result_t MenuMgr_Draw(void* arg)
         Tab_DrawCtx_t Ctx = { pTab->Menu, pScreen, pTab->Accent };
         pTab->Widget.fnDraw(&Ctx);
     }
+    if (QuickSheetUI_IsOpen()) QuickSheetUI_Draw(pScreen);
 
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES
     if(WifiFilesUI_IsConnected())
@@ -291,6 +314,8 @@ static OSD_Result_t MenuMgr_OnButton(const Button_t Button, const ButtonState_t 
     /* Raw button polling continues during gameplay for optional shortcuts. */
     if (!OSD_IsVisible()) return kOSD_Result_Ok;
 
+    if(QuickSheetUI_IsOpen())
+        return QuickSheetUI_OnButton(Button,State);
     if(NativeStateUI_HandlesButton(Button))
         return NativeStateUI_OnButton(Button,State,NULL);
 

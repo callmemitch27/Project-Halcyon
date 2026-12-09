@@ -9,6 +9,7 @@
 #include "pwrmgr.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -298,12 +299,33 @@ static void RunJob(const Job_t *Job)
             Result.Error = S->Cheats ? S->Cheats(
                 (CheatAction_t)(Job->Action-kRomActionCheatsOpen), Job->Index, &Result.Cheats) : ESP_ERR_NOT_SUPPORTED;
             break;
+        case kRomActionContinue:
+            free(Worker.Pixels); Worker.Pixels = NULL;
+            Result.Error = S->Continue ? S->Continue() : ESP_ERR_NOT_SUPPORTED;
+            break;
+        case kRomActionContinueAuto:
+            free(Worker.Pixels); Worker.Pixels = NULL;
+            Result.Error = S->ContinueAuto ? S->ContinueAuto() : ESP_ERR_NOT_SUPPORTED;
+            break;
+        case kRomActionStop:
+            free(Worker.Pixels); Worker.Pixels = NULL;
+            Result.Error = S->StopGame ? S->StopGame() : ESP_ERR_NOT_SUPPORTED;
+            break;
+        case kRomActionActiveCheats:
+            free(Worker.Pixels); Worker.Pixels = NULL;
+            Result.Error = S->ActiveCheats ? S->ActiveCheats(&Result.Cheats) : ESP_ERR_NOT_SUPPORTED;
+            break;
         case kRomActionClose:
             if (S->CloseCheats) S->CloseCheats();
             S->Close();
             free(Worker.Pixels); Worker.Pixels = NULL;
             break;
     }
+    portENTER_CRITICAL(&Lock);
+    const bool Kept = Worker.Generation == Job->Generation;
+    portEXIT_CRITICAL(&Lock);
+    if (Job->Action == kRomActionStop || !Kept)
+        printf("ROM_BROWSER_JOB action=%d error=%s kept=%u\n", (int)Job->Action, esp_err_to_name(Result.Error), Kept ? 1u : 0u);
     portENTER_CRITICAL(&Lock);
     if (Worker.Generation == Job->Generation)
     {

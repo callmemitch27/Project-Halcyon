@@ -31,6 +31,7 @@ add_executable(osd_test osd_test.c
   "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c"
   "${FW_ROOT}/components/osd/system/cart_backup_ui.c"
   "${FW_ROOT}/components/osd/system/native_state_ui.c"
+  "${FW_ROOT}/components/osd/system/quick_sheet_ui.c"
   "${FW_ROOT}/components/osd/status/fw.c"
   "${FW_ROOT}/components/menu_mgr/menu_mgr.c"
   "${FW_ROOT}/components/common/osd_shared.c"
