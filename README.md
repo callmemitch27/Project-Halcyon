@@ -12,7 +12,7 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 
 | Feature | Where | Status |
 |---|---|---|
-| Upstream MiSTer Game Boy core fixes (DMA/HDMA timing, timer, boot ROM, HDMA end) | FPGA | Opt-in core `gb-gbc-next`, code done, unbuilt |
+| Upstream MiSTer Game Boy core fixes (DMA/HDMA timing, timer, boot ROM, HDMA end) | FPGA | Opt-in core `gb-gbc-next`, bitstream builds (Gowin V1.9.12.04), hardware test pending |
 | Game browser: jump to letter (Left/Right) | MCU | Done, hardware test pending |
 | Game browser: search, filters (favourites, saves, cheats), on-device favourites | MCU | Done, hardware test pending |
 | Game browser: sorting, whole-system search | MCU | Planned |
