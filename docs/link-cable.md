@@ -2,7 +2,7 @@
 
 Two Chromatics on the same Wi-Fi network can trade, battle and play two-player Game Boy and Game Boy Color games as if a link cable joined them. Halcyon speaks the CWL2 protocol from [Shiny Relay](https://github.com/twodayslate/shinyrelay), so a Halcyon unit can also link with a Shiny Relay unit on the same LAN.
 
-> **Status: experimental, untested on hardware.** The FPGA bitstream with the link bridge has not been built yet (Gowin tools were not available), and no two units have linked yet. The logic is checked in simulation and host tests only (see "Tests" below).
+> **Status: experimental, not yet tested between two units.** The bitstream builds with Gowin V1.9.12.04 and closes timing. On one Chromatic (2026-12-11), with a CWL2 test peer on a PC standing in for the partner, the unit joined Wi-Fi, found the partner, showed LINKED, and a cartridge game's link bytes (Tetris, 2 PLAYER) went out and were answered: 376 exchanges, no bad packets. No two units have linked yet, and the unit was never the receiving side.
 
 ## Using it
 
@@ -28,7 +28,7 @@ Wi-Fi Files and the link cable cannot run at the same time; the one started seco
 - **Battery.** Wi-Fi stays fully powered and the unit does not sleep while the link is on.
 - **UART cost.** Every link event is a small FPGA-to-ESP32 packet. While the menu is closed each one carries the usual wake preamble, about 2 ms of UART time.
 - **Save states.** The link state is not part of a save state. Saving or loading a state in the middle of an exchange is untested; the bridge's safety timeout releases a transfer that never completes.
-- **Untested on hardware**, see the status note above.
+- **Not tested between two units**, see the status note above.
 
 ## How it works
 
