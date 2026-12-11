@@ -3,11 +3,11 @@ import hashlib, json, os, re, struct, subprocess, sys, threading, time
 from pathlib import Path
 import fpga
 
-RELEASE = 'halcyon-0.1.0'          # MCU firmware this installer installs
-INSTALLER_VERSION = '0.1.0'
+RELEASE = 'halcyon-0.2.0'          # MCU firmware this installer installs
+INSTALLER_VERSION = '0.2.0'
 FIRMWARE_DIR = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'firmware'
 IMAGES = {
-    'mcu': ('halcyon-0.1.0-mcu.bin', '173162047e77ece9c47896de303e3ba79b3663a094f71a7da5297a2bbf32af4b'),
+    'mcu': ('halcyon-0.2.0-mcu.bin', '46253f26baba3ea12f31db1287912027f4b64f0db72b56c1e5da58c6510a3d35'),
     'table_three_systems': ('partition-table-three-systems.bin', '20e934b5a603f40f0851baf5e5037dd36f9f1c4c2f413f6ca47757de986203a6'),
     'table_stock': ('partition-table-stock.bin', '7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820'),
     'fpga_gb': ('magic-trick-gb-gbc.fs', '5750b2333752a37062ea6aab04f11d8848cf4ec86ee80955d0f6230d65004919'),
@@ -44,7 +44,7 @@ def emit(kind, **data):
             pass
 
 
-TARGET = {'mcu': 'v' + RELEASE, 'fpga': '50.1', 'chromatic': 'Halcyon 0.1.0 (ChroMagic)'}
+TARGET = {'mcu': 'v' + RELEASE, 'fpga': '50.1', 'chromatic': 'Halcyon 0.2.0 (ChroMagic)'}
 # A JTAG reset boots the slot the running core points to next, so after installation
 # any core may be running (50.1 GB, 50.2 GG, 50.3 Lynx, 50.4 NES); a real power-on always starts the Game Boy core.
 INSTALLED = dict(TARGET, fpga=('50.1', '50.2', '50.3', '50.4'))

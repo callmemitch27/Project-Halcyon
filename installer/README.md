@@ -2,11 +2,11 @@
 
 The desktop app for Project Halcyon: it installs firmware on a ModRetro Chromatic, updates or uninstalls it, restores a backup, manages the games on your SD card and writes game carts.
 
-> **Version 0.1.0.** The installer is Project Halcyon 0.1.0 and installs the MCU firmware `halcyon-0.1.0` (built from `mcu/` with `mcu/tools/build_wifi.sh`) with Magic Trick's four FPGA cores, which Halcyon uses unchanged. It started as Magic Trick's installer `1.0.0-beta.28`, rebranded and restyled; its install, backup and recovery logic is unchanged.
+> **Version 0.2.0.** The installer is Project Halcyon 0.2.0 and installs the MCU firmware `halcyon-0.2.0` (built from `mcu/` with `mcu/tools/build_wifi.sh`) with four FPGA cores: Magic Trick's, unchanged except the GB/GBC core, which adds fast forward. It started as Magic Trick's installer `1.0.0-beta.28`, rebranded and restyled; its install, backup and recovery logic is unchanged.
 
 > **Beta firmware, installed at your own risk.** Project Halcyon and Magic Trick are independent community projects, not made, endorsed or supported by ModRetro. The installer rewrites your Chromatic's MCU and FPGA firmware and may void your warranty. Read the [recovery guide](../docs/recovery.md) before you install.
 
-One app installs Project Halcyon 0.1.0 on a ModRetro Chromatic, updates an earlier install, or uninstalls it. Python, esptool, openFPGALoader and all firmware are bundled. No internet connection is needed.
+One app installs Project Halcyon 0.2.0 on a ModRetro Chromatic, updates an earlier install, or uninstalls it. Python, esptool, openFPGALoader and all firmware are bundled. No internet connection is needed.
 
 **What you get:** Game Boy, Game Boy Color, Game Gear, Master System, NES and Atari Lynx on one device, switching cores automatically. Cover art and gameplay previews, Game Genie cheats, Recent games, last-game startup, native save states for all six systems (three slots per game, kept on the SD card), Game Gear in-game saves on the SD card, Wi-Fi file transfers, game carts that play without an SD card, and the Magic Trick boot animation.
 
@@ -49,7 +49,7 @@ The installer:
 5. Switches the MCU partition table to the new layout, last.
 6. Restarts the Chromatic and checks the running versions.
 
-It never writes the SD card or the bootloader, and never erases the whole flash. When it says it's done, turn the Chromatic off and on once. Status shows **Halcyon 0.1.0** and MCU **vhalcyon-0.1.0**.
+It never writes the SD card or the bootloader, and never erases the whole flash. When it says it's done, turn the Chromatic off and on once. Status shows **Halcyon 0.2.0** and MCU **vhalcyon-0.2.0**.
 
 ## Lost in-game progress after loading a state
 
