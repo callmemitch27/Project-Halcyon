@@ -1,4 +1,5 @@
 #include "native_state_control.h"
+#include "fast_forward_ui.h"
 #include "wifi_files.h"
 #include <stdio.h>
 
@@ -313,6 +314,14 @@ static uint8_t *LoadCardArt(const char *pRom)
     return pArt;
 }
 
+/* Halcyon fast forward: the GB/GBC core reads UART 0x14; other cores ignore it. */
+static bool FastForwardOnGbCore(void) { return CoreSwitch_IsCore(kCoreSystem_GB); }
+static void FastForwardToFpga(bool On)
+{
+    const esp_err_t Result = FPGA_Tx_Turbo(On);
+    printf("FAST_FORWARD %s result=%s\n", On ? "on" : "off", esp_err_to_name(Result));
+}
+
 void app_main(void)
 {
     persist_storage_init();
@@ -493,6 +502,7 @@ void app_main(void)
     ESP_ERROR_CHECK(CartStore_RegisterConsoleCommands());
     ESP_ERROR_CHECK(VirtualCart_RegisterConsoleCommands());
     ESP_ERROR_CHECK(NativeStateControl_Init());
+    FastForwardUI_Register(FastForwardOnGbCore, FastForwardToFpga);
     ESP_ERROR_CHECK(PCBackup_RegisterConsoleCommand());
     ESP_ERROR_CHECK(PCConnect_RegisterConsoleCommands());
     DiagLog_RegisterConsoleCommand();

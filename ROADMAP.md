@@ -48,21 +48,16 @@ Each port is credited in CHANGES.md with the Shiny Relay version and file.
 
 ## 4. Double speed for SD games
 
-Findings from reading the code:
+Built on `halcyon/fast-forward` (see CHANGES.md, 2026-12-09); passed a hardware test on one Chromatic on 2026-12-11 (PR #28). What it does:
 
-- `rtl/EMU/CORE/speedcontrol.vhd` already contains the MiSTer fast-forward state machine; Magic Trick ties `speedup` to `1'b0`.
-- `hClk` is about 16.777 MHz, so fast-forward gives exactly 2x. No new clock, no new timing paths.
-- `system_control[15]` is free for an MCU to FPGA fast-forward flag.
-- The SD virtual cart stalls the CPU on cache misses through `cart_wait`, so 2x reads are safe.
+- `speedcontrol.vhd`'s MiSTer FASTFORWARD state gives exactly 2x on `hClk`. No new clock, no new timing paths.
+- The request comes from UART command `0x14` (the quick sheet's FAST FORWARD row) or Menu+B held. `system_control[15]` was not free after all: Lynx stretch uses it.
+- SD games only: the virtual cart stalls the CPU on cache misses through `cart_wait`, so 2x reads are safe. Physical cartridges stay at 1x.
+- The panel stays genlocked, at 1x: `ff_video_retimer.v` writes every other core frame into the PSRAM frame buffer at 2x and drives the panel from a 1x timing generator that reads it back.
+- Sound plays at 2x tempo, one octave up. Normal pitch would need audio from the kept frames stretched back to 1x (one block RAM), with a seam every frame.
+- The cartridge RTC counts from a free-running `hClk` divider, not the CPU clock enable, so it keeps real time.
 
-Work:
-
-1. FPGA: wire `speedup` to `system_control[15]`, gated off for physical cartridges.
-2. FPGA: stop the LCD genlock while fast-forwarding. `ST7785_panel_master.v` resets the panel frame on each Game Boy VSYNC, which would cut every panel frame in half at 2x. Let the panel free-run at 60 Hz and drop every other frame.
-3. MCU: hold-to-fast-forward hotkey (pattern: `color_temp_hotkey.c`), using `software_mute` to mute audio.
-4. Check the RTC keeps real time at 2x (`virtual_cart_rtc`).
-
-Physical cartridges stay at 1x: bus timing at 2x is unsafe, and 4x for CGB double-speed games is worse.
+Left: the Game Gear core.
 
 ## 5. Wireless link cable
 

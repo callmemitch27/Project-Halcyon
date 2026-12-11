@@ -1,6 +1,6 @@
 #pragma once
 /* Halcyon: the in-game quick sheet. Opening the menu while an SD game runs
- * shows it over the menu: Resume, save or load a state, all games (switch
+ * shows it over the menu: Resume, fast forward (GB/GBC), save or load a state, all games (switch
  * without quitting), the game's cheats and Quit. B (or Resume's neighbours) gives the full menu underneath. */
 #include "osd_shared.h"
 #include "lvgl.h"

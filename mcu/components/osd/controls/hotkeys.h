@@ -7,5 +7,6 @@ OSD_Result_t HotKeys_DrawColorTemp(void* arg);
 OSD_Result_t HotKeys_DrawResetEmulation(void* arg);
 OSD_Result_t HotKeys_DrawSaveState(void* arg);
 OSD_Result_t HotKeys_DrawLoadState(void* arg);
+OSD_Result_t HotKeys_DrawSpeed(void* arg);
 OSD_Result_t HotKeys_OnButton(const Button_t Button, const ButtonState_t State, void *arg);
 OSD_Result_t HotKeys_OnTransition(void* arg);

@@ -2,6 +2,7 @@
 
 #include "esp_err.h"
 
+#include <stdbool.h>
 #include <stdint.h>
 
 typedef enum {
@@ -26,3 +27,4 @@ esp_err_t FPGA_Tx_RequestButtons(void);
 esp_err_t FPGA_Tx_CoreReload(uint8_t Operation, uint8_t Target, uint16_t Nonce);
 
 esp_err_t FPGA_Tx_GGCheat(const uint8_t Payload[6]);
+esp_err_t FPGA_Tx_Turbo(bool On);

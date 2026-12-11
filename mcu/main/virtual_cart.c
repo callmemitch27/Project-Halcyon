@@ -33,6 +33,7 @@
 #include "pc_backup.h"
 #include "rom_browser.h"
 #include "rom_browser_ui.h"
+#include "fast_forward_ui.h"
 #include "sd_card.h"
 #ifdef ESP_PLATFORM
 #include "mbedtls/base64.h"
@@ -2347,6 +2348,7 @@ static void LoadTask(void *pArg)
 
 esp_err_t VirtualCart_Start(const char *pPath)
 {
+    FastForwardUI_Off();   /* Halcyon: a new game starts at normal speed */
     if (PCBackup_IsEnabled() || CartBackup_IsPCModeActive())
     {
         return ESP_ERR_INVALID_STATE;
@@ -2374,6 +2376,7 @@ esp_err_t VirtualCart_Start(const char *pPath)
 
 esp_err_t VirtualCart_Stop(void)
 {
+    FastForwardUI_Off();
     /* Halcyon: a game that writes its save often keeps the background save
      * busy; wait for it (up to 5 s) instead of failing the quit. */
     bool Acquired = false;
@@ -2950,6 +2953,7 @@ cleanup:
 
 esp_err_t VirtualCart_StateCaptureSlot(bool load,unsigned slot,uint32_t Session)
 {
+    if(load)FastForwardUI_Off();   /* Halcyon: a loaded state runs at normal speed */
     if(slot<1 || slot>kStateSlots) return ESP_ERR_INVALID_ARG;
     const uint8_t bit=1u<<(slot-1);
     const esp_err_t acquire = BeginNativeOperation();

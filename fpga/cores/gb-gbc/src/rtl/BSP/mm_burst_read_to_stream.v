@@ -11,6 +11,7 @@ module mm_burst_read_to_stream #(
     input               hVsync,
     input               hHsync,
     input               hValid,
+    input               hNoPrefetch,   // fast forward: fetch line 0 at VSYNC
     input               xClk,    
         
     input               xRamReady,
@@ -85,6 +86,14 @@ module mm_burst_read_to_stream #(
     // Game Gear source, and PSRAM is shared with QSPI/framebuffer/ROM traffic),
     // so the start of row 0 showed stale line-RAM data (a streak at the top
     // left). Prefetch line 0 at the end of the last line, during vblank.
+    // In fast forward the frame in PSRAM is replaced between two displayed
+    // frames, so a prefetch at the end of line 143 would fetch the old line 0.
+    // The generated timing gives a whole line between VSYNC and line 0 instead.
+    reg [1:0] xNoPrefetch_sr = 2'b00;
+    always@(posedge xClk)
+        xNoPrefetch_sr <= {xNoPrefetch_sr[0], hNoPrefetch};
+    wire xNoPrefetch = xNoPrefetch_sr[1];
+
     localparam LAST_LINE = 143;
     reg [7:0] xLineCount = 8'd0;
     reg xPrefetched = 1'b0;
@@ -105,7 +114,9 @@ module mm_burst_read_to_stream #(
             if(xLineCount == LAST_LINE)
             begin
                 xGbAddress <= base_pointer;
-                xPrefetched <= 1'b1;
+                xPrefetched <= !xNoPrefetch;
+                if(xNoPrefetch)
+                    xGbReqRead <= 1'd0;
             end
             else
                 xGbAddress <= xGbAddress + 2*LINE_DEPTH;

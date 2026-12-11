@@ -70,6 +70,8 @@ typedef enum {
 
     kTxCmd_CoreReload       = 0x11,
     kTxCmd_GGCheat          = 0x12,
+    kTxCmd_Reserved13       = 0x13,   // taken by the link cable and flash probe branches
+    kTxCmd_Turbo            = 0x14,   // fast forward, GB/GBC core only
     kNumTxCmds,
 } TxIDs_t;
 
@@ -340,6 +342,14 @@ esp_err_t FPGA_Tx_GGCheat(const uint8_t Payload[6])
     if (!Payload) return ESP_ERR_INVALID_ARG;
     uint8_t Copy[6], Buffer[10]; memcpy(Copy,Payload,sizeof(Copy));
     const size_t Size=SetupTxBuffer(Buffer,kTxCmd_GGCheat,sizeof(Copy),Copy);
+    return Size==sizeof(Buffer) && uart_write_bytes(UART_NUM_1,Buffer,Size)==(int)Size ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t FPGA_Tx_Turbo(bool On)
+{
+    /* GB/GBC core: byte 0 bit 0 asks for fast forward. Other cores ignore it. */
+    uint8_t Payload[1] = { On ? 1u : 0u }, Buffer[5];
+    const size_t Size=SetupTxBuffer(Buffer,kTxCmd_Turbo,sizeof(Payload),Payload);
     return Size==sizeof(Buffer) && uart_write_bytes(UART_NUM_1,Buffer,Size)==(int)Size ? ESP_OK : ESP_FAIL;
 }
 

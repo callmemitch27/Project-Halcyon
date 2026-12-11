@@ -27,6 +27,7 @@ idf_component_register(SRCS
                         "system/game_list_mode.c"
                         "system/native_state_ui.c"
                         "system/quick_sheet_ui.c"
+                        "system/fast_forward_ui.c"
                         "system/rom_browser_ui.c"
                         "system/rom_browser_scroll.c"
                         "system/banner_font.c"
