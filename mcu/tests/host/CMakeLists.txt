@@ -10,7 +10,9 @@ set(FW_ROOT "${CMAKE_CURRENT_LIST_DIR}/../..")
 set(LV_ROOT "${FW_ROOT}/managed_components/lvgl__lvgl")
 file(GLOB_RECURSE LV_SOURCES "${LV_ROOT}/src/*.c")
 add_library(lvgl_host STATIC ${LV_SOURCES})
-target_compile_definitions(lvgl_host PUBLIC LV_CONF_SKIP LV_COLOR_DEPTH=16 LV_FONT_MONTSERRAT_28=1 LV_MEM_SIZE=32768 LV_LVGL_H_INCLUDE_SIMPLE "CONFIG_CHROMATIC_FW_VER_STR=\"1.0.0 (4.2)\"")
+# LV_MEM_SIZE: the device has 32 KB, but every LVGL object is larger with 64-bit
+# pointers (about 1.5x here), so the host pool is scaled to match.
+target_compile_definitions(lvgl_host PUBLIC LV_CONF_SKIP LV_COLOR_DEPTH=16 LV_FONT_MONTSERRAT_28=1 LV_MEM_SIZE=49152 LV_LVGL_H_INCLUDE_SIMPLE "CONFIG_CHROMATIC_FW_VER_STR=\"1.0.0 (4.2)\"")
 target_include_directories(lvgl_host PUBLIC "${LV_ROOT}" "stubs")
 set(FW_INCLUDES main components/common components/dlist components/button components/battery components/settings components/mutex components/osd components/osd/system components/osd/status components/menu_mgr components/tab)
 foreach(DIR ${FW_INCLUDES})
@@ -41,9 +43,7 @@ add_executable(osd_test osd_test.c
   "${FW_ROOT}/components/images/menu_system.c"
   "${FW_ROOT}/components/images/menu_backups_accent.c"
   "${FW_ROOT}/components/images/menu_status.c"
-  "${FW_ROOT}/components/images/img_chromatic.c"
-  "${FW_ROOT}/components/images/img_magician_hat.c"
-  "${FW_ROOT}/components/images/img_magician_wand.c")
+  "${FW_ROOT}/components/images/img_halcyon_emblem.c")
 target_link_libraries(osd_test PRIVATE lvgl_host m)
 add_executable(pc_mode_test pc_mode_test.c "${FW_ROOT}/components/osd/system/pc_backup_mode.c")
 target_compile_options(pc_mode_test PRIVATE -ffunction-sections -fdata-sections)

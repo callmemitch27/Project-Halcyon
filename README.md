@@ -2,13 +2,16 @@
 
 Open-source custom firmware for the ModRetro Chromatic.
 
-Project Halcyon plays your own Game Boy, Game Boy Color, NES, Game Gear, Master System and Atari Lynx games from an SD card or cartridge, with a faster game browser built for big libraries. **No games are included.**
+Project Halcyon plays your own Game Boy, Game Boy Color, NES, Game Gear, Master System, SG-1000 and Atari Lynx games from an SD card or cartridge, with a faster game browser built for big libraries. **No games are included.**
 
-> **Status: pre-release, version 0.1.0.** Built on Magic Trick 1.0 beta (`2ab9774`). Every change against the base is logged in [CHANGES.md](CHANGES.md); what comes next is in [ROADMAP.md](ROADMAP.md).
+> **Status: beta, version 0.1.0** ([v0.1.0-beta.1](https://github.com/callmemitch27/Project-Halcyon/releases)). Built on Magic Trick 1.0 beta (`2ab9774`). Every change against the base is logged in [CHANGES.md](CHANGES.md); what comes next is in [ROADMAP.md](ROADMAP.md).
 
 Project Halcyon is an independent community project. It is not made by, affiliated with or endorsed by ModRetro, Nintendo, Sega or Atari. "ModRetro Chromatic", "Game Boy" and other names are used only to describe compatibility.
 
 ## Recent features and fixes
+
+**Systems**
+- **SG-1000:** `.sg` games run on the Game Gear core in Master System mode (no new FPGA image). Put them in `CHROMAGIC/BACKUPS/SG`.
 
 **Game browser**
 - **Jump to letter:** Left/Right in a game folder moves to the previous or next letter.
@@ -22,6 +25,7 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 - **Continue card:** the games library opens on the last game you played. A plays it; while it is running, A goes back to it.
 - **Quick sheet:** pressing Menu during a game opens a short list first: Resume, Save State, Load State, All Games (switch game without quitting), Cheats and Quit Game. B shows the full menu.
 - **Slot A (automatic save state):** saved for you when you quit or switch game. Start on the Continue card picks up exactly where you left off; A starts from the game's own save instead. Slots 1 and 2 stay manual.
+- **Start-up:** with System → START-UP set to GAMES MENU, the Chromatic now opens the games menu at power-on even with a cartridge in.
 - Quit is off on the Atari Lynx and NES cores (it froze the screen there); use All Games to switch.
 
 **Build and install**
@@ -56,9 +60,11 @@ Full provenance: [NOTICE](NOTICE) and [CREDITS.md](CREDITS.md).
 
 ## Install
 
-There is no packaged Halcyon release yet. To try a build: install [Magic Trick 1.0.0-beta.28](https://github.com/agentichunter-blip/magic-trick/releases) first, then put Halcyon on with `installer/halcyon_mcu.py` (see [docs/building.md](docs/building.md)). Halcyon releases will ship as one installer that backs up your Chromatic first and can restore stock firmware.
+Download the Project Halcyon Installer for your computer from [Releases](https://github.com/callmemitch27/Project-Halcyon/releases) (Windows, Mac Apple Silicon, Mac Intel or Linux), connect the Chromatic by USB, switch it on and choose Install. The installer saves a full copy of your MCU before writing anything, then installs the halcyon-0.1.0 MCU firmware and the four FPGA cores. Restore puts that saved copy back.
 
-The [Project Halcyon installer](installer/README.md) in this repository (version 0.1.0) is Magic Trick's installer with Halcyon's name and a new look that follows the system's light or dark mode. It bundles the halcyon-0.1.0 MCU firmware with Magic Trick's four FPGA cores. A downloadable release follows once it has been tested end to end on hardware.
+This is a beta: back up your saves first. The [installer README](installer/README.md) has the details.
+
+Already on Magic Trick 1.0 and building from source? `installer/halcyon_mcu.py` puts a Halcyon build on with only the MCU app (see [docs/building.md](docs/building.md)).
 
 ![The Project Halcyon installer](docs/images/installer/after-home-light.png)
 
@@ -67,6 +73,10 @@ The [Project Halcyon installer](installer/README.md) in this repository (version
 - **MCU:** ESP-IDF v5.3, `mcu/tools/build_wifi.sh`. See [docs/building.md](docs/building.md).
 - **FPGA:** Gowin EDA V1.9.12.04. See [fpga/cores/README.md](fpga/cores/README.md).
 - **Installer:** see [installer/README.md](installer/README.md).
+
+## Support
+
+Project Halcyon is free. If it made your Chromatic better, you can [sponsor its development on GitHub](https://github.com/sponsors/callmemitch27).
 
 ## Contributing
 

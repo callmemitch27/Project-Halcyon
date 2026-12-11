@@ -60,6 +60,10 @@ int main(void) {
     assert(RecentGames_System("/sdcard/CHROMAGIC/BACKUPS/GG/Sonic.gb")==kRecentNone);
     assert(RecentGames_System("/sdcard/CHROMAGIC/BACKUPS/GB/Sonic.gg")==kRecentNone);
     assert(RecentGames_System("/sdcard/CHROMAGIC/BACKUPS/GG/[BIOS] Majesco.gg")==kRecentNone);
+    assert(RecentGames_System("/sdcard/CHROMAGIC/BACKUPS/SG/Girl's Garden.sg")==kRecentSG);
+    assert(RecentGames_System("/sdcard/CHROMAGIC/BACKUPS/sg/A/Flicky.SG")==kRecentSG);
+    assert(RecentGames_System("/sdcard/CHROMAGIC/BACKUPS/SG/Flicky.sms")==kRecentNone);
+    assert(RecentGames_System("/sdcard/CHROMAGIC/BACKUPS/SMS/Flicky.sg")==kRecentNone);
     assert(RecentGames_Remember("/sdcard/CHROMAGIC/BACKUPS/GG/S/Sonic.gg")==ESP_OK);
     assert(RecentGames_Remember("/sdcard/CHROMAGIC/BACKUPS/GG/C/Columns.gg")==ESP_OK);
     assert(RecentGames_Read(kRecentGG,&Games)==ESP_OK && Games.Count==2);

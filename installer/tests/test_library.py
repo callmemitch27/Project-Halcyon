@@ -98,6 +98,14 @@ class Card(unittest.TestCase):
         self.assertIn('Added 3 games', result)
         self.assertIn('1 was already on the card, so it was skipped', result)
 
+    def test_add_sg1000_games(self):
+        src = self.tmp / 'in'; src.mkdir()
+        (src / 'Flicky (Japan).sg').write_bytes(b'\x01' * 0x8000)
+        result = library.add_games(library.FolderTarget(self.card), [src], log=lambda *a: None)
+        self.assertTrue((self.card / 'CHROMAGIC/BACKUPS/SG/Flicky (Japan).sg').is_file())
+        self.assertIn('1 SG-1000', result)
+        self.assertTrue((self.card / 'CHROMAGIC/INDEX/SG.TXT').is_file())
+
     def test_remove_games_with_art_and_clips_keeps_saves(self):
         for rel in ('CHROMAGIC/BACKUPS/GB/S-Z/Tetris (World).gb', 'CHROMAGIC/BACKUPS/GB/S-Z/Tetris (World).sav',
                     'CHROMAGIC/BACKUPS/GB/S-Z/Tetris (World).state', 'CHROMAGIC/ART/GB/S-Z/Tetris (World).gb.cma',

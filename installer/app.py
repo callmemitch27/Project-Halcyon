@@ -857,7 +857,7 @@ class App:
         self.draw_routes()
         self.eyebrow(self.screen, 'Step 2: What to do')
         for key, title, text, buttons in [
-                ('games', 'Add games', 'Pick game files (.gb .gbc .gg .sms .nes .lnx) or a folder of them. Zip files are '
+                ('games', 'Add games', 'Pick game files (.gb .gbc .gg .sms .sg .nes .lnx) or a folder of them. Zip files are '
                  'fine. No need to sort them: each game is put in its system\'s folder for you.',
                  [('Files', 'files'), ('Folder', 'folder')]),
                 ('covers', 'Get box art', 'Finds box art for every game on the card that has none yet. ' +
@@ -921,7 +921,7 @@ class App:
         sources = []
         if operation not in ('covers', 'cheats', 'remove'):
             if operation == 'games':
-                kinds = [('Games', '*.gb *.gbc *.gg *.sms *.nes *.lnx *.lyx *.zip'), ('All files', '*')]
+                kinds = [('Games', '*.gb *.gbc *.gg *.sms *.sg *.nes *.lnx *.lyx *.zip'), ('All files', '*')]
             else:
                 kinds = [('Video clips', ' '.join('*' + e for e in sorted(library.VIDEO_EXTENSIONS))), ('All files', '*')]
             what = 'games' if operation == 'games' else 'gameplay clips'   # used in the picker titles
@@ -2064,7 +2064,7 @@ class App:
 
     def cart_add_games(self):
         paths = list(ask_open_filenames(title='Choose games for the cart', filetypes=[
-            ('Games', '*.gb *.gbc *.gg *.sms *.nes *.lnx *.lyx *.zip'), ('All files', '*')]))
+            ('Games', '*.gb *.gbc *.gg *.sms *.sg *.nes *.lnx *.lyx *.zip'), ('All files', '*')]))
         if not paths:
             return
         have = {g.name.lower() for g in self.cart['games']}

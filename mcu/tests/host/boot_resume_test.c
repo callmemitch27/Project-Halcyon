@@ -243,14 +243,26 @@ int main(void) {
     Reset(); Present=true; ReadFailed=true; Magic=BootResume_CheckCartridge(); assert(!Entered && Exits==1);
 
     /* START-UP = GAMES MENU: no cartridge opens the menu instead of the last game. */
+    BootResumeCartridge_t Cartridge;
     Reset(); StartUpMenu=true; Skipped(); assert(MenuOpens==1);
-    Reset(); StartUpMenu=true; Present=true; Skipped(); assert(!MenuOpens);   /* a cartridge still runs */
+    /* ...with a cartridge in too: the menu opens over it (it was released
+     * after the intro as usual, so choosing it from the Cartridge folder works
+     * as today), and no auto-boot runs, a dedicated cart's included. */
+    Reset(); StartUpMenu=true; Present=true; Skipped();
+    assert(MenuOpens==1 && Visible && Enters==1 && Exits==1 && Pings==1 && !Entered);
+    Reset(); StartUpMenu=true; Present=MagicCart=true; Skipped();
+    assert(MenuOpens==1 && Visible && !DirectoryReads && !Entered);
+    /* A cartridge's start-up hold kept into BootResume_Run is let go before the menu opens. */
+    Reset(); StartUpMenu=true; Present=true; Cartridge=BootResume_CheckCartridge(); assert(Entered);
+    BootResume_Run(&Cartridge); assert(MenuOpens==1 && !Entered && Exits==1 && !Starts && !SleepLocks);
+    /* LAST GAME (the default) still lets an inserted cartridge play. */
+    Reset(); Present=true; Skipped(); assert(!MenuOpens);
 
     /* A physical game may already be running after UI setup. Use the early
      * result without entering maintenance/reset again, even if the bus would
      * now fail. This reproduces the former late Tetris copyright-screen reset. */
     Reset(); Present=true;
-    BootResumeCartridge_t Cartridge=BootResume_CheckCartridge();
+    Cartridge=BootResume_CheckCartridge();
     BootResume_ReleaseCartridge();
     assert(Cartridge.Result==ESP_OK && Cartridge.Present && Enters==1 && Exits==1);
     vTaskDelay(2000); ReadFailed=true;
