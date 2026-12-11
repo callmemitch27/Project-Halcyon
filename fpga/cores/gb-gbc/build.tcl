@@ -48,7 +48,7 @@ add_file -type verilog "../../esp32t/src/rtl/USB/USBUVCUART/sync_fifo/sync_tx_pk
 
 add_file -type verilog "../../esp32t/src/gowin_pll_preevt/gowin_pll.v"
 add_file -type verilog "src/top.v"
-set_option -place_option 3
+set_option -place_option 1
 set_option -opt_goal area
 set_option -enable_dsrm 1
 set_option -map_option 2
