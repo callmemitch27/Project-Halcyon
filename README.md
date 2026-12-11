@@ -28,6 +28,9 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 - **Start-up:** with System → START-UP set to GAMES MENU, the Chromatic now opens the games menu at power-on even with a cartridge in.
 - Quit is off on the Atari Lynx and NES cores (it froze the screen there); use All Games to switch.
 
+**Gameplay**
+- **Fast forward (2x)** for Game Boy and Game Boy Color games from the SD card: the quick sheet's 2X SPEED row, or hold Menu+B to speed through waits (game buttons are blocked while Menu is held). Tested on hardware. It needs the new GB/GBC core and MCU app from this repository; the installer download still bundles the earlier ones.
+
 **Build and install**
 - Builds with ESP-IDF v5.3 and carries its own version (`halcyon-0.1.0`, shown on the Status screen).
 - `installer/halcyon_mcu.py` installs a Halcyon build on a Chromatic already running Magic Trick 1.0: verified backup first, then the MCU app only.
@@ -38,12 +41,11 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 - Wi-Fi box art and cheat uploads no longer stall after about 40 files.
 
 **Built, in review** (not on main yet)
-- **Fast forward (2x)** for Game Boy and Game Boy Color games from the SD card: the quick sheet's 2X SPEED row, or hold Menu+B to speed through waits ([#28](https://github.com/callmemitch27/Project-Halcyon/pull/28)).
 - **Wireless link cable over Wi-Fi** for two-player Game Boy games (experimental, [#11](https://github.com/callmemitch27/Project-Halcyon/pull/11)).
 - **Color Temp for original Game Boy games**, ported from Shiny Relay ([#8](https://github.com/callmemitch27/Project-Halcyon/pull/8)).
 - **Upstream MiSTer Game Boy core fixes** as an opt-in core ([#9](https://github.com/callmemitch27/Project-Halcyon/pull/9)).
 
-These change the FPGA cores, which can only be built with Gowin EDA on an x86 machine. Fast forward has passed a hardware test on one Chromatic; the others are not tested on hardware yet.
+These change the FPGA cores, which can only be built with Gowin EDA on an x86 machine, so none are fully tested on hardware yet.
 
 Browser controls: [docs/game-browser.md](docs/game-browser.md).
 
