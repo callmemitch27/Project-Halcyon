@@ -4,7 +4,7 @@ Every change against the base, newest first. Base: Magic Trick `2ab9774c6d631f43
 
 ## 2026-12-11
 
-- **Installer: bundles fast forward.** `installer/firmware/magic-trick-gb-gbc.fs` is rebuilt from main (c1c71f4) with Gowin V1.9.12.04: the GB/GBC core with fast forward, identical to the image tested on hardware except for the build time stamp (Logic 22588/23040, CLS 11484/11520, timing met on every clock, worst setup 0.238 ns, worst hold 0.113 ns). `installer/firmware/halcyon-0.1.0-mcu.bin` is rebuilt from the same commit with ESP-IDF v5.3 (fast forward and the cartridge backup write retry). Both SHA-256 values are pinned in `installer/core.py`; the installer rewrites the GB/GBC slot because its hash changed. The version stays `halcyon-0.1.0`. Not yet tested through the installer (writing the FPGA flash).
+- **Installer: bundles fast forward.** `installer/firmware/magic-trick-gb-gbc.fs` is rebuilt from main (c1c71f4) with Gowin V1.9.12.04: the GB/GBC core with fast forward, identical to the image tested on hardware except for the build time stamp (Logic 22588/23040, CLS 11484/11520, timing met on every clock, worst setup 0.238 ns, worst hold 0.113 ns). `installer/firmware/halcyon-0.1.0-mcu.bin` is rebuilt from the same commit with ESP-IDF v5.3 (fast forward and the cartridge backup write retry). Both SHA-256 values are pinned in `installer/core.py`; the installer rewrites the GB/GBC slot because its hash changed. The version stays `halcyon-0.1.0`. Tested on hardware through the installer on macOS: backup verified, MCU app written and verified, GB/GBC core written to FPGA flash and verified after one automatic retry (the first flash write failed). A GB Color game from SD boots and 2X SPEED works from the quick sheet.
 
 ## 2026-12-09
 
