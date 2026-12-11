@@ -153,7 +153,23 @@ module mem_system_top #(parameter ISSIMU=0)
        .psram_rwds         (PS_DQS),
        .psram_dq           (PS_DQ)
     );
-    
+
+`ifdef HALCYON_FLASH_PROBE
+    // Flash probe test image only: no PSRAM self-test, to make room for the
+    // probe. Nothing reads BIST_failed. The port opens once the PSRAM
+    // controller is ready, which the self-test used to wait for.
+    reg bist_skip_ready = 1'b0;
+    always @(posedge xClk)
+        if (reset) bist_skip_ready <= 1'b0;
+        else if (RAM_ready) bist_skip_ready <= 1'b1;
+    assign BIST_finished = bist_skip_ready;
+    assign BIST_failed = 1'b0;
+    assign BIST_req_read = 1'b0;
+    assign BIST_req_write = 1'b0;
+    assign BIST_addr = 23'd0;
+    assign BIST_din = 16'd0;
+    assign BIST_burst_length = 11'd0;
+`else
     PSRAMBIST_Burst #(
         .BIST_BURSTLENGTH(512), 
         .SHORTTEST(1)
@@ -176,7 +192,8 @@ module mem_system_top #(parameter ISSIMU=0)
        .ram_done             (RAMOut_done[RAMPORT_BIST]),
        .ram_dout             (RAM_dout),
        .ram_dout_valid       (RAMOut_dout_valid[RAMPORT_BIST])
-    );  
+    );
+`endif
 
     wire [15:0] qData;
     wire [31:0] qAddress;
