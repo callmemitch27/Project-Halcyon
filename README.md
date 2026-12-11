@@ -38,11 +38,12 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 - Wi-Fi box art and cheat uploads no longer stall after about 40 files.
 
 **Built, in review** (not on main yet)
+- **Fast forward (2x)** for Game Boy and Game Boy Color games from the SD card: the quick sheet's 2X SPEED row, or hold Menu+B to speed through waits ([#28](https://github.com/callmemitch27/Project-Halcyon/pull/28)).
 - **Wireless link cable over Wi-Fi** for two-player Game Boy games (experimental, [#11](https://github.com/callmemitch27/Project-Halcyon/pull/11)).
 - **Color Temp for original Game Boy games**, ported from Shiny Relay ([#8](https://github.com/callmemitch27/Project-Halcyon/pull/8)).
 - **Upstream MiSTer Game Boy core fixes** as an opt-in core ([#9](https://github.com/callmemitch27/Project-Halcyon/pull/9)).
 
-These change the FPGA cores, which can only be built with Gowin EDA on an x86 machine, so none are tested on hardware yet.
+These change the FPGA cores, which can only be built with Gowin EDA on an x86 machine. Fast forward has passed a hardware test on one Chromatic; the others are not tested on hardware yet.
 
 Browser controls: [docs/game-browser.md](docs/game-browser.md).
 

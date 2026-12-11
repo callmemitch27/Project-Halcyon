@@ -48,7 +48,7 @@ Each port is credited in CHANGES.md with the Shiny Relay version and file.
 
 ## 4. Double speed for SD games
 
-Built on `halcyon/fast-forward` (see CHANGES.md, 2026-12-09); waits for a hardware test. What it does:
+Built on `halcyon/fast-forward` (see CHANGES.md, 2026-12-09); passed a hardware test on one Chromatic on 2026-12-11 (PR #28). What it does:
 
 - `speedcontrol.vhd`'s MiSTer FASTFORWARD state gives exactly 2x on `hClk`. No new clock, no new timing paths.
 - The request comes from UART command `0x14` (the quick sheet's FAST FORWARD row) or Menu+B held. `system_control[15]` was not free after all: Lynx stretch uses it.
