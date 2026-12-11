@@ -4,6 +4,10 @@ Open-source custom firmware for the ModRetro Chromatic.
 
 Project Halcyon plays your own Game Boy, Game Boy Color, NES, Game Gear, Master System, SG-1000 and Atari Lynx games from an SD card or cartridge, with a faster game browser built for big libraries. **No games are included.**
 
+### [⬇ Download Project Halcyon 0.2.0 (beta)](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v0.2.0-beta.1)
+
+Windows, Mac (Apple Silicon and Intel) and Linux. Then follow [Install](#install).
+
 ## What Halcyon adds
 
 - **2X SPEED (fast forward)** for Game Boy and Game Boy Color games: toggle it on the in-game quick sheet, or hold Menu+B.
@@ -13,7 +17,7 @@ Project Halcyon plays your own Game Boy, Game Boy Color, NES, Game Gear, Master 
 - **SG-1000** games on the Game Gear core.
 - **One-click installer** for Windows, Mac and Linux, with a verified backup before anything is written.
 
-> **Status: beta, version 0.2.0** (latest release [v0.1.0-beta.1](https://github.com/callmemitch27/Project-Halcyon/releases)). Built on Magic Trick 1.0 beta (`2ab9774`). Every change against the base is logged in [CHANGES.md](CHANGES.md); what comes next is in [ROADMAP.md](ROADMAP.md).
+> **Status: beta, version 0.2.0** (latest release [v0.2.0-beta.1](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v0.2.0-beta.1)). Built on Magic Trick 1.0 beta (`2ab9774`). Every change against the base is logged in [CHANGES.md](CHANGES.md); what comes next is in [ROADMAP.md](ROADMAP.md).
 
 Project Halcyon is an independent community project. It is not made by, affiliated with or endorsed by ModRetro, Nintendo, Sega or Atari. "ModRetro Chromatic", "Game Boy" and other names are used only to describe compatibility.
 
@@ -72,7 +76,7 @@ Full provenance: [NOTICE](NOTICE) and [CREDITS.md](CREDITS.md).
 
 ## Install
 
-Download the Project Halcyon Installer for your computer from [Releases](https://github.com/callmemitch27/Project-Halcyon/releases) (Windows, Mac Apple Silicon, Mac Intel or Linux), connect the Chromatic by USB, switch it on and choose Install. The installer saves a full copy of your MCU before writing anything, then installs the halcyon-0.2.0 MCU firmware and the four FPGA cores. Restore puts that saved copy back.
+Download the Project Halcyon Installer for your computer from the [0.2.0 release](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v0.2.0-beta.1) (Windows, Mac Apple Silicon, Mac Intel or Linux), connect the Chromatic by USB, switch it on and choose Install. The installer saves a full copy of your MCU before writing anything, then installs the halcyon-0.2.0 MCU firmware and the four FPGA cores. Restore puts that saved copy back.
 
 This is a beta: back up your saves first. The [installer README](installer/README.md) has the details.
 
