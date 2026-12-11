@@ -2,6 +2,10 @@
 
 Every change against the base, newest first. Base: Magic Trick `2ab9774c6d631f43ab5c763e54584b68abb9746b` (2026-12-05), itself based on ChroMagic and ModRetro's Chromatic MCU and FPGA releases. Upstream source pins are in `SOURCE_SNAPSHOT.json`.
 
+## 2026-12-11
+
+- **Flash probe: built and run on hardware.** The probe image builds with Gowin V1.9.12.04 once its PSRAM self-test is left out (probe builds only) and placement option 1 is used. Loaded into SRAM over the Chromatic's GWU2X bridge, it read a Winbond W25Q32 (`ef4016`, 3.3 V) with no write protection set (SR1 `00`, SR2 `02` QE only, SR3 `60`), `dededede` at slot 0 and slot 1 + 0x18, and Game Gear (`2000003d`) in slot 1. A power cycle brought back the normal GB core. Details and the Windows procedure in `fpga/cores/gb-gbc/flash_probe/README.md`.
+
 ## 2026-12-08
 
 - **Flash probe test build (FPGA test image, MCU console command).** First step towards on-device core swapping: finds out whether a running core can read the FPGA's own configuration flash and whether any of it is write-protected. `fpga/cores/gb-gbc/flash_probe/flash_probe.sv` is a read-only SPI master that can send only `9F`, `05`, `35`, `15` and `03` (no Write Enable). `build_flash_probe.tcl` builds a GB/GBC test image with it (`HALCYON_FLASH_PROBE`, flash pins from `flash_probe.cst`), meant to be loaded into FPGA SRAM over JTAG, never written to flash. Without the define, `top.v` and `system_monitor.sv` preprocess to exactly what was there before, and `build.tcl` is unchanged. MCU: the `fpgaflash [address]` console command sends packet `0x13`, and the reply (channel 14: JEDEC ID, status registers 1–3, 4 bytes) is logged as `FPGA_FLASH`; other cores ignore the packet. Simulation: `flash_probe/tests/run.sh` (Icarus Verilog, SPI NOR model that rejects any other opcode). Not yet built with Gowin or run on hardware; procedure and how to read the result are in `flash_probe/README.md`.

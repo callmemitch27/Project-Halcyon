@@ -47,10 +47,29 @@ The MCU side (`fpgaflash` console command, `FPGA_Tx_FlashProbe`, `FPGA_FLASH` lo
 - **Write protection:** in SR1, bits 2–4 (BP0–BP2), bit 5 (TB) and bit 6 (SEC) set a protected range, and bit 7 (SRP0) locks the status register. In SR2, bit 0 is SRP1 and bit 6 is CMP. All of these zero means nothing is protected. Check the datasheet for the part the ID names.
 - **Which core is in a slot:** the word at `slot + 0x4c0` differs for each shipped Magic Trick image: GB/GBC `2000009c`, Game Gear `2000003d`, NES `200000d6`, Lynx `000000c8`, ChroMagic `20000077`. Images built here will have their own values.
 
+## Result on hardware (2026-12-11)
+
+One Chromatic (original board revision, Halcyon 0.1.0, FPGA 50.1). Probe image built with Gowin V1.9.12.04 (SHA-256 `4b262e92cbe3c7f68e88e3ee237f0acd8b46440f1f89ddf485287599f12fc224`), loaded into SRAM only.
+
+| Command | jedec | sr1 | sr2 | sr3 | data |
+|---|---|---|---|---|---|
+| `fpgaflash` (0x100018) | `ef4016` | `00` | `02` | `60` | `dededede` |
+| `fpgaflash 18` | `ef4016` | `00` | `02` | `60` | `dededede` |
+| `fpgaflash 1004c0` | `ef4016` | `00` | `02` | `60` | `2000003d` |
+
+- **Reachable:** yes. A running core reads the configuration flash through the user-mode MSPI pins.
+- **Part:** Winbond W25Q32 (`EFh`, device ID `4016h` in SPI mode), 32 Mbit, 2.7 to 3.6 V. The ID alone does not tell the W25Q32FV from the W25Q32JV-IQ; both report `4016h`.
+- **Protection:** none. SR1 `00`: BP0-BP2, TB, SEC and SRP0 clear. SR2 `02`: only QE set (factory default for "IQ" quad-enabled parts); SRP1, LB1-LB3 and CMP clear. SR3 `60`: DRV1/DRV0 = 25% drive (default), WPS clear, so only the (clear) SR1 bits would protect anything.
+- **Slots:** `dededede` at +0x18 in slot 0 and slot 1, so both hold an image. Slot 1's word at +0x4c0 is `2000003d`: Game Gear.
+- **Afterwards:** a power cycle brought back the installed GB core (user code `0xA4B9` again, no `FPGA_FLASH` answer, versions unchanged).
+
+Confirmed by the build, no longer open: the flash bank is 3.3 V (the owner checked; the probe's LVCMOS33 constraints match the part), and Gowin carries the `define` into the later files (`u_flash_probe` is in the synthesis report). To fit, the probe image leaves out the PSRAM self-test (`mem_system_top.sv`, under `HALCYON_FLASH_PROBE` only) and uses placement option 1.
+
+How it was run on Windows, without openFPGALoader: Gowin's `programmer_cli --device GW5A-25A --run 2 --fsFile ... --cable-index 0` (operation 2 is SRAM Program; cable index 0 is the GWU2X). The Chromatic's GWU2X bridge needs Gowin's USB cable driver first (`Programmer/driver/GowinUSBCableDriverV5_for_win7+.exe`); without it the cable is listed but fails to open. Open the MCU console with DTR and RTS off: with them on, the MCU restarts into its ROM loader and only a power cycle brings it back.
+
 ## Not checked yet
 
-- That the flash bank is 3.3 V (`flash_probe.cst` assumes LVCMOS33, like the neighbouring ESP32 pins). Check the schematic before loading.
-- That Gowin's synthesizer carries the `define` from `flash_probe_define.v` into the later files. The build is set up for that, but it hasn't been confirmed.
-- How `-bg_programming userlogic` and the flash's own state after configuration interact with user-mode SPI.
+- How `-bg_programming userlogic` and the flash's own state interact with user-mode SPI when the core boots from flash at power-on. This test loaded the probe over JTAG.
+- Writes. The probe cannot write, so nothing here shows whether a core can program the flash safely.
 
 Simulation: `flash_probe/tests/run.sh` (Icarus Verilog), against an SPI NOR model that fails on any opcode outside the five reads.
