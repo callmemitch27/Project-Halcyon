@@ -29,7 +29,7 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 - Quit is off on the Atari Lynx and NES cores (it froze the screen there); use All Games to switch.
 
 **Gameplay**
-- **Fast forward (2x)** for Game Boy and Game Boy Color games from the SD card: the quick sheet's 2X SPEED row, or hold Menu+B to speed through waits (game buttons are blocked while Menu is held). Tested on hardware. It needs the new GB/GBC core and MCU app from this repository; the installer download still bundles the earlier ones.
+- **Fast forward (2x)** for Game Boy and Game Boy Color games from the SD card: the quick sheet's 2X SPEED row, or hold Menu+B to speed through waits (game buttons are blocked while Menu is held). Tested on hardware. The installer in this repository bundles it; the release download gets it with the next release.
 
 **Build and install**
 - Builds with ESP-IDF v5.3 and carries its own version (`halcyon-0.1.0`, shown on the Status screen).
