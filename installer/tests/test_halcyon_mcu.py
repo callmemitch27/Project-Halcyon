@@ -5,10 +5,10 @@ import core, fpga, halcyon_mcu
 from test_safety import backup, put_app
 
 MT = {'mcu': 'v' + halcyon_mcu.MAGIC_TRICK_RELEASE, 'fpga': '50.1', 'chromatic': 'Magic Trick 1.0 beta (ChroMagic)'}
-HALCYON = {'mcu': 'vhalcyon-0.1.0', 'fpga': '50.1', 'chromatic': 'Halcyon 0.1.0 (ChroMagic)'}
+HALCYON = {'mcu': 'v' + core.RELEASE, 'fpga': '50.1', 'chromatic': core.TARGET['chromatic']}
 
 
-def app_image(path, version='halcyon-0.1.0', size=0x1000, project=b'mcu_fw'):
+def app_image(path, version=core.RELEASE, size=0x1000, project=b'mcu_fw'):
     data = bytearray(b'\xff' * size)
     put_app(data, 0, version, project)
     Path(path).write_bytes(bytes(data))
