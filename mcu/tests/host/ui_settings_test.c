@@ -25,6 +25,7 @@ static uint32_t Saved;
 static bool Touched[kNumSettingKeys];
 static const char *NoUsb;
 bool OSD_IsVisible(void) { return Visible; }
+unsigned OSD_Openings(void) { return 0; }
 uint16_t Button_GetHeldBits(void) { return 0; }
 MutexResult_t Mutex_Take(MutexKey_t Key) { (void)Key; return kMutexResult_Ok; }
 MutexResult_t Mutex_Give(MutexKey_t Key) { (void)Key; return kMutexResult_Ok; }

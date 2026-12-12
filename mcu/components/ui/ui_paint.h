@@ -11,6 +11,9 @@
 typedef struct UiPaint {
     lv_draw_ctx_t *Ctx;   /* NULL: hash only */
     uint32_t Hash, NowMs;
+    uint32_t OpenedMs;    /* when the screen was opened: its title scrolls from then */
+    lv_area_t Picture;    /* the last UiPaint_Image: a new version redraws only this */
+    uint32_t PictureVersion;
     lv_color_t Accent, Selected, Panel, Text, Muted;
     bool Glass;           /* the running game shows through the background */
 } UiPaint_t;
@@ -46,7 +49,9 @@ void UiPaint_List(UiPaint_t *P, int Y, int RowH, unsigned Shown, unsigned Count,
                   uint32_t SinceMs, UiRowFn_t Row);
 /* Up to two lines (a line break splits them) of small explanation. */
 void UiPaint_Note(UiPaint_t *P, int Y, const char *Text);
-/* Version: change it when the pixels behind Image change. */
+/* A 136 px bar in the middle of the line, with the percentage under it. */
+void UiPaint_Progress(UiPaint_t *P, int Y, unsigned Percent);
+/* At most one per screen. Version: change it when the pixels behind Image change. */
 void UiPaint_Image(UiPaint_t *P, int X, int Y, const lv_img_dsc_t *Image, uint32_t Version);
 /* A picture from the old menu, whose empty parts are the see-through colour: they are
  * left out. */

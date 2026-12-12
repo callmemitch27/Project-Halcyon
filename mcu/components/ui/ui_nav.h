@@ -19,6 +19,7 @@ typedef struct UiScreen {
     bool (*Button)(Button_t B);          /* a press; true = used */
     void (*Close)(void);                 /* optional: the screen is left, free what it holds */
     bool (*Glass)(void);                 /* optional: the running game shows through */
+    bool OwnRepeat;                      /* it handles a held Up or Down by itself */
 } UiScreen_t;
 
 enum { kUiMain_First, kUiMain_Games, kUiMain_Favourites, kUiMain_Settings, kNumUiMain };

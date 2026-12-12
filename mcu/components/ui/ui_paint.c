@@ -89,14 +89,20 @@ void UiPaint_Text(UiPaint_t *P, int X, int Y, int W, const char *Text, bool Bold
 {
     if (!Text || W <= 0) return;
     char Cut[kTextSize];
-    if (UiPaint_Width(Text, Bold) > W) {
-        size_t Length = strlen(Text);
-        if (Length > sizeof(Cut) - sizeof(UI_ELLIPSIS)) Length = sizeof(Cut) - sizeof(UI_ELLIPSIS);
-        do {
-            while (Length && (Text[Length] & 0xC0) == 0x80) --Length;   /* never split a letter */
-            while (Length && Text[Length - 1] == ' ') --Length;
-            snprintf(Cut, sizeof(Cut), "%.*s" UI_ELLIPSIS, (int)Length, Text);
-        } while (UiPaint_Width(Cut, Bold) > W && Length && Length--);
+    /* The hash needs only the text, not where it is cut. */
+    if (P->Ctx && UiPaint_Width(Text, Bold) > W) {
+        /* One pass over the letters, up to the last one that leaves room for the dots. */
+        const int Room = W - UiPaint_Width(UI_ELLIPSIS, Bold);
+        uint32_t At = 0;
+        size_t Length = 0;
+        for (int Used = 0; Text[At] && At <= sizeof(Cut) - sizeof(UI_ELLIPSIS);) {
+            Length = At;
+            Used += lv_font_get_glyph_width(Font(Bold), _lv_txt_encoded_next(Text, &At), 0);
+            if (Used > Room) break;
+        }
+        while (Length && (Text[Length] & 0xC0) == 0x80) --Length;   /* never split a letter */
+        while (Length && Text[Length - 1] == ' ') --Length;
+        snprintf(Cut, sizeof(Cut), "%.*s" UI_ELLIPSIS, (int)Length, Text);
         Text = Cut;
     }
     Draw(P, Font(Bold), 0, X, Y, X, W, Text, Color);
@@ -131,7 +137,7 @@ void UiPaint_Title(UiPaint_t *P, const char *Text, bool MainMenu)
     UiPaint_Rect(P, 0, 0, kUiWidth, kUiTitleH, P->Accent);
     const int X = MainMenu ? 12 : 6, Room = kTitleRight - X - (MainMenu ? 7 : 0);
     const int Full = WidthIn(&chromatic_banner, -1, Upper), Shown = Full < Room ? Full : Room;
-    Scroll(P, &chromatic_banner, -1, X, 3, Room, Upper, P->Panel, 0);
+    Scroll(P, &chromatic_banner, -1, X, 3, Room, Upper, P->Panel, P->OpenedMs);
     if (MainMenu) {
         Arrow(P, 4, 3, -1, P->Panel);
         Arrow(P, X + Shown + 2, 3, 1, P->Panel);
@@ -160,6 +166,14 @@ static void Row(UiPaint_t *P, int Y, int H, const UiRow_t *R, bool Selected, uin
     const char *Value = R->Value && R->Value[0] ? R->Value : NULL;
     int X = kUiListX + kPad, Room = kUiListW - 2 * kPad;
     const int TextY = Y + (H - 7) / 2;
+    if (!P->Ctx && !Selected) {
+        /* Without measuring: a list of long names is hashed on every tick. */
+        MixCall(P, Y, H, R->Bar, R->BarMax, R->Disabled | R->Arrow << 1 | R->Star << 2, P->Accent);
+        Mix(P, R->Name, strlen(R->Name) + 1);
+        if (Value) Mix(P, Value, strlen(Value) + 1);
+        if (R->Swatch) Mix(P, R->Swatch, 4 * sizeof(*R->Swatch));
+        return;
+    }
     bool Bold = Selected;
     if (Selected) {
         UiPaint_Bar(P, kUiListX, Y, kUiListW, H, P->Selected);
@@ -225,13 +239,26 @@ void UiPaint_Note(UiPaint_t *P, int Y, const char *Text)
     if (Break) UiPaint_Text(P, kUiListX + kPad, Y + 11, kUiListW - 2 * kPad, Break + 1, false, Ink);
 }
 
+void UiPaint_Progress(UiPaint_t *P, int Y, unsigned Percent)
+{
+    if (Percent > 100) Percent = 100;
+    UiPaint_Bar(P, 12, Y, 136, 8, P->Accent);
+    UiPaint_Rect(P, 13, Y + 1, 134, 6, P->Panel);
+    UiPaint_Rect(P, 14, Y + 2, (int)(132 * Percent / 100), 4, P->Accent);
+    char Text[8];
+    snprintf(Text, sizeof(Text), "%u%%", Percent);
+    UiPaint_Text(P, (kUiWidth - UiPaint_Width(Text, false)) / 2, Y + 12, 40, Text, false, P->Text);
+}
+
 void UiPaint_Image(UiPaint_t *P, int X, int Y, const lv_img_dsc_t *Image, uint32_t Version)
 {
-    MixCall(P, X, Y, Image->header.w, Image->header.h, Version, P->Panel);
+    const lv_area_t Area = {X, Y, X + Image->header.w - 1, Y + Image->header.h - 1};
+    MixCall(P, X, Y, Image->header.w, Image->header.h, 5, P->Panel);
+    P->Picture = Area;
+    P->PictureVersion = Version;
     if (!P->Ctx) return;
     lv_draw_img_dsc_t Dsc;
     lv_draw_img_dsc_init(&Dsc);
-    const lv_area_t Area = {X, Y, X + Image->header.w - 1, Y + Image->header.h - 1};
     lv_draw_img(P->Ctx, &Dsc, &Area, Image);
 }
 

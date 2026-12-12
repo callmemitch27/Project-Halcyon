@@ -32,7 +32,8 @@ static struct {
     bool (*GameRunning)(void), (*WifiConnected)(void);
     void (*CloseMenu)(void);
     lv_obj_t *Canvas;                  /* the one object painted screens draw on */
-    uint32_t Hash, PaintedMs;
+    uint32_t Hash, PictureVersion, PaintedMs, OpenedMs;
+    unsigned Opening;                  /* OSD_Openings() when the menu was last drawn */
     bool Glass;
     Button_t Held;                     /* Up or Down, pressed on this screen */
     uint32_t NextMs;
@@ -55,6 +56,7 @@ static void Enter(const UiScreen_t *Screen)
     N.Stack[N.Depth++] = Screen;
     N.Held = kButton_None;
     N.Entered = true;
+    N.OpenedMs = lv_tick_get();
     if (Screen->Open) Screen->Open();
 }
 static void Leave(void)
@@ -62,6 +64,7 @@ static void Leave(void)
     LogMemory("leave", N.Slot, N.Depth);
     const UiScreen_t *Screen = N.Stack[--N.Depth];
     N.Held = kButton_None;
+    N.OpenedMs = lv_tick_get();
     if (Screen->Close) Screen->Close();
 }
 static void LeaveAll(void) { while (N.Depth) Leave(); }
@@ -119,7 +122,7 @@ static OSD_Result_t OnButton(const Button_t B, const ButtonState_t State, void *
 static void Repeat(void)
 {
     const UiScreen_t *Screen = UiNav_Current();
-    if (N.Held == kButton_None || Screen->Draw) return;   /* old screens repeat by themselves */
+    if (N.Held == kButton_None || Screen->Draw || Screen->OwnRepeat) return;
     if (Button_GetHeldBits() != (1u << N.Held)) { N.Held = kButton_None; return; }
     if ((int32_t)(lv_tick_get() - N.NextMs) < 0) return;
     N.NextMs = lv_tick_get() + kRepeatMs;
@@ -139,6 +142,7 @@ static void PaintWifi(UiPaint_t *P)
 static void PaintScreen(const UiScreen_t *Screen, UiPaint_t *P, lv_draw_ctx_t *Ctx)
 {
     UiPaint_Begin(P, Ctx, Screen->StockAccent, N.Glass, N.PaintedMs);
+    P->OpenedMs = N.OpenedMs;
     Screen->Paint(P);
     if (N.WifiConnected && N.WifiConnected()) PaintWifi(P);
 }
@@ -166,6 +170,9 @@ static OSD_Result_t DrawMenu(void *Arg)
         DropCanvas();
         return kOSD_Result_Ok;
     }
+    /* Closed and opened again since the last tick. */
+    if (N.Opening != OSD_Openings()) LeaveAll();
+    N.Opening = OSD_Openings();
     /* Opening, or what the first menu stands for changed (a game started or ended). */
     if (!N.Depth || MainAt(N.Slot) != N.Stack[0]) UiNav_GoMain(N.Depth ? N.Slot : kUiMain_First);
     if (!N.Depth) return kOSD_Result_Ok;
@@ -195,7 +202,9 @@ static OSD_Result_t DrawMenu(void *Arg)
         lv_obj_clear_flag(N.Canvas, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(N.Canvas, OnPaint, LV_EVENT_DRAW_MAIN, NULL);
     } else if (P.Hash != N.Hash) lv_obj_invalidate(N.Canvas);
+    else if (P.PictureVersion != N.PictureVersion) lv_obj_invalidate_area(N.Canvas, &P.Picture);
     N.Hash = P.Hash;
+    N.PictureVersion = P.PictureVersion;
     if (Screen->Draw) Screen->Draw(Arg);   /* after the canvas, so that it is on top */
     return kOSD_Result_Ok;
 }

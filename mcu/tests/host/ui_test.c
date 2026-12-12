@@ -163,6 +163,45 @@ static void TestBarsAndGlass(void)
     assert(Ink(0, 30, 8, 30, MenuTheme_Text(), NULL, NULL) == 0 && Ink(68, 30, 92, 30, MenuTheme_Text(), NULL, NULL) == 0);
 }
 
+/* Text is cut at the last letter that fits; checked against trying every length. */
+static const char *CutText; static int CutW; static bool CutBold;
+static void PaintCut(UiPaint_t *P) { UiPaint_Text(P, 8, 40, CutW, CutText, CutBold, P->Text); }
+static void PaintWhole(UiPaint_t *P) { UiPaint_Text(P, 8, 40, 150, CutText, CutBold, P->Text); }
+static void TestCut(void)
+{
+    static const char *const Texts[] = {LONG_NAME, "Pok\xC3\xA9mon Red And Some More Letters", "Two  spaces   here   and   there"};
+    static lv_color_t Want[kHostW * kHostH];
+    for (unsigned T = 0; T < 3; ++T) for (unsigned B = 0; B < 2; ++B) for (CutW = 12; CutW < 120; CutW += 5) {
+        char Best[96] = UI_ELLIPSIS;
+        for (size_t N = 1; N <= strlen(Texts[T]); ++N) {
+            char Try[96];
+            if ((Texts[T][N] & 0xC0) == 0x80 || Texts[T][N - 1] == ' ') continue;
+            snprintf(Try, sizeof(Try), "%.*s" UI_ELLIPSIS, (int)N, Texts[T]);
+            if (UiPaint_Width(Try, B) <= CutW) strcpy(Best, Try);
+        }
+        CutBold = B;
+        CutText = Best; Paint(PaintWhole, false); memcpy(Want, HostFrame, sizeof(Want));
+        CutText = Texts[T]; Paint(PaintCut, false);
+        assert(!memcmp(Want, HostFrame, sizeof(Want)));
+    }
+}
+
+static void PaintProgress0(UiPaint_t *P) { UiPaint_Progress(P, 60, 0); }
+static void PaintProgress50(UiPaint_t *P) { UiPaint_Progress(P, 60, 50); }
+static void PaintProgress100(UiPaint_t *P) { UiPaint_Progress(P, 60, 250); }
+static void TestProgress(void)
+{
+    const lv_color_t Accent = MenuTheme_AccentHex(kMenuAccent_Games);
+    int First, Last;
+    Paint(PaintProgress0, false); const unsigned None = Ink(14, 63, 132, 1, Accent, NULL, NULL);
+    const uint32_t Was = LastHash;
+    assert(Ink(0, 60, 160, 1, Accent, &First, &Last) >= 130 && First + Last == 159);   /* centred outline */
+    Paint(PaintProgress50, false); const unsigned Half = Ink(14, 63, 132, 1, Accent, NULL, NULL); assert(LastHash != Was);
+    Paint(PaintProgress100, false); assert(Ink(14, 63, 132, 1, Accent, NULL, NULL) == 132);
+    assert(None == 0 && Half >= 65 && Half <= 67);
+    assert(Ink(60, 72, 40, 9, MenuTheme_Text(), NULL, NULL) > 10);                        /* the percentage */
+}
+
 static void TestHash(void)
 {
     Paint(PaintAll, false);
@@ -178,9 +217,11 @@ static void TestHash(void)
 
 /* ---- Navigator ---- */
 static bool Visible, Playing;
+static unsigned Openings;
 static uint16_t Held;
 static unsigned MenuClosed;
 bool OSD_IsVisible(void) { return Visible; }
+unsigned OSD_Openings(void) { return Openings; }
 uint16_t Button_GetHeldBits(void) { return Held; }
 MutexResult_t Mutex_Take(MutexKey_t Key) { (void)Key; return kMutexResult_Ok; }
 MutexResult_t Mutex_Give(MutexKey_t Key) { (void)Key; return kMutexResult_Ok; }
@@ -305,6 +346,57 @@ static void TestHeldButton(void)
     Held = 0; Tick(20);
 }
 
+static unsigned Moves;
+static bool OwnButton(Button_t B) { if (B == kButton_Down) ++Moves; return true; }
+static void TestOwnRepeat(void)
+{
+    static const UiScreen_t Own = {.Paint = Paint1, .Button = OwnButton, .OwnRepeat = true};
+    Reopen(); UiNav_Push(&Own); Tick(20);
+    Held = kButtonBits_Down; Press(kButton_Down);
+    for (unsigned I = 0; I < 20; ++I) Tick(100);
+    assert(Moves == 1); Held = 0;
+}
+
+/* Closed and opened again before the menu was drawn hidden: still starts at the first menu. */
+static void TestQuickReopen(void)
+{
+    Reopen(); Press(kButton_Right); assert(UiNav_Current() == &Stub1);
+    const unsigned Was = Closed[1];
+    ++Openings; Tick(20);
+    assert(UiNav_Current() == &Stub0 && Closed[1] == Was + 1);
+}
+
+/* A title starts at its beginning whenever its screen opens. */
+static void PaintLong(UiPaint_t *P) { UiPaint_Title(P, LONG_NAME, false); }
+static void TestTitleStart(void)
+{
+    static const UiScreen_t Long = {.StockAccent = kMenuAccent_Games, .Paint = PaintLong};
+    static lv_color_t Start[kHostW * kHostH];
+    Reopen(); UiNav_Push(&Long); Tick(0); lv_refr_now(NULL); memcpy(Start, HostFrame, sizeof(Start));
+    Tick(3333); lv_refr_now(NULL); assert(memcmp(Start, HostFrame, sizeof(Start)));
+    UiNav_Back(); Tick(1234); UiNav_Push(&Long); Tick(500); lv_refr_now(NULL);
+    assert(!memcmp(Start, HostFrame, sizeof(Start)));
+}
+
+/* A new frame of a picture sends only the picture. */
+static lv_color_t Pixels[64 * 46];
+static uint32_t Version;
+static void PaintPicture(UiPaint_t *P)
+{
+    static const lv_img_dsc_t Image = {.header = {.cf = LV_IMG_CF_TRUE_COLOR, .w = 64, .h = 46}, .data_size = sizeof(Pixels), .data = (const uint8_t *)Pixels};
+    UiPaint_Title(P, "Games", false);
+    UiPaint_Image(P, 6, 17, &Image, Version);
+}
+static void TestPicture(void)
+{
+    static const UiScreen_t Picture = {.StockAccent = kMenuAccent_Games, .Paint = PaintPicture};
+    Reopen(); UiNav_Push(&Picture); Tick(20); lv_refr_now(NULL);
+    HostFlushed = 0; Tick(20); lv_refr_now(NULL); assert(HostFlushed == 0);
+    for (unsigned I = 0; I < 64 * 46; ++I) Pixels[I] = lv_color_hex(0x00FF00);
+    ++Version; Tick(20); lv_refr_now(NULL);
+    assert(HostFlushed >= 64 * 46 && HostFlushed <= 74 * 56 && HostPixel(6, 17) == Pixels[0].full && HostPixel(69, 62) == Pixels[0].full);
+}
+
 static void TestRedraw(void)
 {
     Reopen(); lv_refr_now(NULL);
@@ -354,12 +446,12 @@ int main(void)
         Paint(PaintAll, true); HostPicture(Name);
     }
     MenuTheme_Set(kMenuTheme_Classic);
-    TestHash();
+    TestHash(); TestCut(); TestProgress();
     lv_obj_remove_event_cb(NavScreen, PaintEvent);
     lv_obj_set_style_bg_color(NavScreen, lv_color_hex(0xFF00FF), 0);
     UiNav_RegisterShortcut(TakeWanted);
     for (unsigned I = 0; I < 5; ++I) Rows[I] = (UiRow_t){.Name = "Row"};
-    TestMainMenus(); TestLevels(); TestHeldButton(); TestRedraw(); TestTitleIcons();
+    TestMainMenus(); TestLevels(); TestHeldButton(); TestOwnRepeat(); TestQuickReopen(); TestTitleStart(); TestPicture(); TestRedraw(); TestTitleIcons();
     puts("ui: ok");
     return 0;
 }

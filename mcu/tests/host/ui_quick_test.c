@@ -32,6 +32,7 @@ static char GameTitle[64] = "Castle Quest";
 static NativeStateView View = {.Supported = true, .Available = true, .Slot = 1};
 static int Asked = -1; static unsigned AskedSlot, Asks, Resumes, Quits, CheatOpens;
 bool OSD_IsVisible(void) { return Visible; }
+unsigned OSD_Openings(void) { return 0; }
 static uint16_t HeldBits;
 uint16_t Button_GetHeldBits(void) { return HeldBits; }
 MutexResult_t Mutex_Take(MutexKey_t Key) { (void)Key; return kMutexResult_Ok; }

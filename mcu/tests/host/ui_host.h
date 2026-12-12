@@ -8,10 +8,12 @@
 #include "menu_theme.h"
 
 enum { kHostW = 160, kHostH = 144, kSeeThrough = 0xF81F };
+static unsigned HostFlushed;   /* pixels sent to the screen since a test set it to 0 */
 static lv_color_t HostFrame[kHostW * kHostH], HostBuffer[kHostW * kHostH];
 
 static void HostFlush(lv_disp_drv_t *Driver, const lv_area_t *Area, lv_color_t *Pixels)
 {
+    HostFlushed += lv_area_get_size(Area);
     for (int Y = Area->y1; Y <= Area->y2; ++Y)
         for (int X = Area->x1; X <= Area->x2; ++X) HostFrame[Y * kHostW + X] = *Pixels++;
     lv_disp_flush_ready(Driver);

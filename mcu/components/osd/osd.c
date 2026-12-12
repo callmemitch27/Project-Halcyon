@@ -14,6 +14,7 @@
 typedef struct OSD {
     sys_dlist_t WidgetList;
     bool IsVisible;
+    unsigned Openings;
 } OSD_t;
 
 static const char* TAG = "OSD";
@@ -125,5 +126,11 @@ bool OSD_IsVisible(void)
 
 void OSD_SetVisiblityState(const bool IsVisible)
 {
+    if (IsVisible && !OSD.IsVisible) ++OSD.Openings;
     OSD.IsVisible = IsVisible;
+}
+
+unsigned OSD_Openings(void)
+{
+    return OSD.Openings;
 }
