@@ -155,7 +155,7 @@ static bool OnCard(void) { return H.HasLast && !H.List.Selected; }
 
 static void HomePaint(UiPaint_t *P)
 {
-    static const UiHint_t CardHints[] = {{"A", "Continue"}, {"St", "From slot A"}}, RowHints[] = {{"A", "Open"}};
+    static const UiHint_t CardHints[] = {{"A", "Continue"}, {"St", "Auto save"}}, RowHints[] = {{"A", "Open"}};
     const unsigned Card = H.HasLast ? 1 : 0;
     UiPaint_Title(P, "Halcyon", true);
     if (Card) PaintCard(P, OnCard());

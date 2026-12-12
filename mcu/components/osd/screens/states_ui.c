@@ -20,14 +20,14 @@ const char *StatesUI_Progress(const NativeStateView *V, char Text[64])
     const char *Form = NULL;
     switch (V->Phase) {
         case kStateUIWaiting: return "Waiting for the game's save" UI_ELLIPSIS;
-        case kStateUISaving: Form = "Saving to slot %c" UI_ELLIPSIS; break;
-        case kStateUILoading: Form = "Loading slot %c" UI_ELLIPSIS; break;
-        case kStateUISaved: Form = "Saved to slot %c."; break;
-        case kStateUILoaded: Form = "Loaded slot %c."; break;
+        case kStateUISaving: Form = "Saving to %s" UI_ELLIPSIS; break;
+        case kStateUILoading: Form = "Loading %s" UI_ELLIPSIS; break;
+        case kStateUISaved: Form = "Saved to %s."; break;
+        case kStateUILoaded: Form = "Loaded %s."; break;
         case kStateUIError: snprintf(Text, 64, "%s", V->Message); return Text;
         default: return NULL;
     }
-    snprintf(Text, 64, Form, NativeStateSlotName(V->OpSlot));
+    snprintf(Text, 64, Form, V->OpSlot == 1 ? "slot 1" : V->OpSlot == 2 ? "slot 2" : "auto save");
     return Text;
 }
 
@@ -43,13 +43,15 @@ static void Open(void)
     Acted = false;
     UiList_Select(&Slots, Slot - 1);
 }
+/* Quitting or changing game writes the automatic one: it can only be loaded. */
+static bool Usable(const NativeStateView *V, unsigned Slot) { return Loading() ? Holds(V, Slot) : Slot != kNativeStateAutoSlot; }
 static void GetSlot(unsigned Index, UiRow_t *Row)
 {
-    static const char *const kNames[kNativeStateSlots] = {"Slot 1", "Slot 2", "Slot A"};
+    static const char *const kNames[kNativeStateSlots] = {"Slot 1", "Slot 2", "Auto save"};
     NativeStateView V;
     NativeStateUI_ReadView(&V);
     const bool Full = Holds(&V, Index + 1);
-    *Row = (UiRow_t){.Name = kNames[Index], .Value = Full ? "Saved" : "Empty", .Disabled = StatesUI_Blocked(&V) || (Loading() && !Full)};
+    *Row = (UiRow_t){.Name = kNames[Index], .Value = Full ? "Saved" : "Empty", .Disabled = StatesUI_Blocked(&V) || !Usable(&V, Index + 1)};
 }
 static void Paint(UiPaint_t *P)
 {
@@ -57,29 +59,30 @@ static void Paint(UiPaint_t *P)
     NativeStateUI_ReadView(&V);
     char Text[64];
     const bool Load = Loading(), Busy = StatesUI_Busy(&V);
-    const unsigned Slot = Slots.Selected + 1, Count = Load ? kNativeStateSlots : kNativeStateAutoSlot - 1;
+    const unsigned Slot = Slots.Selected + 1;
     const char *Blocked = StatesUI_Blocked(&V), *Progress = Busy || Acted ? StatesUI_Progress(&V, Text) : NULL;
     const char *Note = Progress ? Progress : Blocked ? Blocked
+        : !Load && Slot == kNativeStateAutoSlot ? "Saved by itself when you quit\nor change game."
         : !Load ? (Holds(&V, Slot) ? "Replaces the state in this slot." : NULL)
         : !Holds(&V, Slot) ? "This slot is empty."
         : Slot == kNativeStateAutoSlot ? "Where you last quit. Newer game\nsaves will be kept separately." : "Newer game saves will be\nkept separately.";
     const UiHint_t Hints[] = {{"A", Load ? "Load" : "Save"}, {"B", "Back"}}, Wait[] = {{NULL, "Please wait"}};
     UiPaint_Title(P, Load ? "Load state" : "Save state", false);
-    UiPaint_List(P, kGlassListY, kGlassRowH, Count, Count, Slots.Selected, Slots.SinceMs, GetSlot);
+    UiPaint_List(P, kGlassListY, kGlassRowH, kNativeStateSlots, kNativeStateSlots, Slots.Selected, Slots.SinceMs, GetSlot);
     UiPaint_Note(P, kGlassNoteY, Note);
     if (Busy || V.Closing) UiPaint_Hints(P, Wait, 1);
-    else if (Blocked || (Load && !Holds(&V, Slot))) UiPaint_Hints(P, Hints + 1, 1);
+    else if (Blocked || !Usable(&V, Slot)) UiPaint_Hints(P, Hints + 1, 1);
     else UiPaint_Hints(P, Hints, 2);
 }
 static bool Button(Button_t B)
 {
     NativeStateView V;
     NativeStateUI_ReadView(&V);
-    if (StatesUI_Busy(&V)) return true;
+    if (StatesUI_Busy(&V) || V.Closing) return true;
     const unsigned Slot = Slots.Selected + 1;
-    if (UiList_Move(&Slots, B, Loading() ? kNativeStateSlots : kNativeStateAutoSlot - 1)) { Acted = false; return true; }
+    if (UiList_Move(&Slots, B, kNativeStateSlots)) { Acted = false; return true; }
     if (B != kButton_A) return false;
-    if (!StatesUI_Blocked(&V) && (!Loading() || Holds(&V, Slot))) Acted = NativeStateUI_Request(Loading(), Slot);
+    if (!StatesUI_Blocked(&V) && Usable(&V, Slot)) Acted = NativeStateUI_Request(Loading(), Slot);
     return true;
 }
 static bool Glass(void) { return true; }

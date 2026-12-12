@@ -123,7 +123,10 @@ static void TestStates(void)
     View.Slot = 2; View.ValidMask = 1 << 1; GoTo(kSave); Press(kButton_A);
     assert(Here() == &StatesUI_Save && IsGlass() && !strcmp(Title, "Save state")); Says("Replaces"); Picture("save");
     assert(!strcmp(RowOf(Here(), 0).Value, "Empty") && !strcmp(RowOf(Here(), 1).Value, "Saved"));
-    Press(kButton_Up); assert(!strstr(Note, "Replaces")); Press(kButton_Up);   /* two slots only: never A */
+    Press(kButton_Up); assert(!strstr(Note, "Replaces")); 
+    /* The automatic one is listed, but only quitting writes it. */
+    Press(kButton_Up); assert(!strcmp(RowOf(Here(), 2).Name, "Auto save") && RowOf(Here(), 2).Disabled); Says("by itself"); Picture("save-auto");
+    Asks = 0; Press(kButton_A); assert(!Asks); Press(kButton_Up);
     Asks = 0; Press(kButton_A); assert(Asks == 1 && Asked == 0 && AskedSlot == 2); Says("Saving to slot 2"); Picture("save-busy");
     /* Nothing is taken until it is done. */
     static const NativeStatePhase Running[] = {kStateUIWaiting, kStateUISaving, kStateUILoading};
@@ -139,17 +142,19 @@ static void TestStates(void)
     View.Phase = kStateUIError; strcpy(View.Message, "State file on SD\ncard is damaged");
     Press(kButton_A); View.Phase = kStateUIError; Tick(); Says("State file on SD\ncard is damaged");
     Press(kButton_B); assert(Here() == &QuickMenuUI);
-    /* The same holds in the quick menu, while slot A loads after Continue. */
-    View.Phase = kStateUILoading; View.OpSlot = 3; Tick(); Says("Loading slot A");
+    /* The same holds in the quick menu, while the automatic one loads after Continue. */
+    View.Phase = kStateUILoading; View.OpSlot = 3; Tick(); Says("Loading auto save");
     const unsigned Before = Resumes; Press(kButton_B); Press(kButton_Right); assert(Here() == &QuickMenuUI && Resumes == Before);
     View.Phase = kStateUIIdle;
-    /* Load starts on slot A when it holds a state, else on the one used last. */
+    /* Load starts on the automatic one when it holds a state, else on the one used last. */
     View.ValidMask = 5; GoTo(kLoad); Press(kButton_A); assert(Here() == &StatesUI_Load && IsGlass()); Says("last quit"); Picture("load");
-    assert(!strcmp(RowOf(Here(), 2).Name, "Slot A")); Asks = 0; Press(kButton_A); assert(Asks == 1 && Asked == 1 && AskedSlot == 3);
+    assert(!strcmp(RowOf(Here(), 2).Name, "Auto save") && !RowOf(Here(), 2).Disabled); Asks = 0; Press(kButton_A); assert(Asks == 1 && Asked == 1 && AskedSlot == 3);
     View.Phase = kStateUIIdle; View.ValidMask = 1; View.Slot = 1; GoTo(kLoad); Press(kButton_A); Says("kept separately");
     Press(kButton_Down); assert(RowOf(Here(), 1).Disabled); Says("empty"); Asks = 0; Press(kButton_A); assert(!Asks);
     Press(kButton_Up); Press(kButton_A); assert(Asks == 1 && AskedSlot == 1);
     View.Phase = kStateUILoaded; View.Closing = true; Tick(); Says("Loaded slot 1"); Picture("load-done");
+    Asks = 0; Press(kButton_A); Press(kButton_Down); assert(!Asks && strstr(Note, "Loaded"));   /* about to close */
+    View.OpSlot = 3; Tick(); Says("Loaded auto save."); View.OpSlot = 1;
     View.Phase = kStateUIIdle; View.Closing = false;
     /* A result from before is not shown again. */
     View.Phase = kStateUISaved; View.OpSlot = 1; GoTo(kSave); assert(!strstr(Note, "Saved to")); Press(kButton_A); assert(!strstr(Note, "Saved to"));
