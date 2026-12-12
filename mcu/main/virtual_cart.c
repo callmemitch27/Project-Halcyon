@@ -2349,6 +2349,7 @@ static void LoadTask(void *pArg)
 esp_err_t VirtualCart_Start(const char *pPath)
 {
     FastForwardUI_Off();   /* Halcyon: a new game starts at normal speed */
+    FastForwardUI_SetDoubleSpeed(false);   /* and in single speed; the FPGA reports a switch */
     if (PCBackup_IsEnabled() || CartBackup_IsPCModeActive())
     {
         return ESP_ERR_INVALID_STATE;

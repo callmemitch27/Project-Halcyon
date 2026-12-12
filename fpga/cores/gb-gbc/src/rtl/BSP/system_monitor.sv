@@ -48,6 +48,7 @@ module system_monitor(
     output  reg [63:0]  paletteOBJ0In,
     output  reg [63:0]  paletteOBJ1In,
     input               gbc_mode,
+    input               double_speed,    // GBC double speed: no fast forward
     input   [63:0]      gpd,
     input   [7:0]       uart_rx_data,
     input               uart_rx_val,
@@ -652,7 +653,7 @@ module system_monitor(
                     default: tx_senddata = 8'd0;
                 endcase
             8: if (tx_bytepos == 0)
-                tx_senddata = {6'd0, gbc_mode, lowpowerBacklight};
+                tx_senddata = {5'd0, double_speed, gbc_mode, lowpowerBacklight};
             9: if (tx_bytepos < 8)
                 tx_senddata = gpd[{tx_bytepos[2:0], 3'b000} +: 8];
             10:

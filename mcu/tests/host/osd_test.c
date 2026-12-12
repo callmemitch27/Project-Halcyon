@@ -1245,6 +1245,13 @@ int main(void) {
         assert(VisibleText(Screen,"GAME BOY GAMES ONLY"));
         Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); assert(!FastForwardUI_IsOn() && FFSends==4);
         FFAvailable=true;
+        /* GBC double speed (FPGA status): greyed out with its own reason, A does nothing. */
+        FastForwardUI_SetDoubleSpeed(true); DrawScreen(&Menu,Screen);
+        assert(VisibleText(Screen,"NOT IN DOUBLE SPEED GAMES") && VisibleText(Screen,"2X SPEED  OFF"));
+        Snapshot("quick-sheet-fast-forward-double-speed");
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); assert(!FastForwardUI_IsOn() && FFSends==4);
+        FastForwardUI_SetDoubleSpeed(false); DrawScreen(&Menu,Screen);
+        assert(VisibleText(Screen,"2X CLOCK SPEED"));
         /* Save state with fast forward on: it turns off. */
         Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); FastForwardUI_Set(true); assert(FFSends==5);
         Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);

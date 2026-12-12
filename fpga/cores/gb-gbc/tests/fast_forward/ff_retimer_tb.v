@@ -15,7 +15,11 @@
 //   a displayed frame never mixes two frames (no tearing);
 // - frames are kept and skipped in turn, and skipped frames write nothing;
 // - leaving fast forward plays the last kept frame out and hands the display
-//   back at a core VSYNC; abort leaves at once.
+//   back at a core VSYNC; abort leaves at once;
+// - GBC double speed (hold_1x) drops speedup at once, with the LCD on or off
+//   (no VSYNC needed), never lets it rise while set, leaves fast forward by
+//   the normal path with the core at 1x, and fast forward resumes once it
+//   clears.
 `timescale 1ns/1ps
 module ff_retimer_tb;
     reg hclk = 0;
@@ -24,6 +28,8 @@ module ff_retimer_tb;
     reg reset = 1;
     reg turbo_allowed = 0;
     reg abort = 0;
+    reg hold_1x = 0;       // GBC double speed
+    reg lcd_restart = 0;   // LCD switched back on: starts at line 0
 
     // ---- GB LCD model ----
     wire speedup;
@@ -35,7 +41,9 @@ module ff_retimer_tb;
     wire dot_en = run_core && (speedup ? div[0] == 1'b0 : div == 2'd0);
     always @(posedge hclk) begin
         div <= div + 1'b1;
-        if (dot_en) begin
+        if (lcd_restart) begin
+            dot <= 0; line <= 0; frame <= frame + 1'b1;
+        end else if (dot_en) begin
             if (dot == 9'd455) begin
                 dot <= 0;
                 if (line == 8'd153) begin line <= 0; frame <= frame + 1'b1; end
@@ -57,6 +65,7 @@ module ff_retimer_tb;
 
     ff_video_retimer dut(
         .hclk(hclk), .reset(reset), .turbo_allowed(turbo_allowed), .abort(abort),
+        .hold_1x(hold_1x),
         .in_clkena(core_clkena), .in_mode(core_mode), .in_vsync(core_vsync),
         .in_on(run_core), .in_data(core_data),
         .speedup(speedup), .turbo_active(turbo_active), .turbo_display(turbo_display),
@@ -75,6 +84,15 @@ module ff_retimer_tb;
         if (dsp_clkena !== core_clkena || dsp_mode !== core_mode ||
             dsp_vsync !== core_vsync || wr_clkena !== core_clkena)
             fail("pass-through differs");
+    end
+
+    // ---- double speed: never a 2x cycle ----
+    integer hold_entries = 0;
+    reg turbo_active_d = 0;
+    always @(posedge hclk) begin
+        if (hold_1x && speedup) fail("speedup while in double speed");
+        turbo_active_d <= turbo_active;
+        if (hold_1x && turbo_active && !turbo_active_d) hold_entries = hold_entries + 1;
     end
 
     // ---- frame buffer writer model ----
@@ -231,13 +249,60 @@ module ff_retimer_tb;
         turbo_allowed = 0;
         f0 = frame;
         wait (frame == f0 + 2);
+
+        // GBC double speed in fast forward, LCD on, switch mid-frame.
+        turbo_allowed = 1;
+        wait (speedup);
+        f0 = frame;
+        wait (frame == f0 + 3);
+        wait (line == 8'd70);
+        @(negedge hclk); hold_1x = 1;
+        #1;
+        if (speedup) fail("double speed: speedup did not drop at once");
+        f0 = frame;
+        wait (!turbo_active);
+        if (core_vsync !== 1'b1) fail("double speed: display handed back outside a core VSYNC");
+        if (frame > f0 + 3) fail("double speed: left fast forward too late");
+        f0 = frame;
+        wait (frame == f0 + 4);
+        if (turbo_active) fail("double speed: fast forward started again");
+        hold_1x = 0;                 // back to single speed: it resumes
+        f0 = frame;
+        wait (speedup);
+        if (frame > f0 + 2) fail("single speed again: fast forward did not resume");
+
+        // The speed switch with the LCD off (as at a game's start-up): no
+        // VSYNC arrives until the LCD is back on.
+        f0 = frame;
+        wait (frame == f0 + 3);
+        wait (line == 8'd146);       // games switch the LCD off in vertical blank
+        @(posedge hclk); run_core = 0;
+        repeat (5000) @(posedge hclk);
+        if (!speedup) fail("LCD off: speedup dropped before the switch");
+        @(negedge hclk); hold_1x = 1;
+        #1;
+        if (speedup) fail("LCD off: speedup did not drop without a VSYNC");
+        repeat (600000) @(posedge hclk);
+        @(negedge hclk); lcd_restart = 1; run_core = 1;
+        @(negedge hclk); lcd_restart = 0;
+        f0 = frame;
+        wait (!turbo_active);
+        if (core_vsync !== 1'b1) fail("LCD on again: display handed back outside a core VSYNC");
+        if (frame > f0 + 3) fail("LCD on again: left fast forward too late");
+        f0 = frame;
+        wait (frame == f0 + 4);
+        if (turbo_active || hold_entries) fail("double speed: fast forward started again");
+        turbo_allowed = 0;
+        hold_1x = 0;
+        f0 = frame;
+        wait (frame == f0 + 2);
         $display("%s ff_retimer: %0d displayed frames, %0d frames written, %0d pixels checked",
                  errors ? "FAIL" : "PASS", dsp_frames, frames_written, dsp_pix);
         $finish;
     end
 
     initial begin
-        #400_000_000;
+        #1_500_000_000;
         $display("FAIL ff_retimer: timeout");
         $finish;
     end

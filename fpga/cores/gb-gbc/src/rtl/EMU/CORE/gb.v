@@ -91,6 +91,7 @@ module gb (
     input  [3:0] joy_din,
     
     output speed,   //GBC
+    output speed_switch,   // GBC: KEY1 speed switch armed (STOP will switch)
     output DMA_on,
     output hdma_active,
     output cpu_stop,
@@ -467,6 +468,7 @@ end
 // --------------------- Speed Toggle KEY1 (GBC)-----------------------
 // --------------------------------------------------------------------
 assign speed = cpu_speed;
+assign speed_switch = prepare_switch;
 
 assign SS_Top_BACK[3] = cpu_speed;
 assign SS_Top_BACK[4] = prepare_switch;

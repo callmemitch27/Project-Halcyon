@@ -24,6 +24,13 @@
 // (abort) drops turbo at once; the maintenance video mux covers the screen
 // then.
 //
+// GBC double speed (hold_1x) is not supported yet: speedup drops at once,
+// with no VSYNC needed (games switch speed with the LCD off), so the core
+// never runs a double speed cycle at 2x. The display side then leaves turbo
+// by the normal path at the next kept VSYNC, with the core at 1x (the writer
+// still stays ahead of the reader), and turbo does not start again until
+// hold_1x clears.
+//
 // Outside turbo every output equals its input, so the normal picture path is
 // unchanged.
 
@@ -36,6 +43,7 @@ module ff_video_retimer #(
     input               reset,
     input               turbo_allowed,   // MCU request, already gated by the core
     input               abort,           // core reset or save state: leave now
+    input               hold_1x,         // GBC double speed: core stays at 1x
 
     input               in_clkena,
     input       [1:0]   in_mode,
@@ -43,7 +51,7 @@ module ff_video_retimer #(
     input               in_on,
     input       [14:0]  in_data,
 
-    output reg          speedup = 1'b0,  // to speedcontrol
+    output              speedup,         // to speedcontrol
     output              turbo_active,    // turbo or its last 1x frame
     output              turbo_display,   // display pixels come from PSRAM
 
@@ -62,6 +70,9 @@ module ff_video_retimer #(
     localparam S_NORMAL = 2'd0, S_TURBO = 2'd1, S_EXIT = 2'd2;
     reg [1:0] state = S_NORMAL;
     reg keep = 1'b1;   // the current core frame goes to the frame buffer
+    reg speedup_r = 1'b0;
+    assign speedup = speedup_r & ~hold_1x;
+    wire want = turbo_allowed & ~hold_1x;
 
     reg in_vsync_d = 1'b0;
     always @(posedge hclk) in_vsync_d <= in_vsync;
@@ -80,7 +91,7 @@ module ff_video_retimer #(
     always @(posedge hclk) begin
         if (reset || abort) begin
             state       <= S_NORMAL;
-            speedup     <= 1'b0;
+            speedup_r   <= 1'b0;
             keep        <= 1'b1;
             gen_run     <= 1'b0;
             gen_pending <= 1'b0;
@@ -108,9 +119,9 @@ module ff_video_retimer #(
 
             case (state)
             S_NORMAL:
-                if (vsync_rise && turbo_allowed && in_on) begin
+                if (vsync_rise && want && in_on) begin
                     state       <= S_TURBO;
-                    speedup     <= 1'b1;
+                    speedup_r   <= 1'b1;
                     keep        <= 1'b1;
                     gen_pending <= 1'b1;
                     gen_wait    <= DELAY - 1'b1;
@@ -121,8 +132,8 @@ module ff_video_retimer #(
                     if (!keep) begin            // this frame is kept
                         gen_pending <= 1'b1;
                         gen_wait    <= DELAY - 1'b1;
-                        if (!turbo_allowed) begin
-                            speedup <= 1'b0;    // shown at 1x, then normal
+                        if (!want) begin
+                            speedup_r <= 1'b0;  // shown at 1x, then normal
                             state   <= S_EXIT;
                         end
                     end

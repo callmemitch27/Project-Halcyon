@@ -25,7 +25,8 @@ module emu_system_top
     output              turbo_allowed_h,
     output              turbo_abort_h,
     input               turbo_speedup_h,
-    
+    output              double_speed_h,   // GBC double speed, or a switch armed
+
     input               customPaletteEna,
     input [63:0]        paletteBGIn,
     input [63:0]        paletteOBJ0In,
@@ -213,6 +214,7 @@ module emu_system_top
     wire nCS;
 
     wire cpu_speed;
+    wire cpu_speed_switch;
     wire cpu_halt;
     wire cpu_stop;
     
@@ -246,6 +248,11 @@ module emu_system_top
         native_snapshot_hold;
     assign turbo_allowed_h = turbo_request_sr[1] && virtual_enable &&
         virtual_initialized && !virtual_quiesce_h && !turbo_abort_h;
+    // Fast forward is not supported in GBC double speed yet: there ce_2x on
+    // every hclk drives the CPU with no spare tick between its cycles, and the
+    // game hangs. ff_video_retimer drops speedup at once while this is set
+    // (armed covers the KEY1 write before STOP, so the switch itself runs at 1x).
+    assign double_speed_h = cpu_speed | cpu_speed_switch;
 
     speedcontrol u_speedcontrol
     (
@@ -607,6 +614,7 @@ module emu_system_top
         .lcd_off_overwrite(lcd_off_overwrite),
 
         .speed(cpu_speed),   //GBC
+        .speed_switch(cpu_speed_switch),
         .cpu_stop(cpu_stop),
         .cpu_halt(cpu_halt),
         .DMA_on(DMA_on),

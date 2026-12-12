@@ -373,6 +373,7 @@ module top #(parameter ISSIMU=0)
     // and write signals equal display_gb_lcd_*.
     wire turbo_request_g;
     wire turbo_allowed_h, turbo_abort_h, turbo_speedup_h, turbo_active_h, turbo_display_h;
+    wire double_speed_h;   // GBC double speed: fast forward holds at 1x
     wire ff_dsp_clkena, ff_dsp_vsync, ff_dsp_on, ff_wr_clkena, ff_wr_vsync;
     wire [1:0] ff_dsp_mode, ff_wr_mode;
     wire [14:0] ff_dsp_data, ff_wr_data;
@@ -381,6 +382,7 @@ module top #(parameter ISSIMU=0)
         .reset(~lock_o),
         .turbo_allowed(turbo_allowed_h),
         .abort(turbo_abort_h),
+        .hold_1x(double_speed_h),
         .in_clkena(display_gb_lcd_clkena),
         .in_mode(display_gb_lcd_mode),
         .in_vsync(display_gb_lcd_vsync),
@@ -1291,6 +1293,7 @@ module top #(parameter ISSIMU=0)
         .turbo_allowed_h(turbo_allowed_h),
         .turbo_abort_h(turbo_abort_h),
         .turbo_speedup_h(turbo_speedup_h),
+        .double_speed_h(double_speed_h),
 
         .customPaletteEna(paletteBGIn[63]),
         .paletteOff(system_control[12]),
@@ -1624,6 +1627,7 @@ module top #(parameter ISSIMU=0)
         .paletteOBJ0In(paletteOBJ0In),
         .paletteOBJ1In(paletteOBJ1In),
         .gbc_mode(gbc_mode),
+        .double_speed(double_speed_h),
         .gpd(gpd),
         .uart_rx_data(uart_rx_data[7:0]),
         .uart_rx_val(uart_rx_val),

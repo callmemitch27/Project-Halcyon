@@ -26,6 +26,7 @@
 #include "player_num.h"
 #include "silent.h"
 #include "style.h"
+#include "fast_forward_ui.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -528,6 +529,8 @@ static void ProcessMessage(const RxMsg_t *const pMsg)
         {
             const bool InLPM = (bool)(pMsg->PayloadU32 & 1);
             const bool GBCMode = (bool)((pMsg->PayloadU32 >> 1) & 1);
+            /* Halcyon GB core: GBC double speed (no fast forward then). Other cores send 0. */
+            FastForwardUI_SetDoubleSpeed((bool)((pMsg->PayloadU32 >> 2) & 1));
 
             PwrMgr_SetLPM(InLPM);
             /* Game Gear games are color games too: Color Temp tab, no palette. */
