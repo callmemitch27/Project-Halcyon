@@ -407,7 +407,7 @@ static esp_err_t ResolvePath(const char *pInput, char Output[kPathSize])
 
 /* Plain-language reason for the last load failure, shown instead of the error
  * name when set (cleared at the start of each load). */
-static char LoadFailDetail[40];
+static char LoadFailDetail[56];
 
 static esp_err_t DecodeRomSize(uint8_t Code, uint32_t *pSize)
 {
@@ -438,7 +438,7 @@ static esp_err_t ResolveGeometry(const CartMapperInfo_t *pMapper,
         /* Bigger than the 4 MiB PSRAM ROM window (8 MiB in all, shared with
          * saves and states): say so on the error screen. */
         (void)snprintf(LoadFailDetail, sizeof(LoadFailDetail),
-                       "GAME IS %lu MB\nSD LIMIT IS %u MB",
+                       "This game is %lu MB.\nThe limit is %u MB.",
                        (unsigned long)(RomSize >> 20),
                        (unsigned)(kMaximumRomSize >> 20));
         return ESP_ERR_NOT_SUPPORTED;
@@ -2078,10 +2078,10 @@ static esp_err_t RunLoad(const char *pPath)
             printf("NES_ROM unsupported mapper=%u\n",(unsigned)Info.NesRom.Mapper);
             /* Name the board on the error screen instead of "ESP_ERR_NOT_SUPPORTED". */
             if (!NesRom_MapperSupported(Info.NesRom.Mapper))
-                (void)snprintf(LoadFailDetail,sizeof(LoadFailDetail),"NES MAPPER %u\nNOT SUPPORTED YET",
+                (void)snprintf(LoadFailDetail,sizeof(LoadFailDetail),"NES mapper %u does not\nwork here yet.",
                                (unsigned)Info.NesRom.Mapper);
             else if (NesRom_ChrRamTooBig(Info.NesRom.Mapper,Info.NesRom.ChrRamBytes))
-                (void)snprintf(LoadFailDetail,sizeof(LoadFailDetail),"NEEDS %lu KB CHR RAM\nLIMIT IS %u KB",
+                (void)snprintf(LoadFailDetail,sizeof(LoadFailDetail),"Needs %lu KB of CHR RAM.\nThe limit is %u KB.",
                                (unsigned long)(Info.NesRom.ChrRamBytes>>10),(unsigned)(kNesChrRamLimit>>10));
         }
         if (Result==ESP_OK) Result=Cheats_Prepare(pPath,pRom,&Cheats);

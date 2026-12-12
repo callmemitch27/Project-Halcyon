@@ -163,3 +163,5 @@ void RomBrowserUI_Resume(void);
 bool RomBrowserUI_RunningGame(char *Title, size_t Size);
 /* Whether the running game can be quit to the library (not on every core). */
 bool RomBrowserUI_CanQuit(void);
+/* Why the SD card's games can't be used now (Wi-Fi or USB transfers), or NULL. */
+const char *RomBrowserUI_Blocked(void);

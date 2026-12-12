@@ -96,7 +96,7 @@ int main(int argc, char **argv)
         FILE *big = MakeImage(0x1b, 8, 3, 8u * 1024u * 1024u);
         VirtualCartInfo_t big_info = {0}; LoadFailDetail[0] = 0;
         assert(DecodeHeader(big, &big_info) == ESP_ERR_NOT_SUPPORTED);
-        assert(!strcmp(LoadFailDetail, "GAME IS 8 MB\nSD LIMIT IS 4 MB"));
+        assert(!strcmp(LoadFailDetail, "This game is 8 MB.\nThe limit is 4 MB."));
         fclose(big);
         /* Other unsupported carts keep the error name (no detail). */
         big = MakeImage(0xfc, 0, 0, 32768); LoadFailDetail[0] = 0;

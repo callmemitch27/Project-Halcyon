@@ -174,7 +174,7 @@ static OSD_Result_t DrawMenu(void *Arg)
     if (N.Opening != OSD_Openings()) LeaveAll();
     N.Opening = OSD_Openings();
     /* Opening, or what the first menu stands for changed (a game started or ended). */
-    if (!N.Depth || MainAt(N.Slot) != N.Stack[0]) UiNav_GoMain(N.Depth ? N.Slot : kUiMain_First);
+    if (!N.Depth || (!UiNav_Current()->Stays && MainAt(N.Slot) != N.Stack[0])) UiNav_GoMain(N.Depth ? N.Slot : kUiMain_First);
     if (!N.Depth) return kOSD_Result_Ok;
     if (N.Pending) {
         UiNav_GoMain(kUiMain_First);
@@ -191,6 +191,7 @@ static OSD_Result_t DrawMenu(void *Arg)
         return kOSD_Result_Ok;
     }
     if (Screen->Tick) Screen->Tick();
+    if (Screen != UiNav_Current()) return kOSD_Result_Ok;   /* it went elsewhere: from the next tick */
     N.PaintedMs = lv_tick_get();
     N.Glass = Screen->Glass && Screen->Glass();
     UiPaint_t P;

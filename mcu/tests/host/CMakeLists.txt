@@ -88,6 +88,11 @@ add_test(NAME ui_home COMMAND ui_home_test)
 add_executable(ui_quick_test ui_quick_test.c ${UI_PARTS})
 target_link_libraries(ui_quick_test PRIVATE lvgl_host m)
 add_test(NAME ui_quick COMMAND ui_quick_test)
+add_executable(ui_games_test ui_games_test.c ${UI_PARTS} "${OSD}/system/rom_browser_link.c" "${OSD}/system/rom_browser_scroll.c"
+  "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c")
+target_compile_definitions(ui_games_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
+target_link_libraries(ui_games_test PRIVATE lvgl_host m)
+add_test(NAME ui_games COMMAND ui_games_test)
 set(LEGACY_PARTS "${OSD}/screens/legacy_ui.c"
   "${OSD}/system/rom_browser_ui.c" "${OSD}/system/rom_browser_scroll.c" "${OSD}/system/progress_font.c" "${OSD}/system/wifi_files_ui.c" "${OSD}/system/cart_backup_ui.c"
   "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c" "${FW_ROOT}/components/common/osd_shared.c" "${FW_ROOT}/components/fonts/jf_dot_k14.c")

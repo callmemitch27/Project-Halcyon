@@ -20,6 +20,7 @@ typedef struct UiScreen {
     void (*Close)(void);                 /* optional: the screen is left, free what it holds */
     bool (*Glass)(void);                 /* optional: the running game shows through */
     bool OwnRepeat;                      /* it handles a held Up or Down by itself */
+    bool Stays;                          /* it goes on when the main menu below it would change */
 } UiScreen_t;
 
 enum { kUiMain_First, kUiMain_Games, kUiMain_Favourites, kUiMain_Settings, kNumUiMain };
