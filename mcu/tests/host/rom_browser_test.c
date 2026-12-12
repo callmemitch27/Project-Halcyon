@@ -68,6 +68,8 @@ void AutoState_ClearPendingLoad(void) { AutoPending[0] = '\0'; }
 static bool CartPlaying;
 bool BootResume_CartridgePlaying(void) { return CartPlaying; }
 void BootResume_GameStarted(void) { CartPlaying = false; }
+static CheatBadge_t BadgeOf; static esp_err_t BadgeError;
+esp_err_t Cheats_Badge(const char *Path, CheatBadge_t *Badge) { assert(Mounted && Path); *Badge = BadgeOf; return BadgeError; }
 static void TestContinue(void) {
     char Title[64]; bool Running = true; CheatView_t View;
     LastPath[0] = ActivePath[0] = '\0';
@@ -417,6 +419,98 @@ static void TestTagsAndSort(void) {
     for (size_t I = 0; I < kFiles; ++I) { snprintf(Path, sizeof(Path), "%s%s", ROM_BROWSER_ROOT, Files[I]); assert(unlink(Path) == 0); }
     assert(rmdir(ROM_BROWSER_ROOT "/GBC/Fan Translations") == 0 && rmdir(ROM_BROWSER_ROOT "/GBC/Unlicensed") == 0);
     assert(rmdir(ROM_BROWSER_ROOT "/GBC") == 0 && remove(PLAY_COUNTS_FILE) == 0);
+}
+
+/* The menu's lists: every starred game at once, what a place and a game are, details
+ * beside the selection, and the numbers in the list of systems. */
+static void TextAt(const char *pName, const char *pText) {
+    FILE *pFile = fopen(pName, "wb"); assert(pFile); fputs(pText, pFile); assert(!fclose(pFile));
+}
+static RomPlatform_t PlaceIs(const char *pWant) {
+    char Name[64];
+    const RomPlatform_t Platform = Source.Place(Name, sizeof(Name));
+    if (strcmp(Name, pWant)) fprintf(stderr, "place: want \"%s\" got \"%s\"\n", pWant, Name);
+    assert(!strcmp(Name, pWant));
+    return Platform;
+}
+static void TestMenuLists(void) {
+    size_t Count = 0, Selected = 0;
+    char Path[320];
+    static const char *const Folders[] = {"/GB", "/GB/Sub", "/GBC", "/Mine"};
+    static const char *const Files[] = {"/GB/Beta.gb", "/GB/Sub/Delta.gb", "/GBC/Alpha.gbc", "/GBC/Alpha.sav", "/GBC/Echo.gbc", "/Mine/Zed.gg", "/Loose.nes"};
+    (void)remove(ROM_BROWSER_FAVORITES); (void)remove(PLAY_COUNTS_FILE);
+    for (unsigned I = 0; I < 4; ++I) { snprintf(Path, sizeof(Path), "%s%s", ROM_BROWSER_ROOT, Folders[I]); assert(!mkdir(Path, 0700)); }
+    for (unsigned I = 0; I < 7; ++I) { snprintf(Path, sizeof(Path), "%s%s", ROM_BROWSER_ROOT, Files[I]); FileAt(Path); }
+
+    assert(Source.OpenFavorites(&Count) == ESP_OK && Count == 0);       /* no file */
+    /* Windows line ends, no last line end, a missing game and one outside the library. */
+    TextAt(ROM_BROWSER_FAVORITES, ROM_BROWSER_ROOT "/GB/Sub/Delta.gb\r\n" ROM_BROWSER_ROOT "/GB/Gone.gb\r\n" ROM_BROWSER_ROOT "/GBC/Alpha.gbc\r\n/other/Game.gb\r\n" ROM_BROWSER_ROOT "/Mine/Zed.gg");
+    assert(Source.Open(&Count) == ESP_OK && PlaceIs("") == kRomPlatformUnknown);
+    assert(Source.GamePlatform(FindRow("Loose.nes")) == kRomPlatformNES && Source.GamePlatform(0) == kRomPlatformUnknown);
+    assert(Source.Enter(FindRow("GB"), &Count) == ESP_OK && PlaceIs("") == kRomPlatformGB);
+    assert(Source.Enter(FindRow("Sub"), &Count) == ESP_OK && PlaceIs("Sub") == kRomPlatformGB && Source.IsFavorite(0));
+
+    assert(Source.OpenFavorites(&Count) == ESP_OK && Count == 3 && !Source.AtRoot());
+    Row(0, "Alpha.gbc", false); Row(1, "Delta.gb", false); Row(2, "Zed.gg", false);
+    assert(Source.IsFavorite(0) && Source.IsFavorite(2) && PlaceIs("") == kRomPlatformUnknown);
+    assert(Source.GamePlatform(0) == kRomPlatformGBC && Source.GamePlatform(1) == kRomPlatformGB && Source.GamePlatform(2) == kRomPlatformGG);
+    assert(Source.RomPath(1, Path, sizeof(Path)) && !strcmp(Path, ROM_BROWSER_ROOT "/GB/Sub/Delta.gb"));
+    assert(Source.StartIndex(1) == ESP_OK && !strcmp(StartedPath, Path));
+    assert(Source.Parent(&Count, &Selected) == ESP_ERR_INVALID_ARG);
+    Source.Remember(2);
+    /* A star taken away and put back; the game stays listed until the list is read again. */
+    assert(Source.ToggleFavorite(0) == ESP_OK && !Source.IsFavorite(0)); Row(0, "Alpha.gbc", false);
+    assert(Source.ToggleFavorite(0) == ESP_OK && Source.IsFavorite(0));
+    assert(Source.ToggleFavorite(0) == ESP_OK);
+    assert(Source.OpenFavorites(&Count) == ESP_OK && Count == 2 && Source.Restore() == 1); Row(0, "Delta.gb", false);
+    Source.Close();
+    /* Games is still where it was. */
+    assert(Source.Open(&Count) == ESP_OK && Count == 1 && PlaceIs("Sub") == kRomPlatformGB && Source.Restore() == 0);
+    assert(Source.Parent(&Count, &Selected) == ESP_OK);
+    assert(Source.Enter(FindRow("Favourites"), &Count) == ESP_OK && PlaceIs("Favourites") == kRomPlatformGB);
+    assert(Source.Parent(&Count, &Selected) == ESP_OK && Source.Parent(&Count, &Selected) == ESP_OK && Source.AtRoot());
+    assert(Source.Enter(FindRow("Mine"), &Count) == ESP_OK && PlaceIs("Mine") == kRomPlatformUnknown && Source.GamePlatform(0) == kRomPlatformGG);
+    assert(Source.Parent(&Count, &Selected) == ESP_OK);
+
+    /* Details of one game: how often it was played, a save, cheats. */
+    RomDetails_t D = {.Plays = 9};
+    Mounted = true;
+    Source.Details(ROM_BROWSER_ROOT "/GBC/Echo.gbc", &D); assert(!D.Plays && !D.Save && !D.Cheats.Available);
+    assert(PlayCounts_Record(ROM_BROWSER_ROOT "/GBC/Alpha.gbc") == ESP_OK && PlayCounts_Record(ROM_BROWSER_ROOT "/GBC/Alpha.gbc") == ESP_OK);
+    BadgeOf = (CheatBadge_t){.Available = true, .Enabled = true};
+    Source.Details(ROM_BROWSER_ROOT "/GBC/Alpha.gbc", &D); assert(D.Plays == 2 && D.Save && D.Cheats.Available && D.Cheats.Enabled);
+    FileAt(ROM_BROWSER_ROOT "/GBC/Echo.state");
+    BadgeError = ESP_FAIL;
+    Source.Details(ROM_BROWSER_ROOT "/GBC/Echo.gbc", &D); assert(!D.Plays && D.Save && !D.Cheats.Available);
+    BadgeError = ESP_OK; BadgeOf = (CheatBadge_t){0}; Mounted = false;
+    assert(!unlink(ROM_BROWSER_ROOT "/GBC/Echo.state"));
+
+    /* Numbers: from the first line of each system's index, and the favourites' lines. */
+    RomCounts_t C;
+    Source.Counts(&C);
+    assert(C.Listed[kRomPlatformGB] && C.Listed[kRomPlatformGBC] && !C.Listed[kRomPlatformNES] && !C.Listed[kRomPlatformCart]);
+    assert(!C.Known[kRomPlatformGB] && !C.Known[kRomPlatformGBC] && C.Favorites == 4);
+    assert(!mkdir(ROM_BROWSER_INDEX, 0700));
+    TextAt(ROM_BROWSER_INDEX "/GB.TXT", "HALCYON-INDEX\t1\tGB\t640\n-\tBeta\tBeta.gb\n");
+    TextAt(ROM_BROWSER_INDEX "/GBC.TXT", "HALCYON-INDEX\t1\tGBC\t0\r\n");
+    Source.Counts(&C); assert(C.Known[kRomPlatformGB] && C.Games[kRomPlatformGB] == 640 && C.Known[kRomPlatformGBC] && !C.Games[kRomPlatformGBC]);
+    static const char *const Bad[] = {"", "HALCYON-INDEX\t2\tGB\t640\n", "HALCYON-INDEX\t1\tGBC\t640\n", "HALCYON-INDEX\t1\tGB\t64x\n", "HALCYON-INDEX\t1\tGB\t\n", "HALCYON-INDEX\t1\tGB\t640"};
+    for (unsigned I = 0; I < 6; ++I) {
+        TextAt(ROM_BROWSER_INDEX "/GB.TXT", Bad[I]); Source.Counts(&C);
+        assert(!C.Known[kRomPlatformGB] && C.Known[kRomPlatformGBC]);
+    }
+    assert(!remove(ROM_BROWSER_FAVORITES)); Source.Counts(&C); assert(C.Favorites == 0);
+    MountResult = ESP_ERR_NOT_FOUND; C.Favorites = 7; Source.Counts(&C); assert(!C.Listed[kRomPlatformGB] && !C.Favorites); MountResult = ESP_OK;
+    assert(!unlink(ROM_BROWSER_INDEX "/GB.TXT") && !unlink(ROM_BROWSER_INDEX "/GBC.TXT") && !rmdir(ROM_BROWSER_INDEX));
+
+    /* A loose game's star is marked when the top folder is read. */
+    assert(Source.Open(&Count) == ESP_OK && Source.ToggleFavorite(FindRow("Loose.nes")) == ESP_OK);
+    assert(Source.Open(&Count) == ESP_OK && Source.IsFavorite(FindRow("Loose.nes")));
+    Source.Close();
+    assert(Mounts == Unmounts && !Mounted);
+    for (unsigned I = 7; I-- > 0;) { snprintf(Path, sizeof(Path), "%s%s", ROM_BROWSER_ROOT, Files[I]); assert(!unlink(Path)); }
+    for (unsigned I = 4; I-- > 0;) { snprintf(Path, sizeof(Path), "%s%s", ROM_BROWSER_ROOT, Folders[I]); assert(!rmdir(Path)); }
+    assert(!remove(ROM_BROWSER_FAVORITES) && !remove(PLAY_COUNTS_FILE));
 }
 
 int main(void) {
@@ -770,6 +864,7 @@ int main(void) {
     assert(rmdir(ROM_BROWSER_ROOT "/Big/Hacks")==0 && rmdir(ROM_BROWSER_ROOT "/Big")==0);
     TestViewsAndFavorites();
     TestTagsAndSort();
+    TestMenuLists();
     TestContinue();
     TestIndex();
     assert(rmdir(ROM_BROWSER_ROOT) == 0);

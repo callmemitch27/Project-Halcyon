@@ -28,6 +28,7 @@ int main(void)
     static const char A[] = "/sdcard/CHROMAGIC/BACKUPS/GB/Alpha.gb", B[] = "/sdcard/CHROMAGIC/BACKUPS/GB/Beta.gb";
     (void)remove(PLAY_COUNTS_FILE);
     PlayKey_t *pKeys = (PlayKey_t *)1;
+    assert(PlayCounts_Of(A) == 0);
     assert(PlayCounts_Load(kRomSortMost, &pKeys) == 0 && !pKeys);           /* no file: nothing played */
     assert(PlayCounts_Record(NULL) == ESP_ERR_INVALID_ARG && PlayCounts_Record("") == ESP_ERR_INVALID_ARG);
     assert(PlayCounts_Record(A) == ESP_OK && FileSize() == kRomPlayRecordSize);
@@ -36,6 +37,7 @@ int main(void)
     assert(Key(kRomSortMost, A) == 2 && Key(kRomSortMost, B) == 1);
     assert(Key(kRomSortLast, A) == 3 && Key(kRomSortLast, B) == 2);
     assert(Key(kRomSortLast, "/SDCARD/chromagic/backups/gb/ALPHA.GB") == 3);
+    assert(PlayCounts_Of(A) == 2 && PlayCounts_Of(B) == 1 && PlayCounts_Of("/sdcard/never.gb") == 0 && PlayCounts_Of(NULL) == 0);
     assert(Key(kRomSortName, A) == 0 && Key(kRomSortMost, "/sdcard/never.gb") == 0);
     assert(PlayCounts_Find(NULL, 0, 1) == 0);
     /* A torn last record (power lost mid-write) is ignored, then overwritten. */

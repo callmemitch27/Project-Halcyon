@@ -12,7 +12,18 @@
 typedef enum { kRomPlatformUnknown, kRomPlatformGB, kRomPlatformGBC, kRomPlatformGG, kRomPlatformSMS, kRomPlatformNES, kRomPlatformLynx, kRomPlatformSG,
                kRomPlatformCart /* the library root's "Cartridge" folder */ } RomPlatform_t;
 
+/* Beside the selected game. */
+typedef struct { uint32_t Plays; bool Save; CheatBadge_t Cheats; } RomDetails_t;
+/* Numbers for the list of systems and the first menu. Listed: the system has a folder
+ * (or a cartridge with games is in). Known: its number of games is. Favorites counts
+ * the lines of the favourites file, so games that are gone are included. */
+typedef struct {
+    uint32_t Games[kRomPlatformCart + 1], Favorites;
+    bool Listed[kRomPlatformCart + 1], Known[kRomPlatformCart + 1];
+} RomCounts_t;
+
 typedef struct RomBrowserDataSource {
+    /* Reads the folder Games was last in. */
     esp_err_t (*Open)(size_t *pCount);
     const char *(*NameAt)(size_t Index);
     void (*Close)(void);
@@ -60,6 +71,15 @@ typedef struct RomBrowserDataSource {
     void (*LoadNames)(size_t Index);
     esp_err_t (*TakeNames)(bool *Taken);
     bool (*JumpLetter)(size_t *Index, int Direction);
+    /* Every starred game that is still there, from all systems, in place of a folder. */
+    esp_err_t (*OpenFavorites)(size_t *pCount);
+    /* UI task: the open folder's system, and its own name ("" for the top of one). */
+    RomPlatform_t (*Place)(char *Name, size_t Size);
+    RomPlatform_t (*GamePlatform)(size_t Index);
+    /* Worker, with the SD card mounted. */
+    void (*Details)(const char *RomPath, RomDetails_t *Out);
+    /* Worker; mounts the SD card itself. All zero when it cannot. */
+    void (*Counts)(RomCounts_t *Out);
 } RomBrowserDataSource_t;
 
 typedef enum {

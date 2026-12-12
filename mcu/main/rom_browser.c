@@ -69,6 +69,10 @@ static const char kFavoritesFolder[] = "Favourites";
  * "Cartridge" folder at the library root. */
 static bool CartView;
 static const char kCartFolder[] = "Cartridge";
+static bool CartLibrary;   /* no microSD card: the cartridge's games are the top folder */
+/* The Favourites menu: every system's favourites in one list, in place of a folder.
+ * CurrentDirectory stays where Games is. */
+static bool AllFavorites;
 /* A folder with more games than fit in memory (~95 KB free while browsing, about
  * 50 bytes a game) lists letter ranges instead ("A-F", "G-L", ...), each holding at
  * most kRangeTarget games where the letters allow; opening one reads only its games.
@@ -177,7 +181,7 @@ static const char *BigPath(size_t Index)
 }
 
 /* Bounded session-only location cache: no flash writes while browsing.
- * Mode: 0 folder, 1 Recent, 2 Favourites. */
+ * Mode: 0 folder, 1 Recent, 2 a system's favourites, 3 all favourites. */
 static struct { char Directory[kPathSize], Name[kPathSize]; unsigned char Mode; int Range; } Locations[8];
 static unsigned NextLocation;
 
@@ -251,7 +255,7 @@ static esp_err_t AppendName(const char *pName, bool Directory)
 
 static bool AtRoot(void)
 {
-    return !CartView && !Range.Active && strcmp(CurrentDirectory, RomDirectory) == 0;
+    return !AllFavorites && !CartView && !Range.Active && strcmp(CurrentDirectory, RomDirectory) == 0;
 }
 
 static unsigned Bucket(const char *pName)
@@ -279,6 +283,14 @@ static void DropGames(void)
     Catalog.Count = Kept;
 }
 
+/* "0-9", "A" or "A-F". */
+static void RangeName(unsigned Lo, unsigned Hi, char *Name, size_t Size)
+{
+    if (Lo == 0 && Hi == 0) snprintf(Name, Size, "0-9");
+    else if (Lo == Hi) snprintf(Name, Size, "%c", BucketLetter(Lo));
+    else snprintf(Name, Size, "%c-%c", BucketLetter(Lo), BucketLetter(Hi));
+}
+
 /* Consecutive letters merged up to kRangeTarget games; a single letter may hold more. */
 static esp_err_t AppendRanges(const size_t Counts[kBuckets])
 {
@@ -291,9 +303,7 @@ static esp_err_t AppendRanges(const size_t Counts[kBuckets])
         unsigned Hi = B - 1;
         while (Hi > Lo && !Counts[Hi]) --Hi;
         char Label[8];
-        if (Lo == 0 && Hi == 0) strcpy(Label, "0-9");
-        else if (Lo == Hi) snprintf(Label, sizeof(Label), "%c", BucketLetter(Lo));
-        else snprintf(Label, sizeof(Label), "%c-%c", BucketLetter(Lo), BucketLetter(Hi));
+        RangeName(Lo, Hi, Label, sizeof(Label));
         Result = AppendName(Label, true);
         if (Result == ESP_OK) {
             RomEntry_t *pEntry = &Catalog.pEntries[Catalog.Count - 1];
@@ -305,7 +315,7 @@ static esp_err_t AppendRanges(const size_t Counts[kBuckets])
 
 static RecentSystem_t CurrentSystem(void)
 {
-    if (AtRoot() || CartView) return kRecentNone;
+    if (AtRoot() || CartView || AllFavorites) return kRecentNone;
     const char *Name=CurrentDirectory+strlen(RomDirectory)+1;
     return !strcasecmp(Name,"GB") ? kRecentGB : !strcasecmp(Name,"GBC") ? kRecentGBC :
         !strcasecmp(Name,"GG") ? kRecentGG : !strcasecmp(Name,"SMS") ? kRecentSMS : !strcasecmp(Name,"NES") ? kRecentNES :
@@ -403,6 +413,23 @@ static bool SystemPrefix(char *Prefix, size_t Size)
     return Length >= 0 && (size_t)Length < Size;
 }
 
+static bool FileExists(const char *pPath)
+{
+    struct stat Stat;
+    return !stat(pPath, &Stat) && S_ISREG(Stat.st_mode);
+}
+
+/* Whether the inserted cartridge holds this game. */
+static bool CartGameExists(const char *pPath)
+{
+    char Own[kPathSize];
+    if (CartStore_IsOwnGamePath(pPath)) return CartStore_OwnGame(Own, sizeof(Own)) && !strcmp(Own, pPath);
+    CartStoreEntry_t Entry;
+    for (size_t I = 0; CartStore_Entry(I, &Entry); ++I)
+        if (!strcasecmp(Entry.Name, pPath + sizeof(CART_STORE_ROOT))) return true;
+    return false;
+}
+
 typedef struct { esp_err_t Result; bool Found; bool List; } FavoriteVisit_t;
 static void VisitFavorite(const char *pPath, size_t Length, void *pArg)
 {
@@ -412,8 +439,8 @@ static void VisitFavorite(const char *pPath, size_t Length, void *pArg)
     if (Length + kSavePathReserve >= sizeof(Path)) return;
     memcpy(Path, pPath, Length); Path[Length] = '\0';
     const char *pName = strrchr(Path, '/');
-    struct stat Stat;
-    if (!pName || !IsRomName(pName + 1) || stat(Path, &Stat) || !S_ISREG(Stat.st_mode)) return;
+    if (!pName || !IsRomName(pName + 1)) return;
+    if (CartStore_IsCartPath(Path) ? !CartGameExists(Path) : strncmp(Path, RomDirectory, strlen(RomDirectory)) || !FileExists(Path)) return;
     Visit->Found = true;
     if (!Visit->List) return;
     Visit->Result = AppendName(pName + 1, false);
@@ -421,6 +448,16 @@ static void VisitFavorite(const char *pPath, size_t Length, void *pArg)
     RomEntry_t *pEntry = &Catalog.pEntries[Catalog.Count - 1];
     pEntry->Favorite = true;
     if (!(pEntry->pPath = strdup(Path))) Visit->Result = ESP_ERR_NO_MEM;
+}
+
+/* All of them, whatever their system. */
+static esp_err_t AppendAllFavorites(void)
+{
+    char *pText; size_t Length;
+    FavoriteVisit_t Visit = {.Result = ReadFavorites(&pText, &Length, 0, NULL), .List = true};
+    if (Visit.Result == ESP_OK && Length) RomView_EachFavorite(pText, Length, "", VisitFavorite, &Visit);
+    free(pText);
+    return Visit.Result;
 }
 
 /* In a system folder: the virtual "Favourites" folder when any of this
@@ -453,15 +490,16 @@ static esp_err_t AppendFavorites(void)
 }
 
 /* Remembered locations tell a range view apart from its folder's top level. */
-static int RangeKey(void) { return Range.Active ? Range.Lo : -1; }
+static int RangeKey(void) { return Range.Active && !AllFavorites ? Range.Lo : -1; }
 
-static unsigned char ViewMode(void) { return RecentView ? 1 : FavoritesView ? 2 : 0; }
+static unsigned char ViewMode(void) { return AllFavorites ? 3 : RecentView ? 1 : FavoritesView ? 2 : 0; }
+static const char *LocationKey(void) { return AllFavorites ? "" : CurrentDirectory; }
 
 /* The entry last selected in the open folder; NULL when there is none. */
 static const char *Remembered(void)
 {
     for (unsigned Slot = 0; Slot < 8; ++Slot)
-        if (Locations[Slot].Mode==ViewMode() && Locations[Slot].Range==RangeKey() && !strcmp(Locations[Slot].Directory, CurrentDirectory))
+        if (Locations[Slot].Mode==ViewMode() && Locations[Slot].Range==RangeKey() && !strcmp(Locations[Slot].Directory, LocationKey()))
             return Locations[Slot].Name;
     return NULL;
 }
@@ -578,8 +616,14 @@ static esp_err_t ReadCatalog(size_t *pCount, bool ResumeLocation)
 
     TraceCatalog("directory", ESP_OK);
 
+    if (AllFavorites) {
+        Result = AppendAllFavorites();
+        goto Cleanup;
+    }
+
     /* No microSD card: the cartridge's games are the whole library. */
-    if (CartView || SDCard_IsVirtual()) {
+    CartLibrary = SDCard_IsVirtual();
+    if (CartView || CartLibrary) {
         const size_t Count = CartStore_Refresh(false);
         char Own[kPathSize];
         if (CartStore_OwnGame(Own, sizeof(Own))) {
@@ -707,7 +751,7 @@ static esp_err_t ReadCatalog(size_t *pCount, bool ResumeLocation)
     }
 
 Cleanup:
-    if (Result == ESP_OK && !AtRoot()) MarkFavorites();
+    if (Result == ESP_OK && !AllFavorites) MarkFavorites();
     TraceCatalog("unmount", Result);
     {
         const esp_err_t UnmountResult = SDCard_Unmount(pCard);
@@ -735,7 +779,14 @@ Cleanup:
 
 static esp_err_t OpenCatalog(size_t *pCount)
 {
+    AllFavorites = false;
     return ReadCatalog(pCount, true);
+}
+
+static esp_err_t OpenFavorites(size_t *pCount)
+{
+    AllFavorites = true;
+    return ReadCatalog(pCount, false);
 }
 
 static const char *NameAt(size_t Index)
@@ -786,7 +837,7 @@ static esp_err_t EnterDirectory(size_t Index, size_t *pCount)
 
 static esp_err_t ParentDirectory(size_t *pCount, size_t *pSelected)
 {
-    if (AtRoot() || pCount == NULL || pSelected == NULL) return ESP_ERR_INVALID_ARG;
+    if (AtRoot() || AllFavorites || pCount == NULL || pSelected == NULL) return ESP_ERR_INVALID_ARG;
     if (CartView) {
         CartView=false;
         const esp_err_t Result=ReadCatalog(pCount,false);
@@ -869,9 +920,9 @@ static void Remember(size_t Index)
     if (!pName) return;
     unsigned Slot;
     for (Slot = 0; Slot < 8; ++Slot)
-        if (Locations[Slot].Mode==ViewMode() && Locations[Slot].Range==RangeKey() && !strcmp(Locations[Slot].Directory, CurrentDirectory)) break;
+        if (Locations[Slot].Mode==ViewMode() && Locations[Slot].Range==RangeKey() && !strcmp(Locations[Slot].Directory, LocationKey())) break;
     if (Slot == 8) Slot = NextLocation++ % 8;
-    snprintf(Locations[Slot].Directory, kPathSize, "%s", CurrentDirectory);
+    snprintf(Locations[Slot].Directory, kPathSize, "%s", LocationKey());
     Locations[Slot].Mode=ViewMode();
     Locations[Slot].Range=RangeKey();
     snprintf(Locations[Slot].Name, sizeof(Locations[Slot].Name), "%s", pName);
@@ -945,6 +996,38 @@ static RomPlatform_t PlatformNamed(const char *Name, size_t Length)
     return kRomPlatformUnknown;
 }
 
+/* By the system's folder, else by file type. */
+static RomPlatform_t PathPlatform(const char *pRom)
+{
+    const size_t Root = strlen(RomDirectory);
+    RomPlatform_t Platform = kRomPlatformUnknown;
+    if (!strncmp(pRom, RomDirectory, Root)) Platform = PlatformNamed(pRom + Root + 1, strcspn(pRom + Root + 1, "/"));
+    const char *pType = strrchr(pRom, '.');
+    if (Platform != kRomPlatformUnknown || !pType) return Platform;
+    return !strcasecmp(pType, ".lnx") || !strcasecmp(pType, ".lyx") || !strcasecmp(pType, ".o") ? kRomPlatformLynx
+         : PlatformNamed(pType + 1, strlen(pType + 1));
+}
+
+static RomPlatform_t GamePlatform(size_t Index)
+{
+    char Path[kPathSize];
+    return RomPath(Index, Path, sizeof(Path)) ? PathPlatform(Path) : kRomPlatformUnknown;
+}
+
+static RomPlatform_t Place(char *Name, size_t Size)
+{
+    Name[0] = '\0';
+    if (AllFavorites) return kRomPlatformUnknown;
+    if (CartView || CartLibrary) return kRomPlatformCart;
+    const char *pBelow = CurrentDirectory + strlen(RomDirectory), *pLast = strrchr(pBelow, '/');
+    const RomPlatform_t Platform = *pBelow ? PlatformNamed(pBelow + 1, strcspn(pBelow + 1, "/")) : kRomPlatformUnknown;
+    if (RecentView) snprintf(Name, Size, "Recent");
+    else if (FavoritesView) snprintf(Name, Size, "%s", kFavoritesFolder);
+    else if (Range.Active) RangeName(Range.Lo, Range.Hi, Name, Size);
+    else if (pLast && (pLast != pBelow || Platform == kRomPlatformUnknown)) snprintf(Name, Size, "%s", pLast + 1);
+    return Platform;
+}
+
 static RomPlatform_t FolderPlatform(size_t Index)
 {
     if (!IsDirectory(Index) || CartView) return kRomPlatformUnknown;
@@ -994,10 +1077,17 @@ static uint32_t *FolderStems(const char *pFolder, const char *const *pSuffixes, 
     return pHashes;
 }
 
-static bool FileExists(const char *pPath)
+/* A cartridge game's save is on the SD card, in a folder of its own. */
+static bool PathHasSave(const char *pRom)
 {
-    struct stat Stat;
-    return !stat(pPath, &Stat) && S_ISREG(Stat.st_mode);
+    char Path[kPathSize];
+    if (CartStore_IsCartPath(pRom)) {
+        if (CartStore_SidecarBase(pRom, Path, sizeof(Path)) != ESP_OK) return false;
+    } else if (snprintf(Path, sizeof(Path), "%s", pRom) >= (int)sizeof(Path)) return false;
+    const size_t Stem = RomView_StemLength(Path);
+    if (Stem + 7 >= sizeof(Path)) return false;
+    strcpy(Path + Stem, ".sav"); if (FileExists(Path)) return true;
+    strcpy(Path + Stem, ".state"); return FileExists(Path);
 }
 
 /* Saves sit beside the game as "<stem>.sav" / "<stem>.state"; cheat packs at
@@ -1006,13 +1096,8 @@ static bool FileExists(const char *pPath)
 static bool HasSave(size_t RawIndex, const uint32_t *pStems, size_t Stems)
 {
     const RomEntry_t *pEntry = &Catalog.pEntries[RawIndex];
-    if (!pEntry->pPath) return RomView_HasHash(pStems, Stems, RomView_Hash(pEntry->pName, RomView_StemLength(pEntry->pName)));
-    char Path[kPathSize];
-    const size_t Stem = RomView_StemLength(pEntry->pPath);
-    if (Stem + 7 >= sizeof(Path)) return false;
-    memcpy(Path, pEntry->pPath, Stem);
-    strcpy(Path + Stem, ".sav"); if (FileExists(Path)) return true;
-    strcpy(Path + Stem, ".state"); return FileExists(Path);
+    return pEntry->pPath ? PathHasSave(pEntry->pPath) :
+        RomView_HasHash(pStems, Stems, RomView_Hash(pEntry->pName, RomView_StemLength(pEntry->pName)));
 }
 
 static bool CheatPackPath(const char *pRom, char *Path, size_t Size)
@@ -1373,7 +1458,7 @@ static esp_err_t ToggleFavorite(size_t Index)
 {
     const size_t RawIndex = Raw(Index);
     char Path[kPathSize];
-    if (!RomPath(Index, Path, sizeof(Path)) || CartView) return ESP_ERR_INVALID_ARG;
+    if (!RomPath(Index, Path, sizeof(Path))) return ESP_ERR_INVALID_ARG;
     sdmmc_card_t *pCard = NULL;
     esp_err_t Result = SDCard_Mount(&pCard);
     if (Result != ESP_OK) return Result;
@@ -1470,12 +1555,7 @@ static bool LastGameArt(char *Path, size_t Size, RomPlatform_t *Platform)
     char Rom[LAST_GAME_PATH_SIZE];
     *Platform = kRomPlatformUnknown;
     if (LastGame_Read(Rom) != ESP_OK) return false;
-    const size_t Root = strlen(RomDirectory);
-    if (!strncmp(Rom, RomDirectory, Root)) *Platform = PlatformNamed(Rom + Root + 1, strcspn(Rom + Root + 1, "/"));
-    const char *Type = strrchr(Rom, '.');
-    if (*Platform == kRomPlatformUnknown && Type)
-        *Platform = !strcasecmp(Type, ".lnx") || !strcasecmp(Type, ".lyx") || !strcasecmp(Type, ".o") ? kRomPlatformLynx
-                  : PlatformNamed(Type + 1, strlen(Type + 1));
+    *Platform = PathPlatform(Rom);
     return ArtFor(Rom, Path, Size);
 }
 
@@ -1497,6 +1577,68 @@ static esp_err_t ActiveCheats(CheatView_t *View)
     return Cheats_Menu(kCheatOpen, Path, 0, View);
 }
 
+/* ---- Halcyon: details and numbers for the menu ---- */
+static void Details(const char *pRom, RomDetails_t *pOut)
+{
+    *pOut = (RomDetails_t){.Plays = PlayCounts_Of(pRom), .Save = PathHasSave(pRom)};
+    if (Cheats_Badge(pRom, &pOut->Cheats) != ESP_OK) pOut->Cheats = (CheatBadge_t){0};
+}
+
+/* The number in the first line of a system's index: "HALCYON-INDEX<tab>1<tab>GB<tab>640". */
+static bool IndexCount(const char *pSystem, uint32_t *pCount)
+{
+    char Text[sizeof(ROM_BROWSER_INDEX) + 32], Expected[32], *pEnd;
+    if (snprintf(Text, sizeof(Text), "%s/%s.TXT", ROM_BROWSER_INDEX, pSystem) >= (int)sizeof(Text)) return false;
+    FILE *pFile = fopen(Text, "rb");
+    if (!pFile) return false;
+    const bool Read = fgets(Text, sizeof(Text), pFile) != NULL;
+    fclose(pFile);
+    const size_t Length = (size_t)snprintf(Expected, sizeof(Expected), "HALCYON-INDEX\t1\t%s\t", pSystem);
+    if (!Read || strncmp(Text, Expected, Length) || Text[Length] < '0' || Text[Length] > '9') return false;
+    *pCount = (uint32_t)strtoul(Text + Length, &pEnd, 10);
+    return *pEnd == '\n' || (pEnd[0] == '\r' && pEnd[1] == '\n');
+}
+
+/* Lines with a path, read a little at a time. */
+static uint32_t FavoriteLines(void)
+{
+    FILE *pFile = fopen(ROM_BROWSER_FAVORITES, "rb");
+    if (!pFile) return 0;
+    uint32_t Lines = 0;
+    bool InLine = false;
+    char Text[128];
+    for (size_t Read; (Read = fread(Text, 1, sizeof(Text), pFile)) > 0;)
+        for (size_t I = 0; I < Read; ++I) {
+            if (Text[I] == '\n') InLine = false;
+            else if (Text[I] != '\r' && !InLine) { InLine = true; ++Lines; }
+        }
+    fclose(pFile);
+    return Lines;
+}
+
+static void Counts(RomCounts_t *pOut)
+{
+    memset(pOut, 0, sizeof(*pOut));
+    char Own[kPathSize];
+    sdmmc_card_t *pCard = NULL;
+    pOut->Games[kRomPlatformCart] = CartStore_Refresh(false) + (CartStore_OwnGame(Own, sizeof(Own)) ? 1 : 0);
+    pOut->Listed[kRomPlatformCart] = pOut->Known[kRomPlatformCart] = pOut->Games[kRomPlatformCart] > 0;
+    if (SDCard_Mount(&pCard) != ESP_OK) return;
+    pOut->Favorites = FavoriteLines();
+    DIR *pDirectory = SDCard_IsVirtual() ? NULL : opendir(RomDirectory);
+    if (pDirectory) {
+        for (struct dirent *pEntry; (pEntry = readdir(pDirectory)) != NULL;)
+            if (pEntry->d_type == DT_DIR) pOut->Listed[PlatformNamed(pEntry->d_name, strlen(pEntry->d_name))] = true;
+        closedir(pDirectory);
+        pOut->Listed[kRomPlatformUnknown] = false;
+        static const char *const kNames[] = {[kRomPlatformGB] = "GB", [kRomPlatformGBC] = "GBC", [kRomPlatformGG] = "GG",
+            [kRomPlatformSMS] = "SMS", [kRomPlatformNES] = "NES", [kRomPlatformLynx] = "LYNX", [kRomPlatformSG] = "SG"};
+        for (unsigned P = kRomPlatformGB; P <= kRomPlatformSG; ++P)
+            if (pOut->Listed[P]) pOut->Known[P] = IndexCount(kNames[P], &pOut->Games[P]);
+    }
+    (void)SDCard_Unmount(pCard);
+}
+
 static const RomBrowserDataSource_t Source = {
     .Open = OpenCatalog, .NameAt = NameAt, .Close = CloseCatalog, .Start = StartRom,
     .IsDirectory = IsDirectory, .Enter = EnterDirectory, .Parent = ParentDirectory,
@@ -1509,6 +1651,7 @@ static const RomBrowserDataSource_t Source = {
     .StopGame = StopGame, .CanStop = CanStopGame, .ActiveCheats = ActiveCheats,
     .LastGameArt = LastGameArt, .Running = VirtualCart_IsActive, .CartridgePlaying = BootResume_CartridgePlaying,
     .NamesWanted = NamesWanted, .LoadNames = LoadNames, .TakeNames = TakeNames, .JumpLetter = JumpLetter,
+    .OpenFavorites = OpenFavorites, .Place = Place, .GamePlatform = GamePlatform, .Details = Details, .Counts = Counts,
 };
 
 const RomBrowserDataSource_t *RomBrowser_GetDataSource(void) { return &Source; }

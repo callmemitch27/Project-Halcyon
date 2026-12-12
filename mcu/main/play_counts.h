@@ -13,6 +13,8 @@ typedef struct { uint32_t Hash, Key; } PlayKey_t;
  * place, appends a new one, or, with the file full, reuses the record of the
  * game started longest ago. Writes 12 bytes; no heap use. */
 esp_err_t PlayCounts_Record(const char *Path);
+/* How often the game at Path was started; 0 without a record. No heap use. */
+uint32_t PlayCounts_Of(const char *Path);
 /* The sort key of every played game, sorted by hash, in a new array sized to
  * the file (at most kRomPlaysMax entries, 8 bytes each). *ppKeys is NULL and
  * the count 0 when nothing was played or memory is short. Caller frees. */
