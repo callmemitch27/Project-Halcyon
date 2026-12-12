@@ -1,6 +1,6 @@
 # Home screen UI: design
 
-Status: waiting for the owner's approval. Target version: 0.4.0.
+Status: approved by the owner on 2026-12-12. Target version: 1.0.0.
 
 ![Mockup](2026-12-12-home-screen-ui.png)
 
@@ -73,7 +73,7 @@ Left / Right move around four main menus, wrapping at the ends:
 - **Rows** 14 px (13 px under a cover). Name on the left, value on the right in the accent colour. Selected row: filled bar with clipped corners in the theme's Selected colour, with bold text. If the bold text and value do not fit, both use the normal weight. If still too long, the name scrolls while selected and is cut with an ellipsis otherwise.
 - **Unavailable rows** are grey. They can be selected, and the note line says why.
 - **Font:** new 5x7 proportional font, normal and bold, upper and lower case, drawn for this project (GPL-3.0). Covers printable ASCII plus the ellipsis and multiplication sign. Any other character falls back to the current font.
-- **Themes:** the same table and per-section accents. In the Classic theme, game screens use the Games accent and each settings page uses the accent of the tab it came from.
+- **Themes:** all seven stay (Classic, Soft Tabs, Kingfisher, Mono, Amber, Pocket LCD, Grape), and the saved choice carries over. The same table and per-section accents. In the Classic theme, game screens use the Games accent and each settings page uses the accent of the tab it came from.
 
 ## Screens
 
@@ -188,7 +188,7 @@ Each stage ends with a test build installed only with the owner's OK. Release on
 - **Memory, logged on the Chromatic against 0.3.0:** free heap and LVGL pool at Home, in a folder of 600 or more games, with Wi-Fi on, and in the quick menu. None may be lower than the same point in 0.3.0.
 - Going back to 0.3.0 keeps settings, favourites and saves.
 
-## Calls made for the owner to check
+## Calls the owner approved
 
 1. The full-size cover preview goes away; covers show at half size beside the details.
 2. Left / Right switch menus from every row of the quick menu, so slots are picked with A instead.
