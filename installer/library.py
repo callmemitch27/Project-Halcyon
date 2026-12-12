@@ -13,7 +13,7 @@ It is downloaded on this computer when the user asks for it; nothing is bundled 
 Format and matching rules: https://github.com/chipster6502/MiSTer_artwork_pack/blob/main/PACK_FORMAT.md
 """
 import array, http.client, io, json, os, re, shutil, ssl, struct, subprocess, sys, time, urllib.error, urllib.parse
-import urllib.request, zipfile, zlib
+import unicodedata, urllib.request, zipfile, zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -656,6 +656,7 @@ def index_text(system, games):
     prefix = '%s/%s/' % (GAMES, system)
     rows = []
     for path in games:
+        path = unicodedata.normalize('NFC', path)   # macOS can list "é" as two characters; the card holds one
         rel = path[len(prefix):] if path.lower().startswith(prefix.lower()) else None
         name = path.rsplit('/', 1)[-1]
         if (not rel or any(p.startswith('.') for p in rel.split('/')) or name.upper().startswith('[BIOS]')

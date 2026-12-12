@@ -85,12 +85,17 @@ T<TAB>Pocket (Japan) [T+Eng]<TAB>Fan Translations/Pocket (Japan) [T+Eng].gb
 - One line per game, in the browser's title order (`RomTitle_Compare`): flags (`-`, or `T` translated and/or `U` unlicensed, as above), title (the file name without its extension), path below the system folder.
 - Listed: the games the browser would list (known extensions, no `[BIOS]` files, no `(Demo)`/`(Kiosk)` tags, no hidden folders, paths short enough to play).
 
-**Status: the installer writes the index; the firmware does not read it yet.** The browser still reads folders, and a folder of more than 600 games still opens as letter ranges. The planned reader, kept to flat RAM:
+### How the Chromatic uses it
 
-1. Opening a system folder that has an index: one streaming pass over the file (a 512-byte buffer) that counts lines and keeps the byte offset of every 32nd line (640 games: 20 offsets, 80 bytes) and of the first game of each letter group (28 offsets).
-2. The list keeps a window of 32 entries around the selection (names and flags, about 3 KB), filled on the browser worker task by seeking to the nearest saved offset. Scrolling out of the window queues a refill; `NameAt` on the UI task only reads the window, never the card.
-3. Jump to letter uses the letter offsets; search and the TRANSLATED / UNLICENSED filters stream the file once and keep only matching line numbers (2 bytes each).
-4. Starting a game, favourites, saves and cheats use the full path (system folder plus the line's path), as now.
-5. If the index is missing, has another version, or names a game that is not on the card, the browser falls back to reading folders as today. The installer rewrites an index on every add and remove, so an index only goes stale when games are copied by hand; `--library index` fixes that.
+Folders of up to 600 games are read from the card as before. For a bigger system folder (GB, GBC and so on) the browser uses its index and shows one list: the folders first, then every game. Left / Right jump between letters, and search, SHOW, SORT and favourites work as in a small folder, subfolders included.
 
-This changes how the data source answers `NameAt` and the scroll and letter-jump code, so it is a separate piece of work. The installer side and the format are in place so a card prepared now is ready for it.
+The index is only used when it matches the card exactly. Opening the folder compares the number of games and a checksum of their names (the folder and two levels of subfolders) with the index. If games were added, removed or renamed by hand, or the index is missing or from another version, the folder opens as letter ranges (A-F, G-L, ...) as it does without an index. `--library index` brings the single list back.
+
+What stays in memory (`mcu/main/game_index.c`):
+
+- One file offset for every 32 lines: 4 bytes each, 256 bytes for 2,000 games.
+- The first game of each letter.
+- 2 bytes a game when the list is not simply every line of the file: when the folder has subfolder games, and for a search, filter or played sort.
+- The names of 48 games around the selection, about 3 KB, and the favourites' hashes.
+
+The browser worker reads the next names before scrolling reaches them. A jump shows `...` for a moment until they arrive, and A, Select and Start wait for them.

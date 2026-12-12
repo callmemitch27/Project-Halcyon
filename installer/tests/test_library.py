@@ -176,6 +176,8 @@ class Card(unittest.TestCase):
                                  'T\tPocket (J) [T+Eng]\tPocket (J) [T+Eng].gb',
                                  '-\tTetris (World)\tTetris (World).gb',
                                  'T\tZelda (Japan)\tFan Translations/Zelda (Japan).gb'])
+        # macOS can list an accented name as two characters; the card and the firmware use one.
+        self.assertIn('\tPok\u00e9.gb\n', library.index_text('GB', ['CHROMAGIC/BACKUPS/GB/Poke\u0301.gb']).decode())
         self.assertEqual((self.card / 'CHROMAGIC/INDEX/GG.TXT').read_text(), 'HALCYON-INDEX\t1\tGG\t1\n-\tSonic\tSonic.gg\n')
         # A system that loses its last game loses its index; a full rebuild drops stale ones too.
         library.remove_games(target, ['CHROMAGIC/BACKUPS/GG/Sonic.gg'], log=lambda *a: None)

@@ -191,6 +191,159 @@ static void TestViewsAndFavorites(void) {
 
 /* Halcyon: Translated / Unlicensed filters (folder names and file name tags)
  * and the played sorts (play counts file). */
+/* Halcyon: a big folder listed from the installer's index. */
+enum { kBigOwn = 2000, kBigSub = 60 };
+static void BigGame(unsigned I, char *Name, size_t Size) {
+    /* In title order: 100 digits, 1900 over A-S (100 a letter), then subfolder games below. */
+    if (I < 100) snprintf(Name, Size, "%03u Game.gb", I);
+    else snprintf(Name, Size, "%c %03u Game%s.gb", 'A' + (I - 100) / 100, I % 100, I == 1999 ? " (Unl)" : "");
+}
+static void WriteIndex(const char *pHeader, unsigned Skip, bool Subfolder) {
+    FILE *pFile = fopen(ROM_BROWSER_INDEX "/GB.TXT", "wb"); char Name[64];
+    assert(pFile); fputs(pHeader, pFile);
+    for (unsigned I = 0; I < kBigOwn; ++I) {
+        BigGame(I, Name, sizeof(Name));
+        if (I != Skip) fprintf(pFile, "%s\t%.*s\t%s\n", I == 1999 ? "U" : "-", (int)strlen(Name) - 3, Name, Name);
+        /* Subfolder games sort into the middle: "B 050 ..." < "B 050T ..". */
+        if (Subfolder && I >= 250 && I < 250 + kBigSub)
+            fprintf(pFile, "T\t%c %03uT Game\tFan Translations/%c %03uT Game.gb\n", 'A' + (I - 100) / 100, I % 100, 'A' + (I - 100) / 100, I % 100);
+    }
+    assert(!fclose(pFile));
+}
+static void EnterGB(size_t *pCount) {
+    assert(Source.Open(pCount) == ESP_OK);
+    if (!Source.AtRoot()) { size_t Selected; assert(Source.Parent(pCount, &Selected) == ESP_OK); }
+    assert(Source.Enter(FindRow("GB"), pCount) == ESP_OK);
+}
+/* What the UI does for a selection outside the names in memory. */
+static const char *BigName(size_t Index) {
+    bool Taken;
+    if (Source.NamesWanted(Index)) { Source.LoadNames(Index); assert(Source.TakeNames(&Taken) == ESP_OK && Taken && !Source.NamesWanted(Index)); }
+    assert(Source.NameAt(Index));
+    return Source.NameAt(Index);
+}
+static void BigView(RomFilter_t Filter, RomSort_t Sort, const char *pQuery, size_t From, size_t *pCount, size_t *pSelected) {
+    bool Taken;
+    assert(Source.SetView(Filter, Sort, pQuery, From, pCount, pSelected) == ESP_OK);
+    assert(Source.TakeNames(&Taken) == ESP_OK && Taken);
+}
+static void TestIndex(void) {
+    static const char kHeader[] = "HALCYON-INDEX\t1\tGB\t2060\n";
+    char Name[64], Path[400];
+    size_t Count = 0, Selected = 0;
+    bool Taken;
+    (void)remove(ROM_BROWSER_FAVORITES); (void)remove(PLAY_COUNTS_FILE);
+    (void)remove(ROM_BROWSER_INDEX "/GB.TXT"); (void)rmdir(ROM_BROWSER_INDEX);
+    assert(!mkdir(ROM_BROWSER_ROOT "/GB", 0700) && !mkdir(ROM_BROWSER_ROOT "/GB/Fan Translations", 0700) && !mkdir(ROM_BROWSER_INDEX, 0700));
+    for (unsigned I = 0; I < kBigOwn; ++I) { BigGame(I, Name, sizeof(Name)); snprintf(Path, sizeof(Path), ROM_BROWSER_ROOT "/GB/%s", Name); FileAt(Path); }
+    for (unsigned I = 250; I < 250 + kBigSub; ++I) { snprintf(Path, sizeof(Path), ROM_BROWSER_ROOT "/GB/Fan Translations/%c %03uT Game.gb", 'A' + (I - 100) / 100, I % 100); FileAt(Path); }
+
+    /* Unusable indexes: letter ranges, as without one. */
+    EnterGB(&Count); assert(Count < 20 && Source.IsDirectory(0));
+    WriteIndex("HALCYON-INDEX\t2\tGB\t2060\n", kBigOwn, true); EnterGB(&Count); assert(Count < 20);       /* another version */
+    WriteIndex("HALCYON-INDEX\t1\tGBC\t2060\n", kBigOwn, true); EnterGB(&Count); assert(Count < 20);      /* another system */
+    WriteIndex("HALCYON-INDEX\t1\tGB\t2059\n", 700, true); EnterGB(&Count); assert(Count < 20);           /* a game missing */
+    WriteIndex("HALCYON-INDEX\t1\tGB\t2000\n", kBigOwn, false); EnterGB(&Count); assert(Count < 20);      /* a subfolder missing */
+    WriteIndex("HALCYON-INDEX\t1\tGB\t2070\n", kBigOwn, true); EnterGB(&Count); assert(Count < 20);       /* cut short */
+    WriteIndex(kHeader, kBigOwn, true);
+    FileAt(ROM_BROWSER_ROOT "/GB/Added by hand.gb"); EnterGB(&Count); assert(Count < 20);
+    assert(!unlink(ROM_BROWSER_ROOT "/GB/Added by hand.gb"));
+
+    /* One list: the folder, then its own 2000 games in order. */
+    EnterGB(&Count); assert(Count == 1 + kBigOwn);
+    Row(0, "Fan Translations", true);
+    assert(!Source.NameAt(1500) && !Source.IsDirectory(1500) && !Source.RomPath(1500, Path, sizeof(Path)));   /* not read yet */
+    assert(Source.StartIndex(1500) == ESP_ERR_INVALID_ARG && !Source.NameAt(Count));
+    for (unsigned I = 0; I < kBigOwn; ++I) { BigGame(I, Name, sizeof(Name)); assert(!strcmp(BigName(1 + I), Name)); }
+    for (unsigned I = kBigOwn; I--;) { BigGame(I, Name, sizeof(Name)); assert(!strcmp(BigName(1 + I), Name)); }
+    /* The rows on screen (two above the selection, two below) are always in memory, and
+     * reading ahead leaves time before the list gets to them. */
+    (void)BigName(1 + 1000);
+    for (size_t I = 1 + 1000; !Source.NamesWanted(I); ++I) assert(Source.NameAt(I - 2) && Source.NameAt(I + 12));
+
+    /* Letters. */
+    size_t At = 0;
+    assert(Source.JumpLetter(&At, 1) && At == 1);
+    assert(Source.JumpLetter(&At, 1) && At == 101 && !strcmp(BigName(At), "A 000 Game.gb"));
+    assert(Source.JumpLetter(&At, 1) && At == 201);
+    At = 250; assert(Source.JumpLetter(&At, -1) && At == 101);
+    assert(Source.JumpLetter(&At, -1) && At == 1);
+    assert(Source.JumpLetter(&At, -1) && At == 1901 && Source.JumpLetter(&At, 1) && At == 1);
+
+    /* Play, and come back to the same game. */
+    assert(!strcmp(BigName(1 + 777), "G 077 Game.gb") && Source.StartIndex(1 + 777) == ESP_OK);
+    assert(!strcmp(StartedPath, ROM_BROWSER_ROOT "/GB/G 077 Game.gb"));
+    Source.Remember(1 + 777); Source.Close();
+    assert(!Source.NameAt(0));
+    assert(Source.Open(&Count) == ESP_OK && Count == 1 + kBigOwn && Source.Restore() == 1 + 777);
+    assert(Source.NameAt(1 + 777 - 2) && Source.NameAt(1 + 777 + 2));      /* ready to show at once */
+    assert(Source.Cheats(kCheatOpen, 1 + 777, NULL) == ESP_ERR_NOT_FOUND && !strcmp(CheatPath, ROM_BROWSER_ROOT "/GB/G 077 Game.gb"));
+
+    /* Into the subfolder and back. */
+    assert(Source.Enter(0, &Count) == ESP_OK && Count == kBigSub && !Source.JumpLetter(&At, 1));
+    assert(Source.Parent(&Count, &Selected) == ESP_OK && Count == 1 + kBigOwn && Selected == 0);
+
+    /* Search covers the subfolder, keeps the selected game, and clears back to it. */
+    (void)BigName(1 + 255);                                               /* B 055 */
+    BigView(kRomFilterAll, kRomSortName, "b 05", 1 + 255, &Count, &Selected);
+    assert(Count == 21 && Selected == 11); Row(11, "B 055 Game.gb", false); Row(12, "B 055T Game.gb", false);
+    assert(Source.RomPath(12, Path, sizeof(Path)) && !strcmp(Path, ROM_BROWSER_ROOT "/GB/Fan Translations/B 055T Game.gb"));
+    BigView(kRomFilterAll, kRomSortName, "", 11, &Count, &Selected);
+    assert(Count == 1 + kBigOwn && Selected == 1 + 255); Row(Selected, "B 055 Game.gb", false);
+    BigView(kRomFilterAll, kRomSortName, "nothing", 1, &Count, &Selected); assert(Count == 0 && Selected == 0 && !Source.NameAt(0) && !Source.NamesWanted(0));
+    BigView(kRomFilterAll, kRomSortName, "game", 0, &Count, &Selected); assert(Count == 2060);      /* more than fits as names */
+    assert(!strcmp(BigName(2059), "S 099 Game (Unl).gb"));
+    At = 2059; assert(Source.JumpLetter(&At, 1) && At == 0);
+    BigView(kRomFilterUnlicensed, kRomSortName, "", 0, &Count, &Selected); assert(Count == 1); Row(0, "S 099 Game (Unl).gb", false);
+    BigView(kRomFilterTranslations, kRomSortName, "", 0, &Count, &Selected); assert(Count == kBigSub);
+    Row(0, "B 050T Game.gb", false);
+
+    /* Favourites, saves and cheat packs. */
+    assert(Source.ToggleFavorite(0) == ESP_OK && Source.IsFavorite(0) && !Source.IsFavorite(1));
+    BigView(kRomFilterFavorites, kRomSortName, "", 0, &Count, &Selected); assert(Count == 1 && Source.IsFavorite(0));
+    BigView(kRomFilterAll, kRomSortName, "", 0, &Count, &Selected);
+    (void)BigName(1 + 5); assert(Source.ToggleFavorite(1 + 5) == ESP_OK && Source.IsFavorite(1 + 5));
+    (void)BigName(1 + 1500); (void)BigName(1 + 5); assert(Source.IsFavorite(1 + 5));          /* after reading the names again */
+    EnterGB(&Count); assert(Count == 2 + kBigOwn); Row(0, "Favourites", true); Row(1, "Fan Translations", true);
+    (void)BigName(2); Row(2, "000 Game.gb", false);
+    (void)BigName(2 + 5); assert(Source.ToggleFavorite(2 + 5) == ESP_OK && !Source.IsFavorite(2 + 5));
+    FileAt(ROM_BROWSER_ROOT "/GB/C 001 Game.SAV"); FileAt(ROM_BROWSER_ROOT "/GB/Fan Translations/B 060T Game.state");
+    BigView(kRomFilterSaves, kRomSortName, "", 0, &Count, &Selected); assert(Count == 2);
+    Row(0, "B 060T Game.gb", false); Row(1, "C 001 Game.gb", false);
+    (void)mkdir(ROM_BROWSER_CHEATS, 0700); assert(!mkdir(ROM_BROWSER_CHEATS "/GB", 0700));
+    FileAt(ROM_BROWSER_CHEATS "/GB/D 002 Game.gb.cmc");
+    BigView(kRomFilterCheats, kRomSortName, "", 0, &Count, &Selected); assert(Count == 1); Row(0, "D 002 Game.gb", false);
+    BigView(kRomFilterCheats, kRomSortName, "zzz", 0, &Count, &Selected); assert(Count == 0);
+
+    /* Played first (a letter group of their own), the rest by title. */
+    assert(PlayCounts_Record(ROM_BROWSER_ROOT "/GB/M 010 Game.gb") == ESP_OK);
+    for (unsigned I = 0; I < 2; ++I) assert(PlayCounts_Record(ROM_BROWSER_ROOT "/GB/Fan Translations/B 070T Game.gb") == ESP_OK);
+    assert(PlayCounts_Record(ROM_BROWSER_ROOT "/GB/A 003 Game.gb") == ESP_OK);
+    BigView(kRomFilterAll, kRomSortLast, "", 0, &Count, &Selected); assert(Count == 2060);
+    Row(0, "A 003 Game.gb", false); Row(1, "B 070T Game.gb", false); Row(2, "M 010 Game.gb", false); Row(3, "000 Game.gb", false);
+    At = 1; assert(Source.JumpLetter(&At, 1) && At == 3 && Source.JumpLetter(&At, 1) && At == 103 && !strcmp(BigName(At), "A 000 Game.gb"));
+    BigView(kRomFilterAll, kRomSortMost, "game", 0, &Count, &Selected); Row(0, "B 070T Game.gb", false); Row(1, "A 003 Game.gb", false);
+
+    /* The file replaced while the list is open: an error, not wrong names. */
+    BigView(kRomFilterAll, kRomSortName, "", 0, &Count, &Selected);
+    WriteIndex("HALCYON-INDEX\t1\tGB\t2059\n", 700, true);
+    Source.LoadNames(1500); assert(Source.TakeNames(&Taken) != ESP_OK && !Taken && Source.TakeNames(&Taken) == ESP_OK && !Taken);
+    assert(Source.SetView(kRomFilterAll, kRomSortName, "game", 0, &Count, &Selected) != ESP_OK);
+    /* No subfolder games: rows and lines are the same. */
+    for (unsigned I = 250; I < 250 + kBigSub; ++I) { snprintf(Path, sizeof(Path), ROM_BROWSER_ROOT "/GB/Fan Translations/%c %03uT Game.gb", 'A' + (I - 100) / 100, I % 100); assert(!unlink(Path)); }
+    WriteIndex("HALCYON-INDEX\t1\tGB\t2000\n", kBigOwn, false);
+    (void)remove(ROM_BROWSER_FAVORITES);
+    EnterGB(&Count); assert(Count == 1 + kBigOwn && !strcmp(BigName(kBigOwn), "S 099 Game (Unl).gb"));
+    assert(Source.Parent(&Count, &Selected) == ESP_OK && Source.AtRoot()); Row(Selected, "GB", true);
+    Source.Close();
+
+    (void)remove(PLAY_COUNTS_FILE);
+    for (unsigned I = 0; I < kBigOwn; ++I) { BigGame(I, Name, sizeof(Name)); snprintf(Path, sizeof(Path), ROM_BROWSER_ROOT "/GB/%s", Name); assert(!unlink(Path)); }
+    assert(!unlink(ROM_BROWSER_ROOT "/GB/C 001 Game.SAV") && !unlink(ROM_BROWSER_ROOT "/GB/Fan Translations/B 060T Game.state"));
+    assert(!unlink(ROM_BROWSER_CHEATS "/GB/D 002 Game.gb.cmc") && !rmdir(ROM_BROWSER_CHEATS "/GB"));
+    assert(!unlink(ROM_BROWSER_INDEX "/GB.TXT") && !rmdir(ROM_BROWSER_INDEX));
+    assert(!rmdir(ROM_BROWSER_ROOT "/GB/Fan Translations") && !rmdir(ROM_BROWSER_ROOT "/GB"));
+}
 static void TestTagsAndSort(void) {
     size_t Count = 0, Selected = 0;
     char Path[320];
@@ -594,6 +747,7 @@ int main(void) {
     TestViewsAndFavorites();
     TestTagsAndSort();
     TestContinue();
+    TestIndex();
     assert(rmdir(ROM_BROWSER_ROOT) == 0);
     assert(Mounts == Unmounts && !Mounted);
     puts("PASS: real folder enumeration, full ROM paths, back selection, SD ownership and path limits, continue and quit");
