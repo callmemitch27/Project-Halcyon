@@ -4,8 +4,8 @@
 #include "osd_default.h"
 
 #include "battery.h"
+#include "games_ui.h"
 #include "home_ui.h"
-#include "legacy_ui.h"
 #include "osd.h"
 #include "quick_menu_ui.h"
 #include "rom_browser_ui.h"
@@ -18,7 +18,8 @@
 
 static const char *TAG = "OSDDef";
 
-static const UiScreen_t *PickGames(void) { return &LegacyUI_Games; }
+static const UiScreen_t *PickGames(void) { return &GamesUI; }
+static const UiScreen_t *PickFavourites(void) { return &FavouritesUI; }
 
 void OSD_Default_Init(lv_obj_t *const pScreen)
 {
@@ -34,6 +35,7 @@ void OSD_Default_Init(lv_obj_t *const pScreen)
 
     UiNav_SetMain(kUiMain_First, QuickMenuUI_Pick);   /* Home, or the running game's menu */
     UiNav_SetMain(kUiMain_Games, PickGames);
+    UiNav_SetMain(kUiMain_Favourites, PickFavourites);
     UiNav_SetMain(kUiMain_Settings, SettingsUI_Pick);
     UiNav_RegisterResume(HomeUI_GameRunning, RomBrowserUI_Resume);
     UiNav_RegisterShortcut(StatesUI_TakeShortcut);

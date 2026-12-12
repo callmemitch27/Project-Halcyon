@@ -1,6 +1,7 @@
 /* Home and the menu shown while a cartridge plays. */
 #undef NDEBUG
 #include "ui_host.h"
+#include "ui_seen.h"
 #include "battery.h"
 #include "button.h"
 #include "home_ui.h"
@@ -10,6 +11,8 @@
 #include "pc_backup_mode.h"
 #include "rom_browser_ui.h"
 #include "ui_nav.h"
+
+#include "../../components/osd/screens/home_ui.c"
 
 static bool Visible, WifiBusy;
 static PCBackupModeState_t Usb;
@@ -36,7 +39,9 @@ static bool LastGame(char *Title, size_t Size, bool *Running, bool *Auto)
 static bool LastGameArt(char *Path, size_t Size, RomPlatform_t *P) { *P = Platform; snprintf(Path, Size, "/art/%s.cma", LastTitle); return HasArt; }
 static bool IsPlaying(void) { return Playing; }
 static bool IsCartPlaying(void) { return CartPlaying; }
-static const RomBrowserDataSource_t Source = {.LastGame = LastGame, .LastGameArt = LastGameArt, .Running = IsPlaying, .CartridgePlaying = IsCartPlaying};
+static unsigned Resumes;
+static void Resume(void) { ++Resumes; }
+static const RomBrowserDataSource_t Source = {.Resume = Resume, .LastGame = LastGame, .LastGameArt = LastGameArt, .Running = IsPlaying, .CartridgePlaying = IsCartPlaying};
 
 static char Asked[320];
 static unsigned Requests, Cancels;
@@ -52,20 +57,23 @@ static bool CopyArtHalf(uint32_t T, uint16_t *Pixels, bool *Valid)
     return true;
 }
 static void Cancel(void) { ++Cancels; }
-static const RomBrowserAsync_t Async = {.RequestArt = RequestArt, .CopyArtHalf = CopyArtHalf, .Cancel = Cancel};
-const RomBrowserDataSource_t *RomBrowserUI_GetSource(void) { return &Source; }
-const RomBrowserAsync_t *RomBrowserUI_GetAsync(void) { return &Async; }
-static unsigned Resumes;
-void RomBrowserUI_Resume(void) { ++Resumes; }
+static RomCounts_t Numbers;
+static unsigned NumbersAsked;
+static bool NumbersReady;
+static void RequestCounts(void) { ++NumbersAsked; }
+static bool CopyCounts(RomCounts_t *Out) { if (NumbersReady) *Out = Numbers; return NumbersReady; }
+static const RomBrowserAsync_t Async = {.RequestArt = RequestArt, .CopyArtHalf = CopyArtHalf, .Cancel = Cancel, .RequestCounts = RequestCounts, .CopyCounts = CopyCounts};
 static int Continue = -1;
-static const UiScreen_t *ContinueOn;
-void RomBrowserUI_RequestContinue(bool Auto) { Continue = Auto; ContinueOn = UiNav_Current(); }
+static void PaintLoading(UiPaint_t *P) { UiPaint_Title(P, "Loading", false); }
+static const UiScreen_t Loading = {.Paint = PaintLoading};
+void LoadingUI_Continue(bool Auto, const char *Title) { assert(!strcmp(Title, LastTitle)); Continue = Auto; UiNav_Push(&Loading); }
 
 static void PaintStub(UiPaint_t *P) { UiPaint_Title(P, "Old", false); }
-static const UiScreen_t Games = {.Paint = PaintStub}, Settings = {.Paint = PaintStub}, Quick = {.Paint = PaintStub};
+static const UiScreen_t Games = {.Paint = PaintStub}, Favourites = {.Paint = PaintStub}, Settings = {.Paint = PaintStub}, Quick = {.Paint = PaintStub};
 const UiScreen_t LegacyUI_CartBackup = {.Paint = PaintStub};
 static const UiScreen_t *PickFirst(void) { return Playing ? &Quick : HomeUI_Pick(); }
 static const UiScreen_t *PickGames(void) { return &Games; }
+static const UiScreen_t *PickFavourites(void) { return &Favourites; }
 static const UiScreen_t *PickSettings(void) { return &Settings; }
 
 static OSD_Widget_t Nav, Battery;
@@ -92,22 +100,38 @@ static void TestHome(void)
     Press(kButton_Start); assert(Continue == -1 && Here() == &HomeUI);
     const unsigned Before = Cancels;
     Press(kButton_A);
-    assert(Continue == 0 && ContinueOn == &Games && Here() == &Games && Cancels == Before + 1);
+    assert(Continue == 0 && Here() == &Loading && Cancels == Before + 1 && !H.Pixels);
+    /* It failed and B: Home again, with the cover. */
+    Continue = -1; Press(kButton_B); Tick(); assert(Here() == &HomeUI && CountOf(0x07E0) == 64 * 46);
     HasAuto = true; Continue = -1; Reopen(); Picture("home-slot-a");
-    Press(kButton_Start); assert(Continue == 1 && ContinueOn == &Games);
+    Press(kButton_Start); assert(Continue == 1 && Here() == &Loading);
     /* Down to the rows, and round. */
     Continue = -1; Reopen();
     Press(kButton_Down); assert(!CardSelected() && HostPixel(5, 80) == Bar()); Picture("home-games");
     Press(kButton_Start); assert(Continue == -1 && Here() == &HomeUI);
     Press(kButton_A); assert(Here() == &Games && Continue == -1);
     Press(kButton_B); assert(Here() == &HomeUI && CardSelected());
-    Press(kButton_Up); Press(kButton_A); assert(Here() == &Settings);
+    Press(kButton_Down); Press(kButton_Down); Press(kButton_A); assert(Here() == &Favourites);
+    Press(kButton_B); Press(kButton_Up); Press(kButton_A); assert(Here() == &Settings);
     /* A long title and the widest system name stay in the card, beside the cover. */
     LastTitle = "The Extraordinary Adventures of a Very Long Title Indeed II"; Platform = kRomPlatformGBC; Reopen();
     for (int Y = 17; Y < 71; ++Y) assert(HostPixel(154, Y) == Bar());
     Picture("home-long"); Press(kButton_Down); Picture("home-long-games");
     LastTitle = "Supercalifragilistic"; Reopen(); for (int Y = 17; Y < 71; ++Y) assert(HostPixel(154, Y) == Bar());
     LastTitle = "Castle Quest"; Platform = kRomPlatformGB; HasAuto = false;
+}
+
+static void TestNumbers(void)
+{
+    Reopen(); MUST_SHOW("  Games\n  Favourites\n  Settings\n");
+    Numbers.Listed[kRomPlatformGB] = Numbers.Listed[kRomPlatformNES] = Numbers.Known[kRomPlatformGB] = true;
+    Numbers.Games[kRomPlatformGB] = 1640; Numbers.Games[kRomPlatformNES] = 495; Numbers.Favorites = 12; NumbersReady = true;
+    /* The total waits for every system. */
+    Tick(); MUST_SHOW("  Games\n  Favourites  12\n");
+    Numbers.Known[kRomPlatformNES] = true; Reopen(); MUST_SHOW("  Games  2,135\n  Favourites  12\n  Settings\n"); Picture("home-numbers");
+    /* Known ones show at once, and no card is read while Wi-Fi Files uses it. */
+    NumbersReady = false; WifiBusy = true; NumbersAsked = 0; Reopen(); MUST_SHOW("Games  2,135"); assert(!NumbersAsked); WifiBusy = false; NumbersReady = true; Tick(); assert(NumbersAsked == 1);
+    Numbers.Favorites = 0; Reopen(); MUST_SHOW("Favourites\n"); Numbers.Favorites = 12;
 }
 
 static void TestCover(void)
@@ -135,7 +159,7 @@ static void TestNoLastGame(void)
     assert(Here() == &HomeUI && !Requests && HostPixel(5, 22) == Bar()); Picture("home-empty");
     Press(kButton_Start); assert(Here() == &HomeUI && Continue == -1);
     Press(kButton_A); assert(Here() == &Games && Continue == -1);
-    Reopen(); Press(kButton_Down); Press(kButton_A); assert(Here() == &Settings);
+    Reopen(); Press(kButton_Down); Press(kButton_A); assert(Here() == &Favourites);
     Reopen(); Press(kButton_Up); Press(kButton_A); assert(Here() == &Settings);
     HasLast = true;
 }
@@ -147,7 +171,7 @@ static void TestCartridge(void)
     assert(CountOf(kSeeThrough) > 8000 && HostPixel(5, 0) != kSeeThrough && HostPixel(5, 140) != kSeeThrough);
     Picture("cartridge");
     Press(kButton_A); assert(Resumes == 1 && Continue == -1);   /* one press never replaces the cartridge's game */
-    Press(kButton_Down); Press(kButton_A); assert(Continue == 0 && ContinueOn == &Games && Here() == &Games);
+    Press(kButton_Down); Press(kButton_A); assert(Continue == 0 && Here() == &Loading); Press(kButton_B); assert(Here() == &CartridgeUI);
     Continue = -1; Reopen(); Press(kButton_Up); Press(kButton_A); assert(Here() == &LegacyUI_CartBackup);
     Press(kButton_B); assert(Here() == &CartridgeUI && HostPixel(5, 25 + 2 * 17) == Bar());
     HasLast = false; Reopen(); Picture("cartridge-no-last"); Press(kButton_Down); Press(kButton_A);
@@ -164,8 +188,11 @@ int main(void)
     Battery_UpdateVoltage(3.8f, kBatteryKind_AA);
     UiNav_SetMain(kUiMain_First, PickFirst);
     UiNav_SetMain(kUiMain_Games, PickGames);
+    UiNav_SetMain(kUiMain_Favourites, PickFavourites);
     UiNav_SetMain(kUiMain_Settings, PickSettings);
+    RomBrowserUI_RegisterDataSource(&Source); RomBrowserUI_RegisterAsync(&Async);
     TestHome();
+    TestNumbers();
     TestCover();
     TestNoLastGame();
     TestCartridge();

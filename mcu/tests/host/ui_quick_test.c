@@ -56,11 +56,11 @@ bool FastForwardUI_Available(void) { return FastCore; }
 bool FastForwardUI_IsOn(void) { return FastOn; }
 void FastForwardUI_Set(bool On) { FastOn = On && FastCore; }
 void FastForwardUI_Off(void) { FastOn = false; }
-void LegacyUI_QuitGame(void) { ++Quits; UiNav_GoMain(kUiMain_Games); }
-void LegacyUI_GameCheats(void) { ++CheatOpens; UiNav_GoMain(kUiMain_Games); }
 
 static void PaintStub(UiPaint_t *P) { UiPaint_Title(P, "Old", false); }
-static const UiScreen_t Games = {.Paint = PaintStub}, Settings = {.Paint = PaintStub}, Home = {.Paint = PaintStub};
+static const UiScreen_t Games = {.Paint = PaintStub}, Settings = {.Paint = PaintStub}, Cheats = {.Paint = PaintStub}, LoadingStub = {.Paint = PaintStub}, Home = {.Paint = PaintStub};
+void LoadingUI_Quit(const char *Text) { assert(!strcmp(Text, GameTitle)); ++Quits; UiNav_Push(&LoadingStub); }
+void CheatsUI_OpenRunning(void) { ++CheatOpens; UiNav_Push(&Cheats); }
 const UiScreen_t *HomeUI_Pick(void) { return &Home; }
 static const UiScreen_t *PickGames(void) { return &Games; }
 static const UiScreen_t *PickSettings(void) { return &Settings; }
@@ -95,7 +95,7 @@ static void TestMenu(void)
     Press(kButton_B); assert(Resumes == 2);
     Press(kButton_Right); assert(Here() == &Games); Press(kButton_Left); assert(Here() == &QuickMenuUI);
     Press(kButton_Left); assert(Here() == &Settings);
-    GoTo(kCheats); Says("next time"); Press(kButton_A); assert(CheatOpens == 1 && Here() == &Games);
+    GoTo(kCheats); Says("next time"); Press(kButton_A); assert(CheatOpens == 1 && Here() == &Cheats); Press(kButton_B); assert(Here() == &QuickMenuUI);
     /* Speed: on through Resume and closing the menu, off for anything else. */
     GoTo(kSpeed); assert(!strcmp(RowOf(&QuickMenuUI, kSpeed).Value, "Off"));
     Press(kButton_A); assert(FastOn && !strcmp(RowOf(&QuickMenuUI, kSpeed).Value, "On")); Picture("quick-speed");
@@ -109,7 +109,9 @@ static void TestMenu(void)
     GoTo(kQuit); Says("Saves the game"); Press(kButton_A); assert(!Quits && !strcmp(RowOf(&QuickMenuUI, kQuit).Name, "Quit game?")); Says("again"); Picture("quick-quit");
     Press(kButton_Up); Press(kButton_Down); Press(kButton_A); assert(!Quits); Reopen();
     assert(!strcmp(RowOf(&QuickMenuUI, kQuit).Name, "Quit game"));
-    Press(kButton_Up); Press(kButton_A); Press(kButton_A); assert(Quits == 1 && Here() == &Games);
+    Press(kButton_Up); Press(kButton_A); Press(kButton_A); assert(Quits == 1 && Here() == &LoadingStub);
+    /* It could not be closed: back here, asking afresh. */
+    Press(kButton_B); assert(Here() == &QuickMenuUI && !strcmp(RowOf(&QuickMenuUI, kQuit).Name, "Quit game"));
     CanQuit = false; GoTo(kQuit); assert(RowOf(&QuickMenuUI, kQuit).Disabled); Says("another game"); Picture("quick-no-quit"); Press(kButton_A); Press(kButton_A); assert(Quits == 1); CanQuit = true;
     /* No save states here. */
     View.Supported = false; GoTo(kSave); assert(RowOf(&QuickMenuUI, kSave).Disabled && RowOf(&QuickMenuUI, kLoad).Disabled); Says("this game"); Press(kButton_A); assert(Here() == &QuickMenuUI);

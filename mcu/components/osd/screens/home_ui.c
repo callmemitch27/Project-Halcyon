@@ -1,13 +1,10 @@
-#ifdef ESP_PLATFORM
-#include "sdkconfig.h"
-#endif
 #include "home_ui.h"
 
 #include "cover.h"
 #include "legacy_ui.h"
+#include "library_counts.h"
+#include "loading_ui.h"
 #include "menu_theme.h"
-#include "pc_backup_mode.h"
-#include "wifi_files_ui.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,12 +34,6 @@ bool HomeUI_GameRunning(void)
 }
 const UiScreen_t *HomeUI_Pick(void) { return Ask(RomBrowserUI_GetSource()->CartridgePlaying) ? &CartridgeUI : &HomeUI; }
 
-void HomeUI_StartLastGame(bool Auto)
-{
-    UiNav_GoMain(kUiMain_Games);
-    RomBrowserUI_RequestContinue(Auto);   /* after the change of screen, which drops older requests */
-}
-
 static void ReadLastGame(void)
 {
     const RomBrowserDataSource_t *S = RomBrowserUI_GetSource();
@@ -58,19 +49,22 @@ static void ForgetCover(void)
     if (H.Asked && A->RequestArt) A->RequestArt(NULL, ++H.Token);
     H.Asked = H.Shown = false;
 }
-static bool CardInUse(void)
+/* For the game itself; the next tick here asks again. */
+static void FreeCover(void)
 {
-#ifdef CONFIG_CHROMAGIC_WIFI_FILES
-    if (WifiFilesUI_IsBusy()) return true;
-#endif
-    return PCBackupMode_GetState() == kPCBackupModeState_On;
+    ForgetCover();
+    free(H.Pixels);
+    H.Pixels = NULL;
+    /* The worker lets go of its full-size picture too. */
+    if (RomBrowserUI_GetAsync()->Cancel) RomBrowserUI_GetAsync()->Cancel();
 }
 static void HomeTick(void)
 {
     const RomBrowserDataSource_t *S = RomBrowserUI_GetSource();
     const RomBrowserAsync_t *A = RomBrowserUI_GetAsync();
+    LibraryCounts_Tick();
     if (!H.HasLast || H.Shown || !A->RequestArt || !A->CopyArtHalf || !S->LastGameArt) return;
-    if (CardInUse()) { ForgetCover(); return; }
+    if (RomBrowserUI_Blocked()) { ForgetCover(); return; }
     if (!H.Asked) {
         char Path[320];
         H.Asked = true;
@@ -92,17 +86,9 @@ static void HomeOpen(void)
     H.Platform = kRomPlatformUnknown;
     if (H.HasLast && RomBrowserUI_GetSource()->LastGameArt) (void)RomBrowserUI_GetSource()->LastGameArt(Path, sizeof(Path), &H.Platform);
     H.Token |= 0x80000000u;   /* apart from the Games screen's own requests */
+    LibraryCounts_Want();
     UiList_Select(&H.List, 0);
 }
-static void HomeClose(void)
-{
-    ForgetCover();
-    free(H.Pixels);
-    H.Pixels = NULL;
-    /* The worker lets go of its full-size picture too. */
-    if (RomBrowserUI_GetAsync()->Cancel) RomBrowserUI_GetAsync()->Cancel();
-}
-
 static void PaintCard(UiPaint_t *P, bool Selected)
 {
     if (Selected) UiPaint_Bar(P, kUiListX, kCardY, kUiListW, kCardH, P->Selected);
@@ -118,9 +104,16 @@ static void PaintCard(UiPaint_t *P, bool Selected)
     UiPaint_Text(P, kTextX, kCardY + 41, kTextW + 2, Cover_SystemName(H.Platform), false, Small);
 }
 
-static const struct { const char *Name; unsigned Main; } kHomeRows[] = {{"Games", kUiMain_Games}, {"Settings", kUiMain_Settings}};
+static const struct { const char *Name; unsigned Main; } kHomeRows[] = {{"Games", kUiMain_Games}, {"Favourites", kUiMain_Favourites}, {"Settings", kUiMain_Settings}};
 enum { kNumHomeRows = sizeof(kHomeRows) / sizeof(kHomeRows[0]) };
-static void GetHomeRow(unsigned Index, UiRow_t *Row) { *Row = (UiRow_t){.Name = kHomeRows[Index].Name}; }
+static void GetHomeRow(unsigned Index, UiRow_t *Row)
+{
+    static char Number[16];
+    Number[0] = '\0';
+    if (kHomeRows[Index].Main == kUiMain_Games) LibraryCounts_Total(Number);
+    else if (kHomeRows[Index].Main == kUiMain_Favourites && LibraryCounts()->Favorites) (void)LibraryCounts_Text(LibraryCounts()->Favorites, Number);
+    *Row = (UiRow_t){.Name = kHomeRows[Index].Name, .Value = Number};
+}
 static bool OnCard(void) { return H.HasLast && !H.List.Selected; }
 
 static void HomePaint(UiPaint_t *P)
@@ -137,12 +130,12 @@ static bool HomeButton(Button_t B)
 {
     const unsigned Card = H.HasLast ? 1 : 0;
     if (UiList_Move(&H.List, B, kNumHomeRows + Card)) return true;
-    if (OnCard() && (B == kButton_A || (B == kButton_Start && H.HasAuto))) HomeUI_StartLastGame(B == kButton_Start);
+    if (OnCard() && (B == kButton_A || (B == kButton_Start && H.HasAuto))) { FreeCover(); LoadingUI_Continue(B == kButton_Start, H.Title); }
     else if (B == kButton_A) UiNav_GoMain(kHomeRows[H.List.Selected - Card].Main);
     else return false;
     return true;
 }
-const UiScreen_t HomeUI = {.StockAccent = kMenuAccent_Games, .Open = HomeOpen, .Close = HomeClose, .Tick = HomeTick, .Paint = HomePaint, .Button = HomeButton};
+const UiScreen_t HomeUI = {.StockAccent = kMenuAccent_Games, .Open = HomeOpen, .Close = FreeCover, .Tick = HomeTick, .Paint = HomePaint, .Button = HomeButton};
 
 /* ---- While a cartridge plays ---- */
 enum { kCartResume, kCartLast, kCartBackup, kCartRows };
@@ -166,7 +159,7 @@ static bool CartButton(Button_t B)
     if (B != kButton_A) return false;
     if (H.List.Selected == kCartResume) RomBrowserUI_Resume();
     else if (H.List.Selected == kCartBackup) UiNav_Push(&LegacyUI_CartBackup);
-    else if (H.HasLast) HomeUI_StartLastGame(false);
+    else if (H.HasLast) LoadingUI_Continue(false, H.Title);
     return true;
 }
 static bool CartGlass(void) { return true; }

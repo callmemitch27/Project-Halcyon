@@ -6,7 +6,7 @@
 #include "fast_forward_ui.h"
 #include "fw.h"
 #include "home_ui.h"
-#include "legacy_ui.h"
+#include "games_ui.h"
 #include "mutex.h"
 #include "native_state_ui.h"
 #include "osd.h"
@@ -38,6 +38,19 @@ static esp_err_t StopGame(void) { Playing = false; return ESP_OK; }
 static void Resume(void) { OSD_SetVisiblityState(false); }
 static const RomBrowserDataSource_t Source = {.Open = Open, .NameAt = NameAt, .Close = Close, .Start = Start, .IsDirectory = IsDirectory,
     .FolderPlatform = Platform, .LastGame = LastGame, .Running = IsPlaying, .StopGame = StopGame, .Resume = Resume};
+/* The worker, done by the next look. */
+static RomBrowserJobResult_t Done;
+static bool IsDone;
+static esp_err_t Begin(RomBrowserAction_t Action, size_t Index)
+{
+    (void)Index; Done = (RomBrowserJobResult_t){.Action = Action}; IsDone = true;
+    if (Action == kRomActionStop) Done.Error = StopGame();
+    else if (Action == kRomActionOpenTop || Action == kRomActionOpen) Done.Error = Open(&Done.Count);
+    return ESP_OK;
+}
+static bool Poll(RomBrowserJobResult_t *Out) { if (!IsDone) return false; *Out = Done; IsDone = false; return true; }
+static void Cancel(void) { IsDone = false; }
+static const RomBrowserAsync_t Worker = {.Begin = Begin, .Poll = Poll, .Cancel = Cancel};
 static void ReadState(NativeStateView *V) { *V = (NativeStateView){.Supported = true, .Available = true, .Slot = 1, .ValidMask = 5}; }
 static bool AskState(bool Load, unsigned Slot) { (void)Load; (void)Slot; return true; }
 
@@ -58,8 +71,9 @@ static const UiScreen_t *Here(void) { return UiNav_Current(); }
 static void Walk(void)
 {
     Playing = false; Reopen(); assert(Here() == &HomeUI);
-    /* Favourites comes in stage 2: three menus, and round. */
-    Press(kButton_Right); assert(Here() == &LegacyUI_Games && RomBrowserUI_HasPickerFocus());
+    /* Four menus, and round. */
+    Press(kButton_Right); assert(Here() == &GamesUI);
+    Press(kButton_Right); assert(Here() == &FavouritesUI);
     Press(kButton_Right); assert(Here() == &SettingsUI_Main);
     Press(kButton_Right); assert(Here() == &HomeUI);
     Press(kButton_Left); assert(Here() == &SettingsUI_Main);
@@ -71,7 +85,7 @@ static void Walk(void)
     Press(kButton_B); assert(Here() == &HomeUI);
     /* In a game the first menu is the quick menu; B closes the menu. */
     Playing = true; Reopen(); assert(Here() == &QuickMenuUI);
-    Press(kButton_Right); Press(kButton_Right); assert(Here() == &SettingsUI_Main && SettingsUI_GameRunning());
+    Press(kButton_Left); assert(Here() == &SettingsUI_Main && SettingsUI_GameRunning());
     Press(kButton_B); assert(!OSD_IsVisible());
     /* A save state button shows its result over the quick menu. */
     NativeStateUI_RequestOpen(); Tick(0); OSD_SetVisiblityState(true); Tick(0); assert(Here() == &StatesUI_Result);
@@ -84,7 +98,7 @@ int main(void)
 {
     Screen = HostScreen();
     assert(OSD_Initialize() == kOSD_Result_Ok); Firmware_Initialize();
-    RomBrowserUI_RegisterDataSource(&Source); NativeStateUI_Register(ReadState, AskState, NULL);
+    RomBrowserUI_RegisterDataSource(&Source); RomBrowserUI_RegisterAsync(&Worker); NativeStateUI_Register(ReadState, AskState, NULL);
     OSD_Default_Init(Screen); Battery_UpdateVoltage(3.8f, kBatteryKind_AA);
     Tick(0); assert(!Here());
     for (unsigned T = 0; T < kNumMenuThemes; ++T) { MenuTheme_Set((MenuTheme_t)T); Walk(); }

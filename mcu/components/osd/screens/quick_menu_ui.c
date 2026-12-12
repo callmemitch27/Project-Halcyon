@@ -1,8 +1,9 @@
 #include "quick_menu_ui.h"
 
+#include "cheats_ui.h"
 #include "fast_forward_ui.h"
 #include "home_ui.h"
-#include "legacy_ui.h"
+#include "loading_ui.h"
 #include "menu_theme.h"
 #include "rom_browser_ui.h"
 #include "states_ui.h"
@@ -82,10 +83,10 @@ static bool MenuButton(Button_t B)
         case kRowSpeed: FastForwardUI_Set(!FastForwardUI_IsOn()); break;
         case kRowSave: UiNav_Push(&StatesUI_Save); break;
         case kRowLoad: UiNav_Push(&StatesUI_Load); break;
-        case kRowCheats: LegacyUI_GameCheats(); break;
+        case kRowCheats: CheatsUI_OpenRunning(); break;
         default:
-            if (AskQuit) LegacyUI_QuitGame();
             AskQuit = !AskQuit;
+            if (!AskQuit) LoadingUI_Quit(Game);
             break;
     }
     return true;
