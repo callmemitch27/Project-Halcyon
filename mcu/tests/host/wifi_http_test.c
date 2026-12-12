@@ -31,7 +31,12 @@ size_t httpd_req_get_hdr_value_len(httpd_req_t *R, const char *N) { const char *
 esp_err_t httpd_resp_set_status(httpd_req_t *R, const char *V) { snprintf(Code,sizeof(Code),"%s",V); return ESP_OK; }
 esp_err_t httpd_resp_set_type(httpd_req_t *R, const char *V) { return ESP_OK; }
 esp_err_t httpd_resp_set_hdr(httpd_req_t *R, const char *N, const char *V) { return ESP_OK; }
+static size_t LargestChunk, SendLimit;   /* SendLimit: the connection stalls after this many bytes */
+static bool Finished;                    /* the closing empty chunk was sent */
 esp_err_t httpd_resp_send_chunk(httpd_req_t *R, const char *B, size_t S) {
+    if(SendLimit && Output+S>SendLimit)return ESP_FAIL;
+    if(!B)Finished=true;
+    if(S>LargestChunk)LargestChunk=S;
     assert(Output+S < sizeof(Response)); if(S)memcpy(Response+Output,B,S); Output+=S; Response[Output]=0; return ESP_OK;
 }
 esp_err_t httpd_resp_sendstr(httpd_req_t *R, const char *V) { return httpd_resp_send_chunk(R,V,strlen(V)); }
@@ -61,7 +66,7 @@ void DiagLog_Append(const char *Format, ...) { (void)Format; }
 int64_t esp_timer_get_time(void) { return Now; }
 uint32_t esp_rom_crc32_le(uint32_t C,const uint8_t *B,size_t N) { C=~C; for(size_t I=0;I<N;++I) { C^=B[I]; for(unsigned J=0;J<8;++J)C=(C>>1)^(C&1?0xedb88320u:0); }return ~C; }
 uint32_t esp_random(void) { static unsigned N; return ++N; }
-static void Reset(void) { Output=Position=0; Response[0]=0; strcpy(Code,"200 OK"); Disconnect=Cancel=StopRequested=false; Stalls=0; }
+static void Reset(void) { Output=Position=0; Response[0]=0; strcpy(Code,"200 OK"); Disconnect=Cancel=StopRequested=false; Stalls=0; LargestChunk=SendLimit=0; Finished=false; }
 static void NotExists(const char *Name) { char P[768]; snprintf(P,sizeof(P),"%s/%s",Root,Name); assert(access(P,F_OK)!=0); }
 int main(void) {
     Reset(); Auth=NULL; httpd_req_t ScanReq={.uri="/api/networks"};assert(StartScan(&ScanReq)==ESP_FAIL);Auth="test-token";
@@ -107,6 +112,11 @@ int main(void) {
     Reset(); assert(Upload(&R)==ESP_OK && !strcmp(Code,"201 Created"));
     Reset(); assert(Upload(&R)==ESP_FAIL && !strcmp(Code,"409 Conflict"));
     Reset(); R.content_len=0; assert(Download(&R)==ESP_OK); assert(Output==sizeof(Input) && !memcmp(Response,Input,sizeof(Input)));
+    /* Only about 10 KB is free with Wi-Fi Files up: a download must not hold a big
+     * buffer while the Wi-Fi driver needs memory to send (an 8 KB save stopped at 2,696 bytes). */
+    assert(Finished && LargestChunk<=1024);
+    /* A stalled connection is reported, never closed as if the short file were complete. */
+    Reset(); SendLimit=3000; assert(Download(&R)==ESP_FAIL && !Finished && Output<=3000);
     Reset(); assert(Checksum(&R)==ESP_OK);
     char Expected[9];snprintf(Expected,sizeof(Expected),"%08x",esp_rom_crc32_le(0,Input,sizeof(Input)));assert(strstr(Response,Expected));
     Reset(); R.uri="/api/folder?path=%2FCovers"; assert(MakeDirectory(&R)==ESP_OK);
