@@ -4,6 +4,7 @@ Every change against the base, newest first. Base: Magic Trick `2ab9774c6d631f43
 
 ## 2026-12-12
 
+- **Version 0.2.1.** Fixes only: the SD card write wait above. The MCU firmware is `halcyon-0.2.1`, rebuilt from main (b5307fc) with ESP-IDF v5.3 as `installer/firmware/halcyon-0.2.1-mcu.bin` and pinned in `installer/core.py`; the installer is Project Halcyon 0.2.1. FPGA cores unchanged. The README download link points to v0.2.1-beta.1.
 - **SD card: wait for the card to finish writing (MCU).** Cartridge backups, Wi-Fi uploads and USB uploads could fail on some SD cards with an I/O error: after a write, ESP-IDF 5.3 continues once the card's status has READY_FOR_DATA, but some cards set that bit while still programming (state 7), and refuse the next read. Seen as `SDMMC_ERR cmd=17 ... ESP_ERR_TIMEOUT resp=00000f00` on a card whose sector 8825 reads at once in a computer. `mcu/main/sd_card.c` now asks the card for its status (CMD13) before the next read or write after a write, until it is back in the transfer state (up to 2 s, then a timeout error with `SDMMC_BUSY_TIMEOUT`). Covered by `sd_mount_test`. Tested on hardware: cartridge backups of a GB game to the SD card that failed every time on this card now work.
 
 ## 2026-12-11
