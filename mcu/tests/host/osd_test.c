@@ -1525,6 +1525,19 @@ int main(void) {
         DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
         assert(!QuickSheetUI_IsOpen() && NativeStateUI_IsOpen());
         Menu.fnOnTransition(NULL);
+        /* Home's Continue arrives at this screen, which loads the game and shows how far it is. */
+        {
+            Tab_DrawCtx_t Games = {.pScreen=Screen};
+            FixtureRunning=false; FixtureAuto=true; Continues=ContinueAutos=0;
+            RomBrowserUI_OnTransition(NULL); RomBrowserUI_RequestContinue(false); RomBrowserUI_Draw(&Games);
+            assert(Continues==1 && !ContinueAutos && VisibleText(Screen,"LOADING GAME"));
+            RomBrowserUI_OnTransition(NULL); RomBrowserUI_RequestContinue(true); RomBrowserUI_Draw(&Games);
+            assert(Continues==1 && ContinueAutos==1);
+            /* Refused while files are in use: it must not start by itself later. */
+            RomBrowserUI_OnTransition(NULL); WifiStatus.Busy=true; RomBrowserUI_RequestContinue(false); RomBrowserUI_Draw(&Games);
+            WifiStatus.Busy=false; RomBrowserUI_Draw(&Games); assert(Continues==1);
+            RomBrowserUI_OnTransition(NULL); FixtureAuto=false;
+        }
         RomBrowserUI_RegisterDataSource(&Source);
     }
     ThemeTests(&Menu,Tabs);

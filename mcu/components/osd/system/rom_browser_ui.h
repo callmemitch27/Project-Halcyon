@@ -45,6 +45,11 @@ typedef struct RomBrowserDataSource {
     esp_err_t (*StopGame)(void);
     bool (*CanStop)(void);         /* UI task: false where stopping a game is unsafe */
     esp_err_t (*ActiveCheats)(CheatView_t *View);
+    /* For the first menu (UI task, no SD access): the last game's cover file and
+     * system, and whether a game from here, or a cartridge, is playing now. */
+    bool (*LastGameArt)(char *Path, size_t Size, RomPlatform_t *Platform);
+    bool (*Running)(void);
+    bool (*CartridgePlaying)(void);
     /* Halcyon: a big folder listed from its index keeps only the names near the
      * selection (all optional, together). NameAt is NULL for a game whose name
      * is not read yet. NamesWanted, TakeNames and JumpLetter run on the UI task
@@ -76,6 +81,8 @@ typedef struct {
     void (*Cancel)(void);
     void (*RequestArt)(const char *Path, uint32_t Token);
     bool (*CopyArt)(uint32_t Token, uint8_t *Pixels, bool *Valid);
+    /* The same request's picture at 64x46, instead of CopyArt. */
+    bool (*CopyArtHalf)(uint32_t Token, uint16_t *Pixels, bool *Valid);
     void (*RequestVideo)(const char *Path, uint32_t Token);
     bool (*CopyVideo)(uint32_t Token, uint8_t *Pixels, bool *Valid);
     void (*RequestBadge)(const char *RomPath, uint32_t Token);
@@ -86,6 +93,9 @@ typedef struct {
     void (*RequestNames)(size_t Index);
 } RomBrowserAsync_t;
 void RomBrowserUI_RegisterAsync(const RomBrowserAsync_t *Backend);
+/* What was registered, for the menu's other screens. Never NULL; members may be. */
+const RomBrowserDataSource_t *RomBrowserUI_GetSource(void);
+const RomBrowserAsync_t *RomBrowserUI_GetAsync(void);
 /* Horizontal input belongs to the system picker while it has focus. */
 bool RomBrowserUI_HandleHorizontal(Button_t Button, ButtonState_t State);
 
@@ -109,6 +119,9 @@ void RomBrowserUI_RequestQuit(void);
 void RomBrowserUI_RequestActiveCheats(void);
 /* The library opens on the systems, not the Continue card (quick sheet's All games). */
 void RomBrowserUI_RequestBrowse(void);
+/* The last game starts when this screen next draws, from its game save or (Auto)
+ * from slot A. Dropped while files are in use. */
+void RomBrowserUI_RequestContinue(bool Auto);
 /* Close the menu and return to the running game (no-op without a data source hook). */
 void RomBrowserUI_Resume(void);
 /* True with the title when an SD game is running (the quick sheet's cue). */

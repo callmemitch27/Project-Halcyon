@@ -79,6 +79,8 @@ typedef struct {
 } Context_t;
 static Context_t C;
 static atomic_bool QuitRequested, CheatsRequested, BrowseRequested;
+static atomic_int ContinueRequested;   /* 1: from the game save, 2: from slot A */
+static void StartContinue(bool Auto);
 static portMUX_TYPE ContextLock = portMUX_INITIALIZER_UNLOCKED;
 
 static uint64_t Now(void) { return (uint64_t)esp_timer_get_time() / 1000u; }
@@ -925,10 +927,14 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
         else if (C.CatalogOpen) C.Source.Close();
         C.CatalogOpen = false; C.State = kIdle; C.TrackingLoad = false;
     }
+    if (Blocked) atomic_store(&ContinueRequested, 0);
+    int Request;
     if (!Blocked && C.State == kIdle) {
         /* Halcyon: the quick sheet's Quit and Cheats arrive through this tab. */
         if (atomic_exchange(&QuitRequested, false)) { printf("ROM_BROWSER_UI quit\n"); C.Stopping = true; Begin(kRomActionStop); }
         else if (atomic_exchange(&CheatsRequested, false)) { C.CheatsFromGame = true; Begin(kRomActionActiveCheats); }
+        else if ((Request = atomic_exchange(&ContinueRequested, 0)) != 0 && C.Source.LastGame &&
+                 C.Source.LastGame(C.ContinueTitle, sizeof(C.ContinueTitle), &C.ContinueRunning, NULL)) StartContinue(Request == 2);
         else Open();
     }
     if (!C.Status) Create(Draw->pScreen, Draw->AccentColor);
@@ -1250,6 +1256,9 @@ static void StartContinue(bool Auto) {
 void RomBrowserUI_RequestQuit(void) { atomic_store(&CheatsRequested, false); atomic_store(&QuitRequested, true); }
 void RomBrowserUI_RequestActiveCheats(void) { atomic_store(&QuitRequested, false); atomic_store(&CheatsRequested, true); }
 void RomBrowserUI_RequestBrowse(void) { atomic_store(&BrowseRequested, true); }
+void RomBrowserUI_RequestContinue(bool Auto) { atomic_store(&ContinueRequested, Auto ? 2 : 1); }
+const RomBrowserDataSource_t *RomBrowserUI_GetSource(void) { return &C.Source; }
+const RomBrowserAsync_t *RomBrowserUI_GetAsync(void) { return &C.Async; }
 void RomBrowserUI_Resume(void) { if (C.Source.Resume) C.Source.Resume(); }
 bool RomBrowserUI_CanQuit(void) { return C.Source.StopGame && (!C.Source.CanStop || C.Source.CanStop()); }
 bool RomBrowserUI_RunningGame(char *Title, size_t Size) {
@@ -1366,7 +1375,7 @@ OSD_Result_t RomBrowserUI_OnTransition(void *Arg) {
     portEXIT_CRITICAL(&ContextLock);
     C.Stopping = C.CheatsFromGame = false;
     /* A request never outlives the tab: set it after switching to Games. */
-    atomic_store(&QuitRequested, false); atomic_store(&CheatsRequested, false); atomic_store(&BrowseRequested, false);
+    atomic_store(&QuitRequested, false); atomic_store(&CheatsRequested, false); atomic_store(&BrowseRequested, false); atomic_store(&ContinueRequested, 0);
     if (C.Async.Cancel) C.Async.Cancel();
     else if (C.CatalogOpen && C.Source.Close) C.Source.Close();
     C.CatalogOpen = false; C.Count = C.Selected = 0;

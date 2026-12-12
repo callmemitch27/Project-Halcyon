@@ -109,6 +109,21 @@ int main(void) {
     assert(!Backend.CopyArt(2,pixels,&valid));
     assert(Backend.CopyArt(1,pixels,&valid) && valid && pixels[(6*PREVIEW_WIDTH+28)*2]==0 && pixels[(6*PREVIEW_WIDTH+28)*2+1]==0xf8);
     assert(!Backend.CopyArt(1,pixels,&valid));
+    /* Home's half-size cover: each pixel is the average of four. */
+    uint16_t half[(PREVIEW_WIDTH/2)*(PREVIEW_HEIGHT/2)];
+    Backend.RequestArt(path,1); ProcessOne();
+    assert(!Backend.CopyArtHalf(2,half,&valid));
+    assert(Backend.CopyArtHalf(1,half,&valid) && valid && half[3*64+14]==0xf800 && half[0]==0);
+    assert(!Backend.CopyArtHalf(1,half,&valid) && !Backend.CopyArt(1,pixels,&valid));
+    _Alignas(4) uint16_t full[PREVIEW_BYTES/2]={0};
+    full[0]=0xf800; full[1]=0xf800; full[PREVIEW_WIDTH]=0x0000; full[PREVIEW_WIDTH+1]=0x0000;      /* half red */
+    full[2]=0xffff; full[3]=0x0000; full[PREVIEW_WIDTH+2]=0xffff; full[PREVIEW_WIDTH+3]=0x0000;    /* grey */
+    full[4]=full[5]=full[PREVIEW_WIDTH+4]=full[PREVIEW_WIDTH+5]=0xf81f;                            /* the see-through colour */
+    full[6]=0xf81e; full[7]=0xf83f; full[PREVIEW_WIDTH+6]=0xf81f; full[PREVIEW_WIDTH+7]=0xf81f;    /* and what rounds to it */
+    Preview_Half(half,(const uint8_t *)full);
+    assert(half[0]==0x8000 && half[1]==0x8410 && half[2]==0xf81e && half[3]==0xf81e);
+    Backend.RequestArt("/nonexistent/box-art.cma",2); ProcessOne();
+    assert(Backend.CopyArtHalf(2,half,&valid) && !valid);
     Backend.RequestArt("/nonexistent/box-art.cma",2); ProcessOne();
     assert(Backend.CopyArt(2,pixels,&valid) && !valid);
     MountError=ESP_ERR_INVALID_STATE;

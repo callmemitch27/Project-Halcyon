@@ -165,6 +165,7 @@ static OSD_Result_t Draw(void *Arg)
         if (Screen->Draw) Screen->Draw(Arg);
         return kOSD_Result_Ok;
     }
+    if (Screen->Tick) Screen->Tick();
     N.PaintedMs = lv_tick_get();
     N.Glass = Screen->Glass && Screen->Glass();
     UiPaint_t P;

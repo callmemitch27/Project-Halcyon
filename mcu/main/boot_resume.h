@@ -22,6 +22,8 @@ void BootResume_ReleaseCartridge(void);
 bool BootResume_TakeHeldCartridge(void);
 /* Whether the start-up hold is still on (the cartridge kept in maintenance). */
 bool BootResume_CartridgeHeld(void);
+/* A normal cartridge was found at start-up and no other game has been started since. */
+bool BootResume_CartridgePlaying(void);
 /* A start-up continuing a core switch: open the menu overlay over the loading
  * card the caller drew. BootResume_Run calls Hide and closes the overlay once
  * the game runs (or leaves the menu up when it falls back). */

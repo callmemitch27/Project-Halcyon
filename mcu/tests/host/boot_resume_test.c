@@ -307,6 +307,19 @@ int main(void) {
     BootResume_Run(&Own);
     assert(Starts==1 && !strcmp(StartedPath,"/cart/.cartridge/TETRIS (CARTRIDGE).gb") && !Entered && Exits==1 &&
            !MenuOpens && !SleepLocks);
+    /* The menu asks whether a cartridge is playing, until another game has started. */
+    assert(!BootResume_CartridgePlaying());
+    Reset(); Present=true; Run(); assert(!Starts && BootResume_CartridgePlaying());
+    assert(BootResume_CartridgePlaying()); Busy=true; assert(!BootResume_CartridgePlaying());
+    Busy=false; assert(!BootResume_CartridgePlaying());
+    Reset(); Present=true; Run(); Active=true; assert(!BootResume_CartridgePlaying()); Active=false; assert(!BootResume_CartridgePlaying());
+    Reset(); StartUpMenu=true; Present=true; Run(); assert(MenuOpens==1 && BootResume_CartridgePlaying());
+    Reset(); Run(); Active=false; assert(!BootResume_CartridgePlaying());
+    Reset(); InsertAt=2; Run(); assert(!Starts && BootResume_CartridgePlaying());   /* put in late */
+    Reset(); Present=MagicCart=true; BAt=1; Run(); assert(!BootResume_CartridgePlaying());
+    Reset(); Present=true; ReadFailed=true; Run(); assert(!BootResume_CartridgePlaying());
+    Reset(); strcpy(SwitchPath,Game); SwitchResult=ESP_OK; Present=true; FailLoad=true; Run();
+    assert(Starts==1 && !BootResume_CartridgePlaying());
     puts("PASS: cartridge's own game after a core switch");
     puts("PASS: core-switch loading card");
     puts("PASS: persistent last game; cartridge held until after the intro; START-UP games menu; dedicated cart auto-boot; early cartridge probe avoids late reset; cartridge priority and recheck; fresh B bypass; missing/corrupt settings; failed load fallback; PC/manual interaction priority");

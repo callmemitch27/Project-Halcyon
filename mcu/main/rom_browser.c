@@ -16,6 +16,7 @@
 #include "last_game.h"
 #include "core_switch.h"
 #include "auto_state.h"
+#include "boot_resume.h"
 #include "native_state_control.h"
 
 #include <dirent.h>
@@ -898,10 +899,8 @@ static esp_err_t StartIndex(size_t Index)
     return VirtualCart_Start(Path);
 }
 
-static bool ArtPath(size_t Index, char *Path, size_t Size)
+static bool ArtFor(const char *Rom, char *Path, size_t Size)
 {
-    char Rom[kPathSize];
-    if (!RomPath(Index,Rom,sizeof(Rom))) return false;
     if (CartStore_IsCartPath(Rom)) {
         /* Cart games, and the cart's own game ("/cart/.cartridge/<name>"): art copied off the cartridge. */
         const char *pName = CartStore_IsOwnGamePath(Rom) ? Rom + sizeof(CART_STORE_OWN_ROOT) : Rom + sizeof(CART_STORE_ROOT);
@@ -913,12 +912,30 @@ static bool ArtPath(size_t Index, char *Path, size_t Size)
     return Length >= 0 && (size_t)Length < Size;
 }
 
+static bool ArtPath(size_t Index, char *Path, size_t Size)
+{
+    char Rom[kPathSize];
+    return RomPath(Index,Rom,sizeof(Rom)) && ArtFor(Rom,Path,Size);
+}
+
 static bool VideoPath(size_t Index, char *Path, size_t Size)
 {
     char Rom[kPathSize];
     if (!RomPath(Index,Rom,sizeof(Rom)) || strncmp(Rom,RomDirectory,strlen(RomDirectory))) return false;
     const int Length = snprintf(Path, Size, "/sdcard/CHROMAGIC/VIDEO%s.cmv", Rom+strlen(RomDirectory));
     return Length >= 0 && (size_t)Length < Size;
+}
+
+/* From a system's folder name; most games' file types are the same. */
+static RomPlatform_t PlatformNamed(const char *Name, size_t Length)
+{
+    static const struct { const char *Name; RomPlatform_t Platform; } kAll[] = {
+        {"GB", kRomPlatformGB}, {"GBC", kRomPlatformGBC}, {"GG", kRomPlatformGG}, {"SMS", kRomPlatformSMS},
+        {"NES", kRomPlatformNES}, {"LYNX", kRomPlatformLynx}, {"SG", kRomPlatformSG},
+    };
+    for (unsigned I = 0; I < sizeof(kAll) / sizeof(kAll[0]); ++I)
+        if (Length == strlen(kAll[I].Name) && !strncasecmp(Name, kAll[I].Name, Length)) return kAll[I].Platform;
+    return kRomPlatformUnknown;
 }
 
 static RomPlatform_t FolderPlatform(size_t Index)
@@ -929,14 +946,7 @@ static RomPlatform_t FolderPlatform(size_t Index)
     /* Use the top-level system, so every range/nested folder inherits it. */
     const char *Name = AtRoot() ? Catalog.pEntries[Index].pName : CurrentDirectory + strlen(RomDirectory) + 1;
     const size_t Length = strcspn(Name, "/");
-    if (Length == 2 && strncasecmp(Name, "GB", 2) == 0) return kRomPlatformGB;
-    if (Length == 3 && strncasecmp(Name, "GBC", 3) == 0) return kRomPlatformGBC;
-    if (Length == 2 && strncasecmp(Name, "GG", 2) == 0) return kRomPlatformGG;
-    if (Length == 3 && strncasecmp(Name, "SMS", 3) == 0) return kRomPlatformSMS;
-    if (Length == 3 && strncasecmp(Name, "NES", 3) == 0) return kRomPlatformNES;
-    if (Length == 4 && strncasecmp(Name, "LYNX", 4) == 0) return kRomPlatformLynx;
-    if (Length == 2 && strncasecmp(Name, "SG", 2) == 0) return kRomPlatformSG;
-    return kRomPlatformUnknown;
+    return PlatformNamed(Name, Length);
 }
 
 static esp_err_t CheatMenu(CheatAction_t Action, size_t Index, CheatView_t *View)
@@ -1448,6 +1458,20 @@ static esp_err_t ContinueAuto(void)
  * game leaves the core with nothing to run and the screen froze (Lynx, as with
  * Wi-Fi Files on 2026-11-18, and from the quick sheet's Quit). There, switching
  * game (a core reload) is the way out; Quit is offered on the other cores. */
+static bool LastGameArt(char *Path, size_t Size, RomPlatform_t *Platform)
+{
+    char Rom[LAST_GAME_PATH_SIZE];
+    *Platform = kRomPlatformUnknown;
+    if (LastGame_Read(Rom) != ESP_OK) return false;
+    const size_t Root = strlen(RomDirectory);
+    if (!strncmp(Rom, RomDirectory, Root)) *Platform = PlatformNamed(Rom + Root + 1, strcspn(Rom + Root + 1, "/"));
+    const char *Type = strrchr(Rom, '.');
+    if (*Platform == kRomPlatformUnknown && Type)
+        *Platform = !strcasecmp(Type, ".lnx") || !strcasecmp(Type, ".lyx") || !strcasecmp(Type, ".o") ? kRomPlatformLynx
+                  : PlatformNamed(Type + 1, strlen(Type + 1));
+    return ArtFor(Rom, Path, Size);
+}
+
 static bool CanStopGame(void) { return !CoreSwitch_HasCartStub(); }
 
 static esp_err_t StopGame(void)
@@ -1476,6 +1500,7 @@ static const RomBrowserDataSource_t Source = {
     .SetView = SetView, .IsFavorite = IsFavorite, .ToggleFavorite = ToggleFavorite,
     .LastGame = LastGameTitle, .Continue = ContinueLast, .ContinueAuto = ContinueAuto, .Resume = ResumeGame,
     .StopGame = StopGame, .CanStop = CanStopGame, .ActiveCheats = ActiveCheats,
+    .LastGameArt = LastGameArt, .Running = VirtualCart_IsActive, .CartridgePlaying = BootResume_CartridgePlaying,
     .NamesWanted = NamesWanted, .LoadNames = LoadNames, .TakeNames = TakeNames, .JumpLetter = JumpLetter,
 };
 

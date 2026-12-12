@@ -150,19 +150,22 @@ static void RequestArt(const char *Path, uint32_t Token)
     xTaskNotifyGive(Worker.Task);
 }
 
-static bool CopyArt(uint32_t Token, uint8_t *Pixels, bool *Valid)
+static bool TakeArt(uint32_t Token, uint8_t *Pixels, uint16_t *Half, bool *Valid)
 {
     portENTER_CRITICAL(&Lock);
     const bool Ready = Worker.ArtReady && Worker.ArtToken == Token;
     if (Ready) { Worker.Copying = true; *Valid = Worker.ArtValid; }
     portEXIT_CRITICAL(&Lock);
     if (!Ready) return false;
-    if (*Valid) Preview_CopyWords(Pixels, Worker.Pixels);
+    if (*Valid && Half) Preview_Half(Half, Worker.Pixels);
+    else if (*Valid) Preview_CopyWords(Pixels, Worker.Pixels);
     portENTER_CRITICAL(&Lock);
     Worker.Copying = Worker.ArtReady = false;
     portEXIT_CRITICAL(&Lock);
     return true;
 }
+static bool CopyArt(uint32_t Token, uint8_t *Pixels, bool *Valid) { return TakeArt(Token, Pixels, NULL, Valid); }
+static bool CopyArtHalf(uint32_t Token, uint16_t *Pixels, bool *Valid) { return TakeArt(Token, NULL, Pixels, Valid); }
 
 static void RequestVideo(const char *Path, uint32_t Token)
 {
@@ -443,7 +446,7 @@ esp_err_t RomBrowserWorker_Init(void)
         return ESP_ERR_NO_MEM;
     static const RomBrowserAsync_t Backend = {
         .Begin = Begin, .Poll = Poll, .Cancel = Cancel,
-        .RequestArt = RequestArt, .CopyArt = CopyArt,
+        .RequestArt = RequestArt, .CopyArt = CopyArt, .CopyArtHalf = CopyArtHalf,
         .RequestVideo = RequestVideo, .CopyVideo = CopyVideo, .RequestBadge = RequestBadge, .CopyBadge = CopyBadge,
         .BeginView = BeginView, .RequestNames = RequestNames,
     };

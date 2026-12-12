@@ -37,6 +37,20 @@ void Preview_CopyWords(uint8_t *Out, const uint8_t *Pixels) {
     const volatile uint32_t *In=(const volatile uint32_t *)Pixels;
     for (unsigned I=0;I<PREVIEW_BYTES/4;++I) O[I]=In[I];
 }
+void Preview_Half(uint16_t *Out, const uint8_t *Pixels) {
+    const volatile uint32_t *In=(const volatile uint32_t *)Pixels;
+    for (unsigned Y=0;Y<PREVIEW_HEIGHT;Y+=2,In+=PREVIEW_WIDTH/2)
+        for (unsigned X=0;X<PREVIEW_WIDTH/2;++X,++In) {
+            const uint32_t Pair[2]={In[0],In[PREVIEW_WIDTH/2]};
+            unsigned R=2,G=2,B=2;
+            for (unsigned I=0;I<4;++I) {
+                const unsigned P=Pair[I/2]>>(I%2*16)&0xffffu;
+                R+=P>>11; G+=P>>5&63; B+=P&31;
+            }
+            const unsigned P=(R/4)<<11|(G/4)<<5|B/4;
+            *Out++=(uint16_t)(P==0xf81fu?0xf81eu:P);
+        }
+}
 bool VideoPreview_Open(VideoPreview_t *V, FILE *F) {
     uint8_t H[PREVIEW_HEADER_BYTES];
     *V=(VideoPreview_t){0};

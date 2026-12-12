@@ -65,6 +65,8 @@ esp_err_t AutoState_Save(void) { ++AutoSaves; snprintf(AutoSaved, sizeof(AutoSav
 bool AutoState_Has(const char *Path) { return Path && AutoSaved[0] && !strcmp(Path, AutoSaved); }
 esp_err_t AutoState_SetPendingLoad(const char *Path) { snprintf(AutoPending, sizeof(AutoPending), "%s", Path); return ESP_OK; }
 void AutoState_ClearPendingLoad(void) { AutoPending[0] = '\0'; }
+static bool CartPlaying;
+bool BootResume_CartridgePlaying(void) { return CartPlaying; }
 static void TestContinue(void) {
     char Title[64]; bool Running = true; CheatView_t View;
     LastPath[0] = ActivePath[0] = '\0';
@@ -98,6 +100,23 @@ static void TestContinue(void) {
     assert(Source.LastGame(Title, sizeof(Title), &Running, &Auto) && !Auto);
     assert(Source.ContinueAuto() == ESP_ERR_NOT_FOUND);
     ActivePath[0] = '\0'; AutoPending[0] = '\0';
+    /* Home's cover and system name for it, and whether a game runs. */
+    char Art[320]; RomPlatform_t Platform;
+    strcpy(LastPath, ROM_BROWSER_ROOT "/GBC/0-F/Delta.gbc");
+    assert(Source.LastGameArt(Art, sizeof(Art), &Platform) && Platform == kRomPlatformGBC);
+    assert(!strcmp(Art, "/sdcard/CHROMAGIC/ART/GBC/0-F/Delta.gbc.cma"));
+    strcpy(LastPath, ROM_BROWSER_ROOT "/My games/Delta.NES");   /* own folders: by file type */
+    assert(Source.LastGameArt(Art, sizeof(Art), &Platform) && Platform == kRomPlatformNES);
+    strcpy(LastPath, ROM_BROWSER_ROOT "/Delta.lyx");
+    assert(Source.LastGameArt(Art, sizeof(Art), &Platform) && Platform == kRomPlatformLynx);
+    strcpy(LastPath, "/cart/Sonic.gg");
+    assert(Source.LastGameArt(Art, sizeof(Art), &Platform) && Platform == kRomPlatformGG && strstr(Art, "/Sonic.gg.cma"));
+    strcpy(LastPath, "/other/Game.bin");
+    assert(!Source.LastGameArt(Art, sizeof(Art), &Platform) && Platform == kRomPlatformUnknown);
+    LastPath[0] = '\0';
+    assert(!Source.LastGameArt(Art, sizeof(Art), &Platform));
+    assert(!Source.Running()); strcpy(ActivePath, "/cart/Sonic.gg"); assert(Source.Running()); ActivePath[0] = '\0';
+    CartPlaying = true; assert(Source.CartridgePlaying()); CartPlaying = false; assert(!Source.CartridgePlaying());
     assert(Source.StopGame() == ESP_OK && Stops == 1);
     assert(Source.ActiveCheats(&View) == ESP_ERR_INVALID_STATE);
     LastPath[0] = '\0';
