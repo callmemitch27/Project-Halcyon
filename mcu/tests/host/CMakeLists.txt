@@ -31,7 +31,7 @@ target_link_libraries(ui_test PRIVATE lvgl_host m)
 add_test(NAME ui_screens COMMAND ui_test)
 set(OSD "${FW_ROOT}/components/osd")
 set(SETTINGS_PARTS
-  "${OSD}/screens/settings_ui.c" "${OSD}/screens/settings_table.c" "${OSD}/screens/palette_ui.c" "${OSD}/screens/info_ui.c"
+  "${OSD}/screens/settings_ui.c" "${OSD}/screens/settings_table.c" "${OSD}/screens/palette_ui.c"
   "${OSD}/controls/dpad_ctl.c" "${OSD}/palette/palette.c" "${OSD}/palette/style.c" "${OSD}/palette/custom_palettes.c" "${OSD}/palette/gbc_color_temp.c"
   "${OSD}/display/frameblend.c" "${OSD}/display/color_correct_usb.c" "${OSD}/display/low_batt_icon_ctl.c" "${OSD}/display/screen_transit_ctl.c"
   "${OSD}/display/lynx_stretch.c" "${OSD}/display/menu_theme_ctl.c" "${OSD}/status/brightness.c" "${OSD}/status/fw.c" "${OSD}/system/silent.c"
@@ -59,7 +59,7 @@ add_executable(ui_wifi_test ui_wifi_test.c ${UI_PARTS})
 target_compile_definitions(ui_wifi_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
 target_link_libraries(ui_wifi_test PRIVATE lvgl_host m)
 add_test(NAME ui_wifi COMMAND ui_wifi_test)
-add_executable(ui_menu_test ui_menu_test.c ${UI_PARTS} ${SETTINGS_PARTS} "${OSD}/screens/wifi_files_ui.c" "${OSD}/screens/cart_backup_ui.c"
+add_executable(ui_menu_test ui_menu_test.c ${UI_PARTS} ${SETTINGS_PARTS} "${OSD}/screens/info_ui.c" "${OSD}/screens/wifi_files_ui.c" "${OSD}/screens/cart_backup_ui.c"
   "${OSD}/osd.c" "${OSD}/osd_default.c" "${FW_ROOT}/components/button/button.c"
   "${OSD}/screens/home_ui.c" "${OSD}/screens/games_ui.c" "${OSD}/screens/find_ui.c" "${OSD}/screens/cheats_ui.c" "${OSD}/screens/loading_ui.c" "${OSD}/screens/cover.c" "${OSD}/screens/library_counts.c"
   "${OSD}/system/rom_browser_link.c" "${OSD}/system/rom_browser_scroll.c" "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c" "${OSD}/screens/quick_menu_ui.c" "${OSD}/screens/states_ui.c" "${OSD}/system/native_state_ui.c" "${OSD}/system/fast_forward_ui.c")

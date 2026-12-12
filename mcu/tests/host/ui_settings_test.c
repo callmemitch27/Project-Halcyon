@@ -19,6 +19,9 @@
 #include "settings_ui.h"
 #include "style.h"
 
+#include "../../components/osd/screens/info_ui.c"
+
+static uint8_t ShortcutSlot;
 static bool Visible, Playing, WifiOn, ShortcutsOn = true, SerialThere = true;
 static int SavedKey = -1;
 static uint32_t Saved;
@@ -32,7 +35,7 @@ MutexResult_t Mutex_Give(MutexKey_t Key) { (void)Key; return kMutexResult_Ok; }
 OSD_Result_t Settings_Update(const SettingKey_t Key, const uint32_t Value) { SavedKey = Key; Saved = Value; Touched[Key] = true; return kOSD_Result_Ok; }
 OSD_Result_t Settings_Commit(void) { return kOSD_Result_Ok; }
 bool WifiFilesUI_IsBusy(void) { return WifiOn; }
-void NativeStateUI_ReadView(NativeStateView *View) { *View = (NativeStateView){.Available = true, .Shortcuts = ShortcutsOn}; }
+void NativeStateUI_ReadView(NativeStateView *View) { *View = (NativeStateView){.Available = true, .Shortcuts = ShortcutsOn, .Slot = ShortcutSlot}; }
 void NativeStateUI_SetShortcuts(bool On) { ShortcutsOn = On; }
 static const UiScreen_t OldStub = {.StockAccent = kMenuAccent_System};
 static void PaintStub(UiPaint_t *P) { UiPaint_Title(P, "Old", false); }
@@ -175,7 +178,7 @@ static void TestPalette(void)
 static void TestEverythingIsThere(void)
 {
     for (unsigned I = 0; I < kNumSettingKeys; ++I) assert(Touched[I] || I == kSettingKey_ColorCorrectLCD);
-    GoTo(OpenPage("Controls"), "Button shortcuts"); Press(kButton_A); assert(UiNav_Current() == &InfoUI_Shortcuts); Picture("shortcuts");
+    GoTo(OpenPage("Controls"), "Button shortcuts"); Press(kButton_A); assert(UiNav_Current() == &InfoUI_Shortcuts); UiRow_t Keys; GetShortcut(2, &Keys); assert(!strcmp(Keys.Name, "Save slot 1")); ShortcutSlot = 2; GetShortcut(2, &Keys); assert(!strcmp(Keys.Name, "Save slot 2")); GetShortcut(3, &Keys); assert(!strcmp(Keys.Name, "Load slot 2")); Picture("shortcuts");
     Press(kButton_B); (void)OpenPage("About"); assert(UiNav_Current() == &InfoUI_About); Picture("about");
     /* All eight pages fit one screen, and each page's rows and note stay above the hint bar. */
     assert(SettingPageCount == 8);

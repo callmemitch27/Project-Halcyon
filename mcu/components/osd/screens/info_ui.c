@@ -2,6 +2,7 @@
 
 #include "fw.h"
 #include "menu_theme.h"
+#include "native_state_ui.h"
 #include "serial_num.h"
 
 LV_IMG_DECLARE(img_halcyon_emblem);
@@ -14,10 +15,14 @@ static const UiHint_t Back[] = {{"B", "Back"}};
 static void GetShortcut(unsigned Index, UiRow_t *Row)
 {
     static const UiRow_t Rows[] = {
-        {"Brightness", "Menu + Left/Right"}, {"Colours", "Menu + Up/Down"}, {"Save state", "Menu + Select"},
-        {"Load state", "Menu + Start"}, {"2\xC3\x97 speed", "Hold Menu + B"},
+        {"Brightness", "Menu + Left/Right"}, {"Colours", "Menu + Up/Down"}, {"Save slot 1", "Menu + Select"},
+        {"Load slot 1", "Menu + Start"}, {"2\xC3\x97 speed", "Hold Menu + B"},
     };
     *Row = Rows[Index];
+    /* The shortcuts use the slot saved or loaded last. */
+    NativeStateView View;
+    NativeStateUI_ReadView(&View);
+    if (View.Slot == 2 && (Index == 2 || Index == 3)) Row->Name = Index == 2 ? "Save slot 2" : "Load slot 2";
 }
 static void ShortcutsPaint(UiPaint_t *P)
 {
