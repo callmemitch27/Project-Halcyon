@@ -726,7 +726,7 @@ Cleanup:
         esp_err_t Release = PCBackup_EndWireless();
         if (Release != ESP_OK) { Result = Release; Failure = "MODE EXIT FAILED"; }
     }
-    printf("WIFI_FILES stopped error=%s\n", esp_err_to_name(Result));
+    printf("WIFI_FILES stopped error=%s heap8=%u\n", esp_err_to_name(Result), (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
     portENTER_CRITICAL(&Lock);
     memset(&Status, 0, sizeof(Status));
     snprintf(Status.Message, sizeof(Status.Message), "%s", Result == ESP_OK && strcmp(Failure, "IDLE: WI-FI STOPPED") ? "WI-FI OFF" : Failure);
