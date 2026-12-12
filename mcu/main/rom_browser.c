@@ -832,6 +832,13 @@ static esp_err_t ParentDirectory(size_t *pCount, size_t *pSelected)
 }
 
 static void SaveAutoBeforeSwitch(void);
+static esp_err_t StartPath(const char *pPath)
+{
+    const esp_err_t Result = VirtualCart_Start(pPath);
+    if (Result == ESP_OK) BootResume_GameStarted();
+    return Result;
+}
+
 static esp_err_t StartRom(const char *pName)
 {
     printf("ROM_BROWSER_LOAD name=\"%s\"\n", pName != NULL ? pName : "");
@@ -841,7 +848,7 @@ static esp_err_t StartRom(const char *pName)
     const int Length = snprintf(Path, sizeof(Path), "%s/%s", CartView ? CART_STORE_ROOT : CurrentDirectory, pName);
     if (Length < 0 || Length + kSavePathReserve >= (int)sizeof(Path)) return ESP_ERR_INVALID_SIZE;
     SaveAutoBeforeSwitch();
-    return VirtualCart_Start(Path);
+    return StartPath(Path);
 }
 
 esp_err_t RomBrowser_CloseMenu(void)
@@ -896,7 +903,7 @@ static esp_err_t StartIndex(size_t Index)
     char Path[kPathSize];
     if (!RomPath(Index,Path,sizeof(Path))) return ESP_ERR_INVALID_ARG;
     SaveAutoBeforeSwitch();
-    return VirtualCart_Start(Path);
+    return StartPath(Path);
 }
 
 static bool ArtFor(const char *Rom, char *Path, size_t Size)
@@ -1436,7 +1443,7 @@ static esp_err_t ContinueLast(void)
     esp_err_t Result = LastGame_Read(Path);
     if (Result != ESP_OK) return ESP_ERR_NOT_FOUND;
     printf("ROM_BROWSER_CONTINUE path=\"%s\"\n", Path);
-    return VirtualCart_Start(Path);
+    return StartPath(Path);
 }
 
 /* Start on the Continue card: the last game, then its slot A once it runs
@@ -1449,7 +1456,7 @@ static esp_err_t ContinueAuto(void)
     if (!AutoState_Has(Path)) return ESP_ERR_NOT_FOUND;
     printf("ROM_BROWSER_CONTINUE_AUTO path=\"%s\"\n", Path);
     esp_err_t Result = AutoState_SetPendingLoad(Path);
-    if (Result == ESP_OK) Result = VirtualCart_Start(Path);
+    if (Result == ESP_OK) Result = StartPath(Path);
     if (Result != ESP_OK) AutoState_ClearPendingLoad();
     return Result;
 }

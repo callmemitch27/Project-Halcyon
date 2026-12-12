@@ -163,6 +163,8 @@ bool BootResume_CartridgePlaying(void)
     return PlaysCartridge;
 }
 
+void BootResume_GameStarted(void) { PlaysCartridge = false; }
+
 bool BootResume_TakeHeldCartridge(void)
 {
     const bool Held = HeldForIntro;

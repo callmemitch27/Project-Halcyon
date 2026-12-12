@@ -1,6 +1,7 @@
 #include "gg_cheats.h"
 #include "lynx_step.h"
 #include "core_switch.h"
+#include "boot_resume.h"
 #include "virtual_cart.h"
 #include "native_state_control.h"
 #include "gg_rom.h"
@@ -3387,6 +3388,7 @@ static int LoadCommand(int argc, char **argv)
         return 1;
     }
     const esp_err_t Result = VirtualCart_Start(argv[1]);
+    if (Result == ESP_OK) BootResume_GameStarted();
     printf("VIRTUAL_CART_LAUNCH=%s error=%s\n",
            Result == ESP_OK ? "PASS" : "FAIL", esp_err_to_name(Result));
     return Result == ESP_OK ? 0 : 1;

@@ -313,6 +313,8 @@ int main(void) {
     assert(BootResume_CartridgePlaying()); Busy=true; assert(!BootResume_CartridgePlaying());
     Busy=false; assert(!BootResume_CartridgePlaying());
     Reset(); Present=true; Run(); Active=true; assert(!BootResume_CartridgePlaying()); Active=false; assert(!BootResume_CartridgePlaying());
+    /* Started from the menu, and over before the menu asked. */
+    Reset(); Present=true; Run(); BootResume_GameStarted(); assert(!BootResume_CartridgePlaying());
     Reset(); StartUpMenu=true; Present=true; Run(); assert(MenuOpens==1 && BootResume_CartridgePlaying());
     Reset(); Run(); Active=false; assert(!BootResume_CartridgePlaying());
     Reset(); InsertAt=2; Run(); assert(!Starts && BootResume_CartridgePlaying());   /* put in late */

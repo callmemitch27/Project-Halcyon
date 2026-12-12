@@ -67,6 +67,7 @@ esp_err_t AutoState_SetPendingLoad(const char *Path) { snprintf(AutoPending, siz
 void AutoState_ClearPendingLoad(void) { AutoPending[0] = '\0'; }
 static bool CartPlaying;
 bool BootResume_CartridgePlaying(void) { return CartPlaying; }
+void BootResume_GameStarted(void) { CartPlaying = false; }
 static void TestContinue(void) {
     char Title[64]; bool Running = true; CheatView_t View;
     LastPath[0] = ActivePath[0] = '\0';
@@ -76,7 +77,9 @@ static void TestContinue(void) {
     strcpy(LastPath, "/sdcard/CHROMAGIC/BACKUPS/GB/Alpha (USA).gb");
     assert(Source.LastGame(Title, sizeof(Title), &Running, NULL) && !Running && strcasestr(Title, "alpha"));
     unsigned Before = Starts;
+    CartPlaying = true;   /* ends as soon as a game is started, whether or not the load works */
     assert(Source.Continue() == ESP_OK && Starts == Before + 1 && !strcmp(StartedPath, LastPath));
+    assert(!CartPlaying);
     /* A game running: the card names it, and Continue goes back to it without a restart. */
     strcpy(ActivePath, "/sdcard/CHROMAGIC/BACKUPS/GB/Beta.gb");
     assert(Source.LastGame(Title, sizeof(Title), &Running, NULL) && Running && strcasestr(Title, "beta"));
@@ -95,7 +98,8 @@ static void TestContinue(void) {
     strcpy(LastPath, AutoSaved);
     assert(Source.LastGame(Title, sizeof(Title), &Running, &Auto) && Auto && !Running);
     Before = Starts;
-    assert(Source.ContinueAuto() == ESP_OK && Starts == Before + 1 && !strcmp(AutoPending, AutoSaved));
+    CartPlaying = true;
+    assert(Source.ContinueAuto() == ESP_OK && !CartPlaying && Starts == Before + 1 && !strcmp(AutoPending, AutoSaved));
     strcpy(LastPath, "/sdcard/CHROMAGIC/BACKUPS/GB/Alpha (USA).gb");
     assert(Source.LastGame(Title, sizeof(Title), &Running, &Auto) && !Auto);
     assert(Source.ContinueAuto() == ESP_ERR_NOT_FOUND);
@@ -164,7 +168,8 @@ static void TestViewsAndFavorites(void) {
     Row(0, "Alpha (USA).gb", false); Row(1, "Beta (USA).gb", false); Row(2, "Delta.gb", false); Row(3, "Gamma (Japan).gb", false);
     assert(Source.RomPath(2, Path, sizeof(Path)) && !strcmp(Path, ROM_BROWSER_ROOT "/GB/Sub/Delta.gb"));
     assert(Source.SetView(kRomFilterAll, kRomSortName, "del", 2, &Count, &Selected) == ESP_OK && Count == 1 && Selected == 0);
-    assert(Source.StartIndex(0) == ESP_OK && !strcmp(StartedPath, ROM_BROWSER_ROOT "/GB/Sub/Delta.gb"));
+    CartPlaying = true;
+    assert(Source.StartIndex(0) == ESP_OK && !CartPlaying && !strcmp(StartedPath, ROM_BROWSER_ROOT "/GB/Sub/Delta.gb"));
     /* A favourite in a subfolder shows under the Favourites filter of the system folder. */
     assert(Source.ToggleFavorite(0) == ESP_OK);
     assert(Source.SetView(kRomFilterFavorites, kRomSortName, "", 0, &Count, &Selected) == ESP_OK && Count == 1);
