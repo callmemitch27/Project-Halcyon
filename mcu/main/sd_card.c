@@ -16,6 +16,8 @@
 #include "sdmmc_cmd.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "esp_timer.h"
 
 #include <errno.h>
 #include <stdbool.h>
@@ -57,9 +59,61 @@ static bool CardResponded;
 static int LastCommand;
 static esp_err_t LastCommandError;
 
+/* ESP-IDF 5.3 ends a block write as soon as the card's R1 status has
+ * READY_FOR_DATA, but some cards set that bit while still in the programming
+ * state (state 7). The next read or write is then refused and times out: a
+ * cartridge backup or file upload failed with CMD17 response 0x00000f00 on a
+ * card that reads the same sector at once in a computer. So before the next
+ * data command after a write, ask the card with CMD13 until it is back in the
+ * transfer state. */
+enum {
+    kCmdSelectCard = 7, kCmdSendStatus = 13, kStateTransfer = 4,
+    kProgramWaitUs = 2000 * 1000, kProgramBusyPolls = 8,
+};
+static uint32_t CardAddress;      /* CMD7's argument, the RCA << 16, as CMD13 needs it */
+static bool MayBeProgramming;     /* a write went out since the card was last seen idle */
+
+static bool IsDataCommand(int Opcode) { return Opcode == 17 || Opcode == 18 || Opcode == 24 || Opcode == 25; }
+static bool IsWriteCommand(int Opcode) { return Opcode == 24 || Opcode == 25; }
+
+static esp_err_t WaitUntilProgrammed(int Slot)
+{
+    const int64_t Start = esp_timer_get_time();
+    for (unsigned Polls = 0;; ++Polls)
+    {
+        sdmmc_command_t Status = {
+            .opcode = kCmdSendStatus, .arg = CardAddress, .flags = SCF_CMD_AC | SCF_RSP_R1, .timeout_ms = 100,
+        };
+        esp_err_t Result = sdmmc_host_do_transaction(Slot, &Status);
+        if (Result == ESP_OK) Result = Status.error;
+        if (Result != ESP_OK) return Result;
+        const unsigned State = (Status.response[0] >> 9) & 0xf;
+        if (State == kStateTransfer) return ESP_OK;
+        if (esp_timer_get_time() - Start > kProgramWaitUs)
+        {
+            printf("SDMMC_BUSY_TIMEOUT state=%u resp=%08lx\n", State, (unsigned long)Status.response[0]);
+            return ESP_ERR_TIMEOUT;
+        }
+        if (Polls >= kProgramBusyPolls) vTaskDelay(1);
+    }
+}
+
 static esp_err_t MountTransaction(int Slot, sdmmc_command_t *Command)
 {
+    if (Command->opcode == kCmdSelectCard && Command->arg != 0) CardAddress = Command->arg;
+    if (MayBeProgramming && IsDataCommand(Command->opcode))
+    {
+        const esp_err_t Wait = WaitUntilProgrammed(Slot);
+        if (Wait != ESP_OK)
+        {
+            LastCommand = kCmdSendStatus;
+            LastCommandError = Wait;
+            return Wait;
+        }
+        MayBeProgramming = false;
+    }
     const esp_err_t Result = sdmmc_host_do_transaction(Slot, Command);
+    if (IsWriteCommand(Command->opcode)) MayBeProgramming = true;
     LastCommand = Command->opcode;
     LastCommandError = Result == ESP_OK ? Command->error : Result;
     if (LastCommandError == ESP_OK && (Command->flags & SCF_RSP_PRESENT))
@@ -221,6 +275,8 @@ static esp_err_t Mount(sdmmc_card_t **const ppCard, bool Preview, bool AllowStor
     sdmmc_host_t Host = SDMMC_HOST_DEFAULT();
     Host.do_transaction = MountTransaction;
     CardResponded = false;
+    MayBeProgramming = false;
+    CardAddress = 0;
     LastCommand = -1;
     LastCommandError = ESP_OK;
     sdmmc_slot_config_t Slot = SDMMC_SLOT_CONFIG_DEFAULT();

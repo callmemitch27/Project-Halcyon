@@ -2,6 +2,10 @@
 
 Every change against the base, newest first. Base: Magic Trick `2ab9774c6d631f43ab5c763e54584b68abb9746b` (2026-12-05), itself based on ChroMagic and ModRetro's Chromatic MCU and FPGA releases. Upstream source pins are in `SOURCE_SNAPSHOT.json`.
 
+## 2026-12-12
+
+- **SD card: wait for the card to finish writing (MCU).** Cartridge backups, Wi-Fi uploads and USB uploads could fail on some SD cards with an I/O error: after a write, ESP-IDF 5.3 continues once the card's status has READY_FOR_DATA, but some cards set that bit while still programming (state 7), and refuse the next read. Seen as `SDMMC_ERR cmd=17 ... ESP_ERR_TIMEOUT resp=00000f00` on a card whose sector 8825 reads at once in a computer. `mcu/main/sd_card.c` now asks the card for its status (CMD13) before the next read or write after a write, until it is back in the transfer state (up to 2 s, then a timeout error with `SDMMC_BUSY_TIMEOUT`). Covered by `sd_mount_test`. Not yet tested on hardware.
+
 ## 2026-12-11
 
 - **Version 0.2.0.** The MCU firmware is `halcyon-0.2.0` (Status shows Halcyon 0.2.0, PC apps read `Halcyon 0.2.0 (ChroMagic)`) and the installer is Project Halcyon 0.2.0. `installer/firmware/halcyon-0.2.0-mcu.bin` is rebuilt from main (d3c352e) with ESP-IDF v5.3 and pinned in `installer/core.py`; the FPGA cores are unchanged. Minor version because fast forward is a new feature. The README opens with a short list of what Halcyon adds, fast forward first. `installer/tests/test_halcyon_mcu.py` now reads the version from `core.RELEASE`.
