@@ -70,9 +70,55 @@ int xSemaphoreTake(SemaphoreHandle_t p, TickType_t wait) {
     p->held = 1; return pdTRUE;
 }
 int xSemaphoreGive(SemaphoreHandle_t p) { assert(p->held); p->held = 0; return pdTRUE; }
+/* A card that stays in the programming state (7) for BusyPolls status
+ * requests after each write, or for ever with StuckBusy. */
+static bool Scripted, StuckBusy;
+static int BusyPolls, BusyLeft, Ops[64], OpCount, LastOp;
+static uint32_t StatusArg;
+static int64_t Now;
+int64_t esp_timer_get_time(void) { return Now; }
+void vTaskDelay(TickType_t t) { Now += 10000; }
 esp_err_t sdmmc_host_do_transaction(int slot, sdmmc_command_t *cmd) {
     cmd->error = CommandError;
-    return CommandResult;
+    if (!Scripted) return CommandResult;
+    LastOp = cmd->opcode; if (OpCount < 64) Ops[OpCount] = cmd->opcode; ++OpCount;
+    if (cmd->opcode == 13) {
+        StatusArg = cmd->arg;
+        const unsigned State = StuckBusy || BusyLeft > 0 ? 7 : 4;
+        if (BusyLeft > 0) --BusyLeft;
+        cmd->response[0] = (State << 9) | (1u << 8);   /* READY_FOR_DATA even while programming */
+        Now += 1000;
+        return ESP_OK;
+    }
+    /* A data command while programming is refused: no data, a timeout. */
+    if ((cmd->opcode == 17 || cmd->opcode == 24) && (StuckBusy || BusyLeft > 0)) return ESP_ERR_TIMEOUT;
+    if (cmd->opcode == 24) BusyLeft = BusyPolls;
+    return ESP_OK;
+}
+static void Send(int opcode, uint32_t arg) {
+    sdmmc_command_t c = {.opcode = opcode, .arg = arg};
+    assert(MountTransaction(1, &c) == ESP_OK);
+}
+static void TestWaitsForProgramming(void) {
+    Scripted = true; MayBeProgramming = false; CardAddress = 0;
+    Send(7, 0x12340000);                                  /* select: the RCA is kept for CMD13 */
+    OpCount = 0; Send(17, 8825);                          /* no write yet: no status polling */
+    assert(OpCount == 1 && Ops[0] == 17);
+    BusyPolls = 3; OpCount = 0;
+    Send(24, 100);                                        /* write; the card programs for 3 polls */
+    Send(17, 8825);                                       /* waits, then reads */
+    assert(OpCount == 6 && Ops[0] == 24 && Ops[1] == 13 && Ops[4] == 13 && Ops[5] == 17);
+    assert(StatusArg == 0x12340000);
+    OpCount = 0; Send(17, 8826);                          /* idle seen: no more polling */
+    assert(OpCount == 1);
+    /* A card that never finishes: the read fails with a timeout instead of hanging. */
+    BusyPolls = 0; OpCount = 0;
+    Send(24, 101);
+    StuckBusy = true;
+    sdmmc_command_t Read = {.opcode = 17, .arg = 8825};
+    assert(MountTransaction(1, &Read) == ESP_ERR_TIMEOUT);
+    assert(LastOp == 13 && OpCount > 3 && OpCount < 4000 && LastCommand == 13 && LastCommandError == ESP_ERR_TIMEOUT);
+    StuckBusy = false; Scripted = false; MayBeProgramming = false;
 }
 esp_err_t esp_vfs_fat_sdmmc_mount(const char *path, const sdmmc_host_t *host,
     const sdmmc_slot_config_t *slot, const esp_vfs_fat_sdmmc_mount_config_t *config,
@@ -90,6 +136,7 @@ void sdmmc_card_print_info(FILE *f, const sdmmc_card_t *card) {}
 int esp_console_cmd_register(const esp_console_cmd_t *c) { return ESP_OK; }
 int main(void) {
     (void)remove("sd_mount_test.marker");
+    TestWaitsForProgramming();
     sdmmc_card_t *card;
     MountResult = ESP_ERR_TIMEOUT;
     assert(SDCard_Mount(&card) == ESP_ERR_NOT_FOUND && card == NULL);
