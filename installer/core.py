@@ -7,7 +7,7 @@ RELEASE = 'halcyon-0.2.1'          # MCU firmware this installer installs
 INSTALLER_VERSION = '0.2.1'
 FIRMWARE_DIR = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'firmware'
 IMAGES = {
-    'mcu': ('halcyon-0.2.1-mcu.bin', '7c43ddb92923f9b71f5cc8ae330d87723640715238f4813871df3be6deaeecb9'),
+    'mcu': ('halcyon-0.2.1-mcu.bin', '4ef3ae4c368ce229e2c6c26eedcd367d0aff8af208939e86e7a5072eeca1e256'),
     'table_three_systems': ('partition-table-three-systems.bin', '20e934b5a603f40f0851baf5e5037dd36f9f1c4c2f413f6ca47757de986203a6'),
     'table_stock': ('partition-table-stock.bin', '7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820'),
     'fpga_gb': ('magic-trick-gb-gbc.fs', '5750b2333752a37062ea6aab04f11d8848cf4ec86ee80955d0f6230d65004919'),
