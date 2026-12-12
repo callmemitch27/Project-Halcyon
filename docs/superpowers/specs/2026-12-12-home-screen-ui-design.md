@@ -123,7 +123,7 @@ Title, game name, progress bar and percentage. Errors show in plain words with A
 - Full screen. The title bar, hint bar and selected row are solid; everywhere else the running game shows through behind the text. Pixels in the see-through colour (0xF81F) are already shown as the game at a quarter of its brightness by the FPGA, so this needs no FPGA change. The game's paused or running state is the same as in 0.3.0.
 - Text over the game uses the theme's full-strength text and accent colours, never grey, except for unavailable rows. If it is hard to read over bright games on the Chromatic, text gets a dark outline.
 - Rows: Resume, 2x speed, Save state, Load state, Cheats, Quit game. All games and Full menu are gone, because Right and Left go there.
-- A on 2x speed turns it on or off. A on Save state or Load state opens the slots, with the cursor on the slot used last (Load starts on slot A when it holds a state, as now), so saving is A, A.
+- A on 2x speed steps through Off, On and Always (owner, 2026-12-13). On lasts until the game stops. Always is remembered for that game, in the settings memory by its path (up to 256 games). Nothing else in the menu changes it; saving, loading and quitting run at normal speed. A on Save state or Load state opens the slots, with the cursor on the slot used last (Load starts on slot A when it holds a state, as now), so saving is A, A.
 - Saving, results, reasons and the quit confirmation use a note line above the hints.
 - The other main menus have a solid background.
 - The library screen is not built underneath it, which is what lets the game show through and frees memory.

@@ -77,7 +77,7 @@ Optional UI renders:
 
 ```sh
 mkdir -p mcu/tests/host/evidence
-CHROMATIC_TEST_RENDER_DIR="$PWD/mcu/tests/host/evidence" mcu/build-host/osd_test
+CHROMATIC_TEST_RENDER_DIR="$PWD/mcu/tests/host/evidence" mcu/build-host/ui_games_test
 ```
 
 Generated fonts are checked in, so their generators are not required for normal builds.

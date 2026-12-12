@@ -44,7 +44,7 @@ esp_err_t VirtualCart_Start(const char *pPath) {
     ++Starts; snprintf(StartedPath, sizeof(StartedPath), "%s", pPath);
     return ESP_OK;
 }
-/* Halcyon: the last game and the running game, for Continue and the quick sheet. */
+/* Halcyon: the last game and the running game, for Continue and the quick menu. */
 static char LastPath[320], ActivePath[320];
 static unsigned Stops;
 static CoreSystem_t Core = kCoreSystem_GB;

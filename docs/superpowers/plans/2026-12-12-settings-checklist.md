@@ -24,9 +24,9 @@ Where each item and button action of the 0.3.0 menu is in stage 1 of 1.0.0, and 
 | System: SAVE STATES, Shortcuts ON/OFF | Settings, Controls, Save state shortcuts | `ui_settings_test` |
 | System: FIRMWARE | Settings, About | `ui_settings_test` |
 | System: PLAYER # | Settings, Wi-Fi & USB, Player number | `ui_settings_test` |
-| System: CART BACKUP | Settings, Cartridge backup, and the menu while a cartridge plays | `ui_legacy_test`, `ui_home_test` |
+| System: CART BACKUP | Settings, Cartridge backup, and the menu while a cartridge plays | `ui_wifi_test`, `ui_home_test` |
 | System: USB TRANSFERS | Settings, Wi-Fi & USB | `ui_settings_test` |
-| System: WI-FI | Settings, Wi-Fi & USB (the screen itself is the old one) | `ui_legacy_test` |
+| System: WI-FI | Settings, Wi-Fi & USB, Wi-Fi | `ui_wifi_test` |
 | System: START-UP | Settings, Game library | `ui_settings_test` |
 | System: SERIAL # | Settings, About | `ui_settings_test`; the case without a serial number is not tested |
 
@@ -34,9 +34,9 @@ Where each item and button action of the 0.3.0 menu is in stage 1 of 1.0.0, and 
 
 | 0.3.0 | 1.0.0 | Test |
 |---|---|---|
-| Games tab: systems, folders, letter jumps, Find & Filter, cheats, previews, loading | Games (the old screen in the new menu) | `ui_legacy_test`, `osd_test` |
-| Continue card: A starts, Start resumes slot A | Home, and still above the systems in Games | `ui_home_test`, `osd_test` |
-| Quick sheet: RESUME, 2X SPEED, SAVE and LOAD STATE, CHEATS, QUIT | Quick menu, the same actions | `ui_quick_test` |
+| Games tab: systems, folders, letter jumps, Find & Filter, cheats, previews, loading | Games, and Favourites for every system | `ui_games_test`, `rom_browser_test` |
+| Continue card: A starts, Start resumes slot A | Home | `ui_home_test` |
+| Quick sheet: RESUME, 2X SPEED, SAVE and LOAD STATE, CHEATS, QUIT | Quick menu, the same actions; 2× speed also has Always | `ui_quick_test`, `speed_test` |
 | Quick sheet: ALL GAMES | Right from the quick menu | `ui_menu_test` |
 | Quick sheet: FULL MENU | Left or Right from the quick menu | `ui_menu_test` |
 | B in the quick sheet goes back to the game | The same, and from every main menu | `ui_menu_test` |

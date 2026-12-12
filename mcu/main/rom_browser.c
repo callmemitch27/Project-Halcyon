@@ -1511,7 +1511,7 @@ static esp_err_t ToggleFavorite(size_t Index)
     return Result;
 }
 
-/* ---- Halcyon: Continue card and in-game quick sheet ---- */
+/* ---- Halcyon: Continue card and in-game quick menu ---- */
 static bool LastGameTitle(char *Title, size_t Size, bool *Running, bool *Auto)
 {
     char Path[LAST_GAME_PATH_SIZE], ActivePath[kPathSize];
@@ -1564,7 +1564,7 @@ static esp_err_t ContinueAuto(void)
 
 /* The Atari Lynx and NES cores carry a stub cartridge engine: stopping their
  * game leaves the core with nothing to run and the screen froze (Lynx, as with
- * Wi-Fi Files on 2026-11-18, and from the quick sheet's Quit). There, switching
+ * Wi-Fi Files on 2026-11-18, and from the quick menu's Quit). There, switching
  * game (a core reload) is the way out; Quit is offered on the other cores. */
 static bool LastGameArt(char *Path, size_t Size, RomPlatform_t *Platform)
 {
