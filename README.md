@@ -50,7 +50,7 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 
 **Installer**
 - **UX pass:** a redesigned interface with a cleaner home screen, automatic light and dark mode, clearer empty and error states, and text that passes contrast checks in both modes.
-- The SD card library writes a game index to the card for faster browsing in a future update.
+- Folders of more than 600 games open as one list when the card has a game index. The SD card library writes it whenever it adds or removes games. Without one, they open as letter ranges.
 - Wi-Fi box art and cheat uploads no longer stall after about 40 files.
 
 **Built, in review** (not on main yet)

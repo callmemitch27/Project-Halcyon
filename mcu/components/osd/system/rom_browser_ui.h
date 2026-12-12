@@ -45,6 +45,16 @@ typedef struct RomBrowserDataSource {
     esp_err_t (*StopGame)(void);
     bool (*CanStop)(void);         /* UI task: false where stopping a game is unsafe */
     esp_err_t (*ActiveCheats)(CheatView_t *View);
+    /* Halcyon: a big folder listed from its index keeps only the names near the
+     * selection (all optional, together). NameAt is NULL for a game whose name
+     * is not read yet. NamesWanted, TakeNames and JumpLetter run on the UI task
+     * without SD access: whether to read names around Index; put names that were
+     * read in use (*Taken); move *Index to the next or previous letter (false:
+     * not such a list). LoadNames runs on the worker. */
+    bool (*NamesWanted)(size_t Index);
+    void (*LoadNames)(size_t Index);
+    esp_err_t (*TakeNames)(bool *Taken);
+    bool (*JumpLetter)(size_t *Index, int Direction);
 } RomBrowserDataSource_t;
 
 typedef enum {
@@ -72,6 +82,8 @@ typedef struct {
     bool (*CopyBadge)(uint32_t Token, CheatBadge_t *Badge);
     /* Halcyon: apply a filter, sort and search query on the worker (may read the SD card). */
     esp_err_t (*BeginView)(RomFilter_t Filter, RomSort_t Sort, const char *Query, size_t Selected);
+    /* Halcyon: run the data source's LoadNames on the worker. */
+    void (*RequestNames)(size_t Index);
 } RomBrowserAsync_t;
 void RomBrowserUI_RegisterAsync(const RomBrowserAsync_t *Backend);
 /* Horizontal input belongs to the system picker while it has focus. */

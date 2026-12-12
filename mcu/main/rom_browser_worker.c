@@ -53,7 +53,8 @@ static struct {
     char ArtPath[320], VideoPath[320];
     bool WantVideo, VideoPending, VideoReady, VideoValid;
     uint32_t VideoToken, BadgeToken;
-    bool BadgePending, BadgeReady;
+    bool BadgePending, BadgeReady, NamesPending;
+    size_t NamesIndex;
     char BadgePath[320];
     CheatBadge_t Badge;
     /* Worker-task-only stream state. */
@@ -73,7 +74,7 @@ static esp_err_t Queue(Job_t Job)
     Worker.Job = Job;
     Worker.Pending = true;
     Worker.Done = Worker.ArtPending = Worker.ArtReady = false;
-    Worker.BadgePending = Worker.BadgeReady = false;
+    Worker.BadgePending = Worker.BadgeReady = Worker.NamesPending = false;
     Worker.WantVideo = Worker.VideoPending = Worker.VideoReady = false;
     portEXIT_CRITICAL(&Lock);
     xTaskNotifyGive(Worker.Task);
@@ -109,6 +110,14 @@ static bool Poll(RomBrowserJobResult_t *Result)
     if (Done) { *Result = Worker.Result; Worker.Done = false; }
     portEXIT_CRITICAL(&Lock);
     return Done;
+}
+
+static void RequestNames(size_t Index)
+{
+    portENTER_CRITICAL(&Lock);
+    Worker.NamesPending = true; Worker.NamesIndex = Index;
+    portEXIT_CRITICAL(&Lock);
+    xTaskNotifyGive(Worker.Task);
 }
 
 static void RequestBadge(const char *Path,uint32_t Token)
@@ -342,6 +351,19 @@ static void ProcessOne(void)
     char Path[320], BadgePath[320];
     uint32_t Generation, Token, BadgeToken;
     portENTER_CRITICAL(&Lock);
+    const bool HaveNames = !Worker.Pending && Worker.NamesPending;
+    const size_t NamesIndex = Worker.NamesIndex;
+    if (HaveNames) Worker.NamesPending = false;
+    portEXIT_CRITICAL(&Lock);
+    if (HaveNames) {
+        /* The list waits for these, so they go before any artwork. */
+        const RomBrowserDataSource_t *S = RomBrowser_GetDataSource();
+        PwrMgr_InhibitSleep();
+        CloseVideo();
+        if (S->LoadNames && PCBackupMode_GetState() != kPCBackupModeState_On) S->LoadNames(NamesIndex);
+        PwrMgr_AllowSleep();
+    }
+    portENTER_CRITICAL(&Lock);
     const bool HaveJob = Worker.Pending && !Worker.Copying;
     const bool HaveArt = !Worker.Pending && Worker.ArtPending && !Worker.Copying;
     const bool HaveBadge = !Worker.Pending && Worker.BadgePending;
@@ -423,7 +445,7 @@ esp_err_t RomBrowserWorker_Init(void)
         .Begin = Begin, .Poll = Poll, .Cancel = Cancel,
         .RequestArt = RequestArt, .CopyArt = CopyArt,
         .RequestVideo = RequestVideo, .CopyVideo = CopyVideo, .RequestBadge = RequestBadge, .CopyBadge = CopyBadge,
-        .BeginView = BeginView,
+        .BeginView = BeginView, .RequestNames = RequestNames,
     };
     RomBrowserUI_RegisterAsync(&Backend);
     return ESP_OK;
