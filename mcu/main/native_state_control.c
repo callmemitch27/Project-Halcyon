@@ -21,6 +21,10 @@ static uint32_t Session, PendingSession, ShortcutSession;
 static bool Wanted, InFlight, FromShortcut, CancelDismiss;
 static uint16_t RawButtons=0x200;
 static uint32_t DismissAt;
+enum { kCloseRetryMs = 300, kCloseTries = 3 };
+static bool CloseAsked;
+static unsigned CloseTries;
+static uint32_t ClosePulse;
 static int Setting=-1, SlotSetting=-1;
 /* Slot A resume: load slot 3 once this game is running (also after a core
  * switch's restart). AutoOp marks that load, so it does not reopen the menu. */
@@ -63,6 +67,22 @@ static void AutoStep(void) {
         portENTER_CRITICAL(&Lock);AutoOp=false;portEXIT_CRITICAL(&Lock);
     }
     if((int32_t)(Now-AutoActiveSince)>15000)AutoDone("not-ready");
+}
+void NativeStateControl_CloseMenu(void) { portENTER_CRITICAL(&Lock);CloseAsked=true;CloseTries=0;portEXIT_CRITICAL(&Lock); }
+static void CloseStep(void) {
+    const uint32_t Now=Millis();
+    portENTER_CRITICAL(&Lock);
+    const uint16_t Raw=RawButtons;const bool Asked=CloseAsked;bool Pulse=false;
+    if(Asked && (Raw&0x200))CloseAsked=false;   // closed: another pulse would reopen it
+    else if(Asked && !(Raw&0x1ff) && (!CloseTries || Now-ClosePulse>=kCloseRetryMs)){
+        if(CloseTries>=kCloseTries)CloseAsked=false;
+        else {Pulse=true;++CloseTries;ClosePulse=Now;}
+    }
+    const bool Ask=CloseAsked && CloseTries && !Pulse;const unsigned Try=CloseTries;
+    portEXIT_CRITICAL(&Lock);
+    if(Pulse){const esp_err_t R=FPGA_Tx_PulseButtons(0x100);printf("MENU_CLOSE pulse=%u result=%s\n",Try,esp_err_to_name(R));}
+    else if(Ask)FPGA_Tx_RequestButtons();   // the closed state, before any retry
+    else if(Asked && Try>=kCloseTries && !(Raw&0x200))printf("MENU_CLOSE gave_up raw=%03x\n",Raw);
 }
 static void SetShortcuts(bool Enable) { portENTER_CRITICAL(&Lock);Setting=Enable?1:0;portEXIT_CRITICAL(&Lock); }
 static void Waiting(void) { portENTER_CRITICAL(&Lock);if(InFlight)View.Phase=kStateUIWaiting;portEXIT_CRITICAL(&Lock); }
@@ -167,6 +187,7 @@ static void Step(void) {
         portEXIT_CRITICAL(&Lock);
         if(Decided)printf("NATIVE_UI dismiss close=%u raw=%03x cancel=%u t=%lu\n",Close?1u:0u,Raw,Cancel?1u:0u,(unsigned long)Millis());
         if(Close)FPGA_Tx_PulseButtons(0x100);
+        CloseStep();
 }
 static void Worker(void *Arg) {
     (void)Arg;
