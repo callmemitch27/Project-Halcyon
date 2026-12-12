@@ -3,14 +3,14 @@ import hashlib, json, os, re, struct, subprocess, sys, threading, time
 from pathlib import Path
 import fpga
 
-RELEASE = 'halcyon-0.2.1'          # MCU firmware this installer installs
-INSTALLER_VERSION = '0.2.1'
+RELEASE = 'halcyon-0.3.0'          # MCU firmware this installer installs
+INSTALLER_VERSION = '0.3.0'
 FIRMWARE_DIR = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'firmware'
 IMAGES = {
-    'mcu': ('halcyon-0.2.1-mcu.bin', '4ef3ae4c368ce229e2c6c26eedcd367d0aff8af208939e86e7a5072eeca1e256'),
+    'mcu': ('halcyon-0.3.0-mcu.bin', '9a2013ba2cfad458563980777d47e6658f21d209b9f0067e426215e319f33c64'),
     'table_three_systems': ('partition-table-three-systems.bin', '20e934b5a603f40f0851baf5e5037dd36f9f1c4c2f413f6ca47757de986203a6'),
     'table_stock': ('partition-table-stock.bin', '7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820'),
-    'fpga_gb': ('magic-trick-gb-gbc.fs', '5750b2333752a37062ea6aab04f11d8848cf4ec86ee80955d0f6230d65004919'),
+    'fpga_gb': ('magic-trick-gb-gbc.fs', 'c5326635e6aa65dc4915c9b133f4afe31be6ba8a78544aadb05212e1ff1310f9'),
     'fpga_gg': ('magic-trick-game-gear.fs', '90b14ff592ecd62a9b22463ad2f5395d62fe82b230223a7e449b656ab42e9bcb'),
     'fpga_nes': ('magic-trick-nes.fs', 'b7cafbfb72855cf94b85f5e34d81f045f5ea8a30aca91f5fe4f190be0532c1fe'),
     'fpga_lynx': ('magic-trick-lynx.fs', '9dc68edd11b90f21625764439e84c81f8eee1f69485b16faabbaf0b3653d9518'),
@@ -44,7 +44,7 @@ def emit(kind, **data):
             pass
 
 
-TARGET = {'mcu': 'v' + RELEASE, 'fpga': '50.1', 'chromatic': 'Halcyon 0.2.1 (ChroMagic)'}
+TARGET = {'mcu': 'v' + RELEASE, 'fpga': '50.1', 'chromatic': 'Halcyon 0.3.0 (ChroMagic)'}
 # A JTAG reset boots the slot the running core points to next, so after installation
 # any core may be running (50.1 GB, 50.2 GG, 50.3 Lynx, 50.4 NES); a real power-on always starts the Game Boy core.
 INSTALLED = dict(TARGET, fpga=('50.1', '50.2', '50.3', '50.4'))
