@@ -32,3 +32,5 @@ CONFIG_LWIP_TCP_SND_BUF_DEFAULT=2880
 # Closed connections leave TIME_WAIT after 2*MSL. The file server closes every
 # connection; at 60 s MSL those records ate the heap during long transfers.
 CONFIG_LWIP_TCP_MSL=2000
+# Wi-Fi Files is IPv4 only. IPv6 cost about 1 KB of static RAM all the time, Wi-Fi on or off.
+CONFIG_LWIP_IPV6=n
