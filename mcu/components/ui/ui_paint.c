@@ -144,10 +144,12 @@ void UiPaint_Hints(UiPaint_t *P, const UiHint_t *Hints, unsigned Count)
     UiPaint_Rect(P, 0, kUiHintY, kUiWidth, 1, MenuTheme_Grey(0x40));
     int X = 6;
     for (unsigned I = 0; I < Count; ++I) {
-        const int Inner = UiPaint_Width(Hints[I].Button, false), W = Inner + 5;
-        UiPaint_Bar(P, X, kUiHintY + 2, W, 9, P->Accent);
-        UiPaint_Text(P, X + (W - Inner + 1) / 2, kUiHintY + 3, Inner + 1, Hints[I].Button, false, P->Panel);
-        X += W + 3;
+        if (Hints[I].Button) {
+            const int Inner = UiPaint_Width(Hints[I].Button, false), W = Inner + 5;
+            UiPaint_Bar(P, X, kUiHintY + 2, W, 9, P->Accent);
+            UiPaint_Text(P, X + (W - Inner + 1) / 2, kUiHintY + 3, Inner + 1, Hints[I].Button, false, P->Panel);
+            X += W + 3;
+        }
         UiPaint_Text(P, X, kUiHintY + 3, kUiWidth - X - 2, Hints[I].Text, false, P->Muted);
         X += UiPaint_Width(Hints[I].Text, false) + 7;
     }

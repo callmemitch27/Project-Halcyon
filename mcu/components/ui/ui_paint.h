@@ -22,7 +22,7 @@ typedef struct UiRow {
     const lv_color_t *Swatch;   /* four colours instead of Value */
 } UiRow_t;
 
-typedef struct UiHint { const char *Button, *Text; } UiHint_t;
+typedef struct UiHint { const char *Button, *Text; } UiHint_t;   /* Button NULL: only text */
 typedef void (*UiRowFn_t)(unsigned Index, UiRow_t *Out);
 
 enum {
