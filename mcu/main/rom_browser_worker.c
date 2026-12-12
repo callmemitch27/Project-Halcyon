@@ -281,6 +281,7 @@ static void RunJob(const Job_t *Job)
         case kRomActionView:
             Result.Error = S->SetView ? S->SetView(Job->Filter, Job->Sort, Job->Name, Job->Index, &Result.Count, &Result.Selected)
                                       : ESP_ERR_NOT_SUPPORTED;
+            if (Result.Error != ESP_OK) TraceMedia("view", false, Result.Error, Job->Name);
             break;
         case kRomActionFavorite:
             Result.Error = S->ToggleFavorite ? S->ToggleFavorite(Job->Index) : ESP_ERR_NOT_SUPPORTED;

@@ -170,7 +170,11 @@ static esp_err_t AppendName(const char *pName, bool Directory)
 {
     if (Catalog.Count == Catalog.Capacity)
     {
-        const size_t Capacity = Catalog.Capacity ? Catalog.Capacity * 2 : 32;
+        /* Doubling a big catalog needs one free block twice its size while
+         * memory is tight (about 25 KB free in a 500-game folder after Wi-Fi
+         * has run), so past 256 entries it grows 64 at a time. */
+        const size_t Capacity = !Catalog.Capacity ? 32 :
+            Catalog.Capacity < 256 ? Catalog.Capacity * 2 : Catalog.Capacity + 64;
         RomEntry_t *Expanded = realloc(Catalog.pEntries, Capacity * sizeof(*Expanded));
         if (!Expanded) return ESP_ERR_NO_MEM;
         Catalog.pEntries = Expanded;
@@ -845,7 +849,8 @@ typedef struct {
 static esp_err_t AddToView(size_t RawIndex)
 {
     if (View.Count == View.Capacity) {
-        const size_t Capacity = View.Capacity ? View.Capacity * 2 : 64;
+        const size_t Capacity = !View.Capacity ? 64 :
+            View.Capacity < 256 ? View.Capacity * 2 : View.Capacity + 64;   /* as AppendName */
         size_t *pMore = realloc(View.pMap, Capacity * sizeof(*pMore));
         if (!pMore) return ESP_ERR_NO_MEM;
         View.pMap = pMore; View.Capacity = Capacity;
