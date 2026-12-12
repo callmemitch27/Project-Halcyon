@@ -9,7 +9,6 @@
 LV_FONT_DECLARE(chromatic_banner);
 
 enum {
-    kSeeThrough = 0xF81F,      /* the FPGA shows the game here, at a quarter of its brightness */
     kPad = 4, kGap = 6,        /* inside a row; between a name and its value */
     kMinValueW = 60,
     kTitleRight = 126,         /* Wi-Fi and battery icons from here */
@@ -35,7 +34,8 @@ void UiPaint_Begin(UiPaint_t *P, lv_draw_ctx_t *Ctx, uint32_t StockAccent, bool 
         .Ctx = Ctx, .Hash = 2166136261u, .NowMs = NowMs, .Glass = Glass, .Accent = Accent,
         .Selected = MenuTheme_Selected(Accent), .Panel = MenuTheme_Panel(), .Text = MenuTheme_Text(), .Muted = MenuTheme_Grey(0x80),
     };
-    const lv_color_t Back = Glass ? (lv_color_t){.full = kSeeThrough} : P->Panel;
+    /* The FPGA shows the game where it finds this colour, at a quarter of its brightness. */
+    const lv_color_t Back = Glass ? lv_color_hex(0xFF00FF) : P->Panel;
     UiPaint_Rect(P, 0, 0, kUiWidth, kUiHeight, Back);
 }
 
@@ -173,7 +173,20 @@ static void Row(UiPaint_t *P, int Y, int H, const UiRow_t *R, bool Selected, uin
         Arrow(P, X + Room - 4, TextY, 1, Selected ? P->Panel : P->Accent);
         Room -= 8;
     }
-    if (Value) {
+    if (R->BarMax) {
+        /* One 3 px step per level, with a 1 px gap. */
+        const int W = R->BarMax * 4 - 1;
+        const lv_color_t On = Selected ? P->Panel : R->Disabled ? P->Muted : P->Accent;
+        for (int I = 0; I < R->BarMax; ++I) {
+            const bool Lit = I < R->Bar;
+            UiPaint_Rect(P, X + Room - W + I * 4, TextY + (Lit ? 0 : 5), 3, Lit ? 7 : 2, On);
+        }
+        Room -= W + kGap;
+    } else if (R->Swatch) {
+        UiPaint_Rect(P, X + Room - 34, TextY - 1, 34, 9, P->Panel);
+        for (int I = 0; I < 4; ++I) UiPaint_Rect(P, X + Room - 33 + I * 8, TextY, 8, 7, R->Swatch[I]);
+        Room -= 34 + kGap;
+    } else if (Value) {
         const int Full = UiPaint_Width(Value, Bold);
         int Most = Room - kGap - UiPaint_Width(R->Name, Bold);
         if (Most < kMinValueW) Most = kMinValueW;
@@ -218,4 +231,18 @@ void UiPaint_Image(UiPaint_t *P, int X, int Y, const lv_img_dsc_t *Image, uint32
     lv_draw_img_dsc_init(&Dsc);
     const lv_area_t Area = {X, Y, X + Image->header.w - 1, Y + Image->header.h - 1};
     lv_draw_img(P->Ctx, &Dsc, &Area, Image);
+}
+
+void UiPaint_Sprite(UiPaint_t *P, int X, int Y, const lv_img_dsc_t *Image)
+{
+    const int W = Image->header.w, H = Image->header.h;
+    MixCall(P, X, Y, W, H, 4, P->Panel);
+    if (!P->Ctx) return;
+    const lv_color_t *Pixels = (const lv_color_t *)Image->data;
+    for (int J = 0; J < H; ++J)
+        for (int I = 0, End; I < W; I = End) {
+            const lv_color_t Color = Pixels[J * W + I];
+            for (End = I + 1; End < W && Pixels[J * W + End].full == Color.full;) ++End;
+            if (Color.full != lv_color_hex(0xFF00FF).full) UiPaint_Rect(P, X + I, Y + J, End - I, 1, Color);
+        }
 }

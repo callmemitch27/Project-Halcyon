@@ -15,7 +15,7 @@ add_library(lvgl_host STATIC ${LV_SOURCES} "${FW_ROOT}/components/common/menu_th
 # pointers (about 1.5x here), so the host pool is scaled to match.
 target_compile_definitions(lvgl_host PUBLIC LV_CONF_SKIP LV_COLOR_DEPTH=16 LV_FONT_MONTSERRAT_28=1 LV_MEM_SIZE=49152 LV_LVGL_H_INCLUDE_SIMPLE "CONFIG_CHROMATIC_FW_VER_STR=\"1.0.0 (4.2)\"")
 target_include_directories(lvgl_host PUBLIC "${LV_ROOT}" "stubs")
-set(FW_INCLUDES main components/common components/dlist components/button components/battery components/settings components/mutex components/osd components/osd/system components/osd/status components/osd/display components/menu_mgr components/tab components/ui components/osd/screens)
+set(FW_INCLUDES main components/common components/dlist components/button components/battery components/settings components/mutex components/osd components/osd/system components/osd/status components/osd/display components/osd/controls components/osd/palette components/menu_mgr components/tab components/ui components/osd/screens)
 foreach(DIR ${FW_INCLUDES})
   target_include_directories(lvgl_host PUBLIC "${FW_ROOT}/${DIR}")
 endforeach()
@@ -67,6 +67,19 @@ set(UI_PARTS "${FW_ROOT}/components/ui/ui_font.c" "${FW_ROOT}/components/ui/ui_f
 add_executable(ui_test ui_test.c ${UI_PARTS})
 target_link_libraries(ui_test PRIVATE lvgl_host m)
 add_test(NAME ui_screens COMMAND ui_test)
+set(OSD "${FW_ROOT}/components/osd")
+add_executable(ui_settings_test ui_settings_test.c ${UI_PARTS}
+  "${OSD}/screens/settings_ui.c" "${OSD}/screens/settings_table.c" "${OSD}/screens/palette_ui.c" "${OSD}/screens/info_ui.c"
+  "${OSD}/controls/dpad_ctl.c" "${OSD}/palette/palette.c" "${OSD}/palette/style.c" "${OSD}/palette/custom_palettes.c" "${OSD}/palette/gbc_color_temp.c"
+  "${OSD}/display/frameblend.c" "${OSD}/display/color_correct_usb.c" "${OSD}/display/low_batt_icon_ctl.c" "${OSD}/display/screen_transit_ctl.c"
+  "${OSD}/display/lynx_stretch.c" "${OSD}/display/menu_theme_ctl.c" "${OSD}/status/brightness.c" "${OSD}/status/fw.c" "${OSD}/system/silent.c"
+  "${OSD}/system/serial_num.c" "${OSD}/system/player_num.c" "${OSD}/system/pc_backup_mode.c" "${OSD}/system/startup_mode.c" "${OSD}/system/game_list_mode.c"
+  "${FW_ROOT}/components/images/img_halcyon_emblem.c")
+target_compile_definitions(ui_settings_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
+target_compile_options(ui_settings_test PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(ui_settings_test PRIVATE ${DEAD_STRIP})
+target_link_libraries(ui_settings_test PRIVATE lvgl_host m)
+add_test(NAME ui_settings COMMAND ui_settings_test)
 add_executable(gfx_start_test gfx_start_test.c "${FW_ROOT}/main/gfx.c" "${FW_ROOT}/components/osd/system/banner_font.c")
 target_link_libraries(gfx_start_test PRIVATE lvgl_host m)
 add_test(NAME menu_startup_ready COMMAND gfx_start_test)

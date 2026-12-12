@@ -264,11 +264,9 @@ void DPadCtl_RegisterOnUpdateCb(fnOnUpdateCb_t fnOnUpdate)
 
 static void SaveToSettings(const DPadCtlState_t eNewState)
 {
-#if defined(ESP_PLATFORM)
     OSD_Result_t eResult;
     if ((eResult = Settings_Update(kSettingKey_DPadCtl, eNewState)) != kOSD_Result_Ok)
     {
         ESP_LOGE(TAG, "Screen transition control save failed: %d", eResult);
     }
-#endif
 }

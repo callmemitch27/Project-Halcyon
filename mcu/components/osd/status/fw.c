@@ -234,6 +234,16 @@ OSD_Result_t Firmware_OnButton(const Button_t Button, const ButtonState_t State,
     return kOSD_Result_Ok;
 }
 
+const char *Firmware_MCUVersion(void) { return _Ctx.AppFWVerStr; }
+const char *Firmware_ChromaticVersion(void) { return _Ctx.ChromaticFWVerStr; }
+const char *Firmware_FPGAVersion(void)
+{
+    if (!Firmware_HasFPGAVersion()) return "Not known yet";
+    lv_snprintf(_Ctx.FPGAVerStr, sizeof(_Ctx.FPGAVerStr), "v%u.%u%s", _Ctx.FPGAVersionMajor,
+                _Ctx.FPGAVersionMinor, _Ctx.FPGA_IsDebugBuild ? " (dbg)" : "");
+    return _Ctx.FPGAVerStr;
+}
+
 bool Firmware_HasFPGAVersion(void)
 {
     return _Ctx.FPGAVersionMajor != 0;

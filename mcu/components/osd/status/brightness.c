@@ -226,6 +226,14 @@ uint8_t Brightness_GetLevel(void)
     }
 }
 
+uint8_t Brightness_GetChosen(uint8_t *Max)
+{
+    *Max = kMaxBrightness;
+    return _Ctx.BrightnessLevel;
+}
+
+bool Brightness_IsOverridden(void) { return _Ctx.LowPowerOverride; }
+
 void Brightness_Update(const uint8_t NewBrightness)
 {
     #ifdef BRIGHTNESS_DISP_TEST

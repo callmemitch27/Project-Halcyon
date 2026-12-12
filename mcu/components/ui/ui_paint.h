@@ -18,6 +18,8 @@ typedef struct UiPaint {
 typedef struct UiRow {
     const char *Name, *Value;   /* Value may be NULL */
     bool Disabled, Arrow, Star;
+    uint8_t Bar, BarMax;        /* a level instead of Value, with BarMax */
+    const lv_color_t *Swatch;   /* four colours instead of Value */
 } UiRow_t;
 
 typedef struct UiHint { const char *Button, *Text; } UiHint_t;
@@ -46,4 +48,7 @@ void UiPaint_List(UiPaint_t *P, int Y, int RowH, unsigned Shown, unsigned Count,
 void UiPaint_Note(UiPaint_t *P, int Y, const char *Text);
 /* Version: change it when the pixels behind Image change. */
 void UiPaint_Image(UiPaint_t *P, int X, int Y, const lv_img_dsc_t *Image, uint32_t Version);
+/* A picture from the old menu, whose empty parts are the see-through colour: they are
+ * left out. */
+void UiPaint_Sprite(UiPaint_t *P, int X, int Y, const lv_img_dsc_t *Image);
 int UiPaint_Width(const char *Text, bool Bold);

@@ -141,3 +141,4 @@ OSD_Result_t NativeStateUI_OnButton(Button_t B,ButtonState_t State,void *Arg) {
     return kOSD_Result_Ok;
 }
 OSD_Result_t NativeStateUI_OnTransition(void *Arg) { (void)Arg;Rebuild();Expanded=false;Slot=0;Choice=0;return kOSD_Result_Ok; }
+void NativeStateUI_SetShortcuts(bool On) { if(Shortcuts)Shortcuts(On); }

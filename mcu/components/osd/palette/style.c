@@ -196,6 +196,12 @@ void Style_Update(const StyleID_t NewID)
     }
 }
 
+void Style_Save(void)
+{
+    _Ctx.SavedStyleID = _Ctx.CurrStyleID;
+    SaveToSettings(_Ctx.SavedStyleID);
+}
+
 OSD_Result_t Style_OnButton(const Button_t Button, const ButtonState_t State, void *arg)
 {
     (void)arg;
@@ -207,8 +213,7 @@ OSD_Result_t Style_OnButton(const Button_t Button, const ButtonState_t State, vo
             case kButton_A:
                 if (State == kButtonState_Pressed)
                 {
-                    _Ctx.SavedStyleID = _Ctx.CurrStyleID;
-                    SaveToSettings(_Ctx.SavedStyleID);
+                    Style_Save();
                 }
                 break;
             case kButton_Down:

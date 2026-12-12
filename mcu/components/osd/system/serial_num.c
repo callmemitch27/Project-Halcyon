@@ -122,6 +122,8 @@ OSD_Result_t SerialNum_Initialize(void)
     return eResult;
 }
 
+const char *SerialNum_Get(void) { return _Ctx.SerialNumStr; }
+
 bool SerialNum_IsPresent(void)
 {
     return (strncmp(_Ctx.SerialNumStr, SNNotAvailable, kSNBufferLen) != 0);
