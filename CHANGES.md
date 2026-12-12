@@ -4,7 +4,7 @@ Every change against the base, newest first. Base: Magic Trick `2ab9774c6d631f43
 
 ## 2026-12-13
 
-- **New menu, stages 2 and 3 (MCU), test build `halcyon-1.0.0-test.2`.** Every screen is now in the new look and the old menu is gone.
+- **New menu, stages 2 and 3 (MCU), test build `halcyon-1.0.0-test.3`.** Every screen is now in the new look and the old menu is gone.
   - **Games** opens on your systems with the number of games in each. In a folder the list is always there, five rows under the cover, or eight with covers off; the cover and clip are 64 x 46, and beside them are the place in the list, times played, Save file and Cheats. The list/preview step and the cheat lamp are gone: A plays at once. Names keep their upper and lower case.
   - **Favourites** is a main menu of its own with the starred games of all systems. Games loaded from a cartridge can't be starred.
   - **Find** (Start), the search keyboard, **Cheats** and **Loading** have the same options as before. Loading, Wi-Fi and backup problems are in plain words in place of error names.
@@ -15,6 +15,7 @@ Every change against the base, newest first. Base: Magic Trick `2ab9774c6d631f43
   - Removed: `menu_mgr`, `tab`, the old library, quick sheet and hot key screens, the LVGL drawing in every settings file, 23 pictures, 2 fonts and 4 generator scripts. The least free LVGL memory in the host test of the whole menu went from 23 KB to 37 KB of 48 KB.
   - The Wi-Fi code is always on the Wi-Fi screen, so the browser page and the installer no longer say to press A for it.
   - Covered by `ui_games_test`, `ui_wifi_test`, `ui_home_test`, `ui_menu_test`, `ui_settings_test`, `rom_browser_test` and `browser_worker_test`; every screen looked at in all seven themes.
+- **README: pictures of the new menu.** Drawn by the host tests, with made-up games and covers (`docs/images/menu`).
 - **Quitting sometimes took two tries (MCU), fix.** The auto save was made, then "Could not close the game." The save-state controller asks for the state of the running game 25 times a second while the shortcuts are on, and each question holds the game for a moment. A quit that met one gave up at once, because only the background save was waited for (`VIRTUAL_CART_STOP result=busy` in the log of one Chromatic, 2026-12-13). Such a check now counts as short work to wait for, and a check that ends at just that moment no longer looks like a load. Covered by `quit_busy_test`. Not yet run on hardware.
 - **2× speed per game (MCU).** The quick menu's 2× speed is now Off, On or Always. On lasts until the game stops. Always is remembered for that game and is on each time it starts, also after Continue and an auto save. It is kept in the settings memory (NVS `speed`, a list of up to 256 path hashes), so renaming or moving a game forgets it. When it can't be remembered the menu says so and goes to Off. Using the rest of the menu no longer turns it off; save states, loading and quitting run at normal speed and it comes back after them. Covered by `speed_test`, `ui_quick_test` and `virtual_load_test`. Not yet run on hardware.
 

@@ -8,6 +8,16 @@ Project Halcyon plays your own Game Boy, Game Boy Color, NES, Game Gear, Master 
 
 Windows, Mac (Apple Silicon and Intel) and Linux. Then follow [Install](#install).
 
+## The menu
+
+![Six screens of the Halcyon menu: Home with the last game's cover, a game folder, the quick menu over a paused game, Favourites, Load state and Settings](docs/images/menu/screens.png)
+
+New in 1.0.0: one full-screen menu for everything. Home continues your last game, the quick menu opens over the paused game, and Left and Right go to Games, Favourites and Settings. It comes in seven themes:
+
+![Home in each of the seven themes](docs/images/menu/themes.png)
+
+*Drawn by the firmware's own menu code on a computer. The games and covers shown are made up.*
+
 ## What Halcyon adds
 
 *This list is for 1.0.0, which is being tested. The 0.3.0 download has the same features in the earlier tabbed menu, without remembered 2× speed.*
