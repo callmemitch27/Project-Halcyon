@@ -16,6 +16,8 @@ New in 1.0.0: one full-screen menu for everything. Home continues your last game
 
 ![Home in each of the seven themes](docs/images/menu/themes.png)
 
+*Top: Classic, Soft Tabs, Kingfisher (also used in the pictures above), Mono. Bottom: Amber, Pocket LCD, Grape.*
+
 *Drawn by the firmware's own menu code on a computer. The games and covers shown are made up.*
 
 ## What Halcyon adds
