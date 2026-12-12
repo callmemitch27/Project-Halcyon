@@ -10,11 +10,13 @@ Windows, Mac (Apple Silicon and Intel) and Linux. Then follow [Install](#install
 
 ## What Halcyon adds
 
-- **2X SPEED (fast forward)** for Game Boy and Game Boy Color games: toggle it on the in-game quick sheet, or hold Menu+B.
-- **Continue where you left off:** the library opens on your last game, with an automatic save state when you quit or switch game.
-- **In-game quick sheet:** Resume, Save State, Load State, All Games, Cheats and Quit, one press of Menu away.
-- **A game browser for big libraries:** live search, jump to letter, filters, sort by last or most played, and Favourites.
-- **Menu themes:** seven colour schemes for the menu, in Display → MENU THEME.
+*This list is for 1.0.0, which is being tested. The 0.3.0 download has the same features in the earlier tabbed menu, without remembered 2× speed.*
+
+- **2× speed (fast forward)** for Game Boy and Game Boy Color games: Off, On, or Always for the games you always play that way. Set it in the quick menu, or hold Menu+B.
+- **Continue where you left off:** Home shows your last game and its cover, with an automatic save state when you quit or switch game.
+- **In-game quick menu:** Resume, 2× speed, Save state, Load state, Cheats and Quit, one press of Menu away, with the game showing through.
+- **A game browser for big libraries:** live search, jump to letter, filters, sort by last or most played, and one Favourites list for every system.
+- **Menu themes:** seven colour schemes, in Settings → Colours & theme.
 - **SG-1000** games on the Game Gear core.
 - **One-click installer** for Windows, Mac and Linux, with a verified backup before anything is written.
 
@@ -32,21 +34,22 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 - **Find & Filter (Start):** live search with an on-screen keyboard, covering the folder and its subfolders.
 - **Filters:** Favourites, Has saves, Has cheats, Translated, Unlicensed.
 - **Sort:** by name, last played or most played (play counts kept on the SD card).
-- **Favourites:** star any game; each system gets a Favourites folder listing them, wherever they live on the card.
-- **Fix:** folders with 600+ games no longer fail with TOO MANY GAMES HERE.
+- **Favourites:** star any game; the Favourites menu lists them all, and each system has its own Favourites folder.
+- **Fix:** folders with 600+ games no longer fail to open.
 
 **Menus and save states**
-- **Continue card:** the games library opens on the last game you played. A plays it; while it is running, A goes back to it.
-- **Quick sheet:** pressing Menu during a game opens a short list first: Resume, Save State, Load State, All Games (switch game without quitting), Cheats, Full Menu and Quit Game. Resume or B goes back to the game.
-- **Slot A (automatic save state):** saved for you when you quit or switch game. Start on the Continue card picks up exactly where you left off; A starts from the game's own save instead. Slots 1 and 2 stay manual.
-- **Start-up:** with System → START-UP set to GAMES MENU, the Chromatic now opens the games menu at power-on even with a cartridge in.
-- Quit is off on the Atari Lynx and NES cores (it froze the screen there); use All Games to switch.
+- **Four menus side by side:** Home (or the quick menu while a game runs), Games, Favourites and Settings. Left and Right change menu, A opens, B goes back.
+- **Home:** the last game you played, with its cover. A continues it.
+- **Quick menu:** what Menu opens during a game: Resume, 2× speed, Save state, Load state, Cheats and Quit game. Resume or B goes back to the game; Right goes to Games, to switch game without quitting.
+- **Auto save (a save state of its own):** saved for you when you quit or switch game. Start on Home picks up exactly where you left off; A starts from the game's own save instead. Slots 1 and 2 stay manual.
+- **Start-up:** with Settings → Game library → Start-up set to Home, the Chromatic opens the menu at power-on even with a cartridge in.
+- Quit is off on the Atari Lynx and NES cores (it froze the screen there); pick another game in Games to switch.
 
 **Gameplay**
-- **Fast forward (2x)** for Game Boy and Game Boy Color games from the SD card: the quick sheet's 2X SPEED row, or hold Menu+B to speed through waits (game buttons are blocked while Menu is held). Since 0.3.0 it also works in Game Boy Color games that use double speed. Tested on hardware.
+- **Fast forward (2×)** for Game Boy and Game Boy Color games from the SD card: **2× speed** in the quick menu steps through Off, On (until you quit the game) and Always (remembered for that game), or hold Menu+B to speed through waits (game buttons are blocked while Menu is held). Since 0.3.0 it also works in Game Boy Color games that use double speed. Tested on hardware.
 
 **Build and install**
-- Builds with ESP-IDF v5.3 and carries its own version (`halcyon-0.3.0`, shown on the Status screen).
+- Builds with ESP-IDF v5.3 and carries its own version (`halcyon-0.3.0`, shown in Settings → About).
 - `installer/halcyon_mcu.py` installs a Halcyon build on a Chromatic already running Magic Trick 1.0: verified backup first, then the MCU app only.
 
 **Installer**

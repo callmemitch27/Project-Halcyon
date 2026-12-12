@@ -17,7 +17,6 @@ enum {
 
 };
 
-static const char *TAG = "GBCColorTemp";
 
 typedef struct GBCColorTempCtx {
     GBCColorTempLevel_t Level;
