@@ -1,3 +1,6 @@
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 #include "settings_table.h"
 
 #include "brightness.h"
@@ -47,6 +50,9 @@ CHOICE(StartUp, StartUp_GetMode(), "Last game", "Home")
 CHOICE(PCBackupMode, PCBackupMode_GetState(), "Off", "On")
 CHOICE(PlayerNum, PlayerNum_GetNum(), "", "1", "2", "3", "4", "5", "6", "7", "8")
 STEP(Brightness)
+
+/* Rows leave out the fields they do not use. */
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 
 static unsigned BrightnessLevel(unsigned *Max)
 {

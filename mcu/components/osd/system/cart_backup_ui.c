@@ -1,3 +1,6 @@
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 #include "cart_backup_ui.h"
 #include "menu_theme.h"
 #include "pc_backup_mode.h"
@@ -75,6 +78,14 @@ void CartBackupUI_SetError(const char *pError)
     portEXIT_CRITICAL(&ContextLock);
 }
 
+bool CartBackupUI_IsRunning(void)
+{
+    portENTER_CRITICAL(&ContextLock);
+    const bool Running = Context.State == kState_Running;
+    portEXIT_CRITICAL(&ContextLock);
+    return Running;
+}
+
 OSD_Result_t CartBackupUI_Draw(void *pArg)
 {
     if (pArg == NULL)
@@ -86,7 +97,7 @@ OSD_Result_t CartBackupUI_Draw(void *pArg)
     {
         Context.pButton = lv_obj_create(pScreen);
         lv_obj_remove_style_all(Context.pButton);
-        lv_obj_set_pos(Context.pButton, 98, 44);
+        lv_obj_set_pos(Context.pButton, 68, 44);
         lv_obj_set_size(Context.pButton, 24, 24);
         lv_obj_set_style_radius(Context.pButton, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_color(Context.pButton, MenuTheme_Selected(MenuTheme_AccentHex(kMenuAccent_System)), 0);
@@ -103,8 +114,8 @@ OSD_Result_t CartBackupUI_Draw(void *pArg)
             lv_obj_set_style_line_width(pLine, 2, 0);
         }
         Context.pStatus = lv_label_create(pScreen);
-        lv_obj_align(Context.pStatus, LV_ALIGN_TOP_LEFT, 77, 44);
-        lv_obj_set_width(Context.pStatus, 65);
+        lv_obj_align(Context.pStatus, LV_ALIGN_TOP_LEFT, 8, 44);
+        lv_obj_set_width(Context.pStatus, 144);
         lv_label_set_long_mode(Context.pStatus, LV_LABEL_LONG_WRAP);
         lv_obj_add_style(Context.pStatus, OSD_GetStyleTextWhite(), 0);
         lv_obj_move_foreground(Context.pStatus);
@@ -134,7 +145,7 @@ OSD_Result_t CartBackupUI_Draw(void *pArg)
     const bool Idle = State == kState_Idle;
     if (Idle) lv_obj_clear_flag(Context.pButton, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(Context.pButton, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_pos(Context.pStatus, 77, Idle ? 73 : 44);
+    lv_obj_set_pos(Context.pStatus, 8, Idle ? 73 : 44);
     lv_obj_set_style_text_align(Context.pStatus, LV_TEXT_ALIGN_CENTER, 0);
     switch (State)
     {
@@ -155,7 +166,7 @@ OSD_Result_t CartBackupUI_Draw(void *pArg)
             break;
         case kState_ModeBlocked:
             lv_label_set_text_static(Context.pStatus,
-                                    "DISABLE\nUSB TRANSFERS\nIN SYSTEM\nSETTINGS");
+                                    "TURN OFF\nUSB TRANSFERS\nIN SETTINGS");
             break;
         default:
             lv_label_set_text_static(Context.pStatus, "BACK UP\nTO SD CARD");

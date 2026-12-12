@@ -223,7 +223,7 @@ OSD_Result_t WifiFilesUI_Draw(void *Arg)
         lv_label_set_text(Rows[2],S.Busy?"Scan networks":"Turn Wi-Fi on");
         lv_label_set_text(Rows[3],S.Busy?"Turn Wi-Fi off":"Scan networks");
         Highlight(Rows[2],Choice==0);Highlight(Rows[3],Choice==1);
-        lv_label_set_text(Footer,S.Busy?"A: CHOOSE  B: BACK  <>: TABS":"A: CHOOSE  B: BACK  <>: TABS");
+        lv_label_set_text(Footer,"A: CHOOSE  B: BACK");
     }
     /* Restore list positions after rendering Home. */
     if(View==Networks)for(unsigned I=0;I<4;I++)lv_obj_set_y(Rows[I],18+I*19);

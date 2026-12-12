@@ -14,8 +14,8 @@ typedef struct UiScreen {
     uint32_t StockAccent;
     void (*Open)(void);                  /* optional: reset the selection */
     void (*Tick)(void);                  /* optional, before Paint: take the results of background work */
-    void (*Paint)(UiPaint_t *P);         /* NULL for a screen that keeps its own objects */
-    void (*Draw)(lv_obj_t *Screen);      /* those screens, every tick */
+    void (*Paint)(UiPaint_t *P);         /* may be NULL for a screen with Draw */
+    void (*Draw)(lv_obj_t *Screen);      /* every tick, for one that keeps objects of its own (over Paint) */
     bool (*Button)(Button_t B);          /* a press; true = used */
     void (*Close)(void);                 /* optional: the screen is left, free what it holds */
     bool (*Glass)(void);                 /* optional: the running game shows through */

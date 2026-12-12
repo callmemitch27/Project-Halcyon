@@ -68,13 +68,14 @@ add_executable(ui_test ui_test.c ${UI_PARTS})
 target_link_libraries(ui_test PRIVATE lvgl_host m)
 add_test(NAME ui_screens COMMAND ui_test)
 set(OSD "${FW_ROOT}/components/osd")
-add_executable(ui_settings_test ui_settings_test.c ${UI_PARTS}
+set(SETTINGS_PARTS
   "${OSD}/screens/settings_ui.c" "${OSD}/screens/settings_table.c" "${OSD}/screens/palette_ui.c" "${OSD}/screens/info_ui.c"
   "${OSD}/controls/dpad_ctl.c" "${OSD}/palette/palette.c" "${OSD}/palette/style.c" "${OSD}/palette/custom_palettes.c" "${OSD}/palette/gbc_color_temp.c"
   "${OSD}/display/frameblend.c" "${OSD}/display/color_correct_usb.c" "${OSD}/display/low_batt_icon_ctl.c" "${OSD}/display/screen_transit_ctl.c"
   "${OSD}/display/lynx_stretch.c" "${OSD}/display/menu_theme_ctl.c" "${OSD}/status/brightness.c" "${OSD}/status/fw.c" "${OSD}/system/silent.c"
   "${OSD}/system/serial_num.c" "${OSD}/system/player_num.c" "${OSD}/system/pc_backup_mode.c" "${OSD}/system/startup_mode.c" "${OSD}/system/game_list_mode.c"
   "${FW_ROOT}/components/images/img_halcyon_emblem.c")
+add_executable(ui_settings_test ui_settings_test.c ${UI_PARTS} ${SETTINGS_PARTS})
 target_compile_definitions(ui_settings_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
 target_compile_options(ui_settings_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(ui_settings_test PRIVATE ${DEAD_STRIP})
@@ -87,6 +88,21 @@ add_test(NAME ui_home COMMAND ui_home_test)
 add_executable(ui_quick_test ui_quick_test.c ${UI_PARTS})
 target_link_libraries(ui_quick_test PRIVATE lvgl_host m)
 add_test(NAME ui_quick COMMAND ui_quick_test)
+set(LEGACY_PARTS "${OSD}/screens/legacy_ui.c"
+  "${OSD}/system/rom_browser_ui.c" "${OSD}/system/rom_browser_scroll.c" "${OSD}/system/progress_font.c" "${OSD}/system/wifi_files_ui.c" "${OSD}/system/cart_backup_ui.c"
+  "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c" "${FW_ROOT}/components/common/osd_shared.c" "${FW_ROOT}/components/fonts/jf_dot_k14.c")
+add_executable(ui_legacy_test ui_legacy_test.c ${UI_PARTS} ${LEGACY_PARTS})
+target_compile_definitions(ui_legacy_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
+target_link_libraries(ui_legacy_test PRIVATE lvgl_host m)
+add_test(NAME ui_legacy COMMAND ui_legacy_test)
+add_executable(ui_menu_test ui_menu_test.c ${UI_PARTS} ${SETTINGS_PARTS} ${LEGACY_PARTS}
+  "${OSD}/osd.c" "${OSD}/osd_default.c" "${FW_ROOT}/components/button/button.c"
+  "${OSD}/screens/home_ui.c" "${OSD}/screens/quick_menu_ui.c" "${OSD}/screens/states_ui.c" "${OSD}/system/native_state_ui.c" "${OSD}/system/fast_forward_ui.c")
+target_compile_definitions(ui_menu_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
+target_compile_options(ui_menu_test PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(ui_menu_test PRIVATE ${DEAD_STRIP})
+target_link_libraries(ui_menu_test PRIVATE lvgl_host m)
+add_test(NAME ui_menu COMMAND ui_menu_test)
 add_executable(gfx_start_test gfx_start_test.c "${FW_ROOT}/main/gfx.c" "${FW_ROOT}/components/osd/system/banner_font.c")
 target_link_libraries(gfx_start_test PRIVATE lvgl_host m)
 add_test(NAME menu_startup_ready COMMAND gfx_start_test)

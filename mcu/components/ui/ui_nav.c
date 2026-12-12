@@ -101,7 +101,7 @@ static OSD_Result_t OnButton(const Button_t B, const ButtonState_t State, void *
 static void Repeat(void)
 {
     const UiScreen_t *Screen = UiNav_Current();
-    if (N.Held == kButton_None || !Screen->Paint) return;   /* old screens repeat by themselves */
+    if (N.Held == kButton_None || Screen->Draw) return;   /* old screens repeat by themselves */
     if (Button_GetHeldBits() != (1u << N.Held)) { N.Held = kButton_None; return; }
     if ((int32_t)(lv_tick_get() - N.NextMs) < 0) return;
     N.NextMs = lv_tick_get() + kRepeatMs;
@@ -178,6 +178,7 @@ static OSD_Result_t Draw(void *Arg)
         lv_obj_add_event_cb(N.Canvas, OnPaint, LV_EVENT_DRAW_MAIN, NULL);
     } else if (P.Hash != N.Hash) lv_obj_invalidate(N.Canvas);
     N.Hash = P.Hash;
+    if (Screen->Draw) Screen->Draw(Arg);   /* after the canvas, so that it is on top */
     return kOSD_Result_Ok;
 }
 

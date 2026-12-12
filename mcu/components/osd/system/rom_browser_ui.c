@@ -1,3 +1,6 @@
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 #include "rom_browser_ui.h"
 #include "rom_browser_scroll.h"
 #include "rom_title.h"
@@ -310,6 +313,8 @@ static void TickCheats(void) {
     if(Next>=C.Cheats.Count) Next=C.Cheats.Count-1;
     if(Next!=C.Cheats.Selected) BeginCheats(kRomActionCheatsView,(size_t)Next);
 }
+/* Not RomBrowserUI_SetErrorText: that one is for a game being loaded, and says so. */
+static void StopFailed(void) { strcpy(C.Error, "COULD NOT CLOSE\nTHE GAME"); C.State = kError; C.RenderValid = false; }
 static void Open(void);
 static void ClearView(void);
 static void ViewShown(void);
@@ -353,7 +358,7 @@ static void Begin(RomBrowserAction_t Action) {
     if (Action == kRomActionStop) {
         Error = C.Source.StopGame ? C.Source.StopGame() : ESP_ERR_NOT_SUPPORTED;
         C.Stopping = false;
-        if (Error != ESP_OK) RomBrowserUI_SetErrorText("COULD NOT CLOSE\nTHE GAME");
+        if (Error != ESP_OK) StopFailed();
         else Open();
         return;
     }
@@ -917,6 +922,14 @@ static bool FilesBusy(void)
 #endif
     return PCBackupMode_GetState()==kPCBackupModeState_On;
 }
+bool RomBrowserUI_AtTop(void)
+{
+    if (FilesBusy()) return true;
+    if (C.Stopping || !AtRoot()) return false;
+    return C.State == kIdle || C.State == kCatalog || C.State == kSelecting || C.State == kEmpty || C.State == kError;
+}
+bool RomBrowserUI_IsStopping(void) { return C.Stopping; }
+bool RomBrowserUI_CheatsFromGame(void) { return C.CheatsFromGame; }
 OSD_Result_t RomBrowserUI_Draw(void *Arg) {
     if (!Arg || !((Tab_DrawCtx_t *)Arg)->pScreen) return kOSD_Result_Err_NullDataPtr;
     const Tab_DrawCtx_t *Draw = Arg;
@@ -952,7 +965,7 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
             else if (Job.Action == kRomActionStop) {
                 printf("ROM_BROWSER_UI stopped error=%s\n", esp_err_to_name(Job.Error));
                 C.Stopping = false;
-                if (Job.Error != ESP_OK) RomBrowserUI_SetErrorText("COULD NOT CLOSE\nTHE GAME");
+                if (Job.Error != ESP_OK) StopFailed();
                 else Open();
             }
             else SetCatalog(Job.Error, Job.Count, Job.Selected);
@@ -1193,7 +1206,7 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
                 if(WifiFilesUI_IsBusy())lv_label_set_text_static(C.Status,"WI-FI ACTIVE\nTURN WI-FI OFF TO PLAY");
                 else
 #endif
-                lv_label_set_text_static(C.Status,"DISABLE USB TRANSFERS\nIN SYSTEM SETTINGS");
+                lv_label_set_text_static(C.Status,"TURN OFF USB TRANSFERS\nIN SETTINGS");
                 break;
             default: break;
         }

@@ -113,6 +113,12 @@ void RomBrowserUI_SetError(esp_err_t Error);
 void RomBrowserUI_SetErrorText(const char *pDetail);
 
 bool RomBrowserUI_HasPickerFocus(void);
+/* Nothing in the library for B to go back to (or files are in use): B leaves it. */
+bool RomBrowserUI_AtTop(void);
+/* The running game is being saved and closed. */
+bool RomBrowserUI_IsStopping(void);
+/* The running game's cheats are open (RomBrowserUI_RequestActiveCheats). */
+bool RomBrowserUI_CheatsFromGame(void);
 /* Halcyon quick sheet: the Games tab, when it next draws, closes the running
  * game (saving it) or opens the running game's cheat list. */
 void RomBrowserUI_RequestQuit(void);

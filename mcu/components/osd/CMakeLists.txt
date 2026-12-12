@@ -18,6 +18,14 @@ idf_component_register(SRCS
                         "osd_default.c"
                         "status/brightness.c"
                         "status/fw.c"
+                        "screens/home_ui.c"
+                        "screens/info_ui.c"
+                        "screens/legacy_ui.c"
+                        "screens/palette_ui.c"
+                        "screens/quick_menu_ui.c"
+                        "screens/settings_table.c"
+                        "screens/settings_ui.c"
+                        "screens/states_ui.c"
                         "system/silent.c"
                         "system/serial_num.c"
                         "system/player_num.c"
@@ -27,7 +35,6 @@ idf_component_register(SRCS
                         "system/startup_mode.c"
                         "system/game_list_mode.c"
                         "system/native_state_ui.c"
-                        "system/quick_sheet_ui.c"
                         "system/fast_forward_ui.c"
                         "system/rom_browser_ui.c"
                         "system/rom_browser_scroll.c"
@@ -39,6 +46,7 @@ idf_component_register(SRCS
                         "status/"
                         "palette/"
                         "display/"
+                        "screens/"
                         "system/"
-                    REQUIRES battery common dlist menu_mgr
+                    REQUIRES battery common dlist tab ui
                     PRIV_REQUIRES esp_app_format settings console efuse esp_timer)

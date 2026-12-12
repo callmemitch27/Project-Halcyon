@@ -6,6 +6,9 @@
 
 LV_IMG_DECLARE(img_halcyon_emblem);
 
+/* Rows leave out the fields they do not use. */
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+
 static const UiHint_t Back[] = {{"B", "Back"}};
 
 static void GetShortcut(unsigned Index, UiRow_t *Row)

@@ -3,6 +3,7 @@
 #include "esp_err.h"
 #include "osd_shared.h"
 
+#include <stdbool.h>
 #include <stdint.h>
 
 typedef esp_err_t (*CartBackupStartCallback_t)(void);
@@ -16,3 +17,4 @@ void CartBackupUI_RegisterStartCallback(CartBackupStartCallback_t Callback);
 void CartBackupUI_SetProgress(uint8_t Percent, const char *pStage);
 void CartBackupUI_SetComplete(const char *pPath);
 void CartBackupUI_SetError(const char *pError);
+bool CartBackupUI_IsRunning(void);

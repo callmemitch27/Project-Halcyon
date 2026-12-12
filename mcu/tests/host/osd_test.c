@@ -513,7 +513,7 @@ int main(void) {
     PCMode = kPCBackupModeState_On;
     assert(DrawScreen(&Menu, Screen) == kOSD_Result_Ok);
     assert(Opens == 0 && Starts == 0);
-    assert(Text(Screen, "DISABLE USB TRANSFERS\nIN SYSTEM SETTINGS"));
+    assert(Text(Screen, "TURN OFF USB TRANSFERS\nIN SETTINGS"));
     Menu.fnOnButton(kButton_A, kButtonState_Pressed, NULL);
     assert(Opens == 0 && Starts == 0);
     PCMode = kPCBackupModeState_Off;
@@ -610,10 +610,10 @@ int main(void) {
     PCMode = kPCBackupModeState_On;
     const int PreviousStarts = Starts;
     DrawScreen(&Menu, Screen);
-    assert(Text(Screen, "DISABLE USB TRANSFERS\nIN SYSTEM SETTINGS"));
+    assert(Text(Screen, "TURN OFF USB TRANSFERS\nIN SETTINGS"));
     Menu.fnOnButton(kButton_A, kButtonState_Pressed, NULL); DrawScreen(&Menu, Screen);
     assert(Starts == PreviousStarts);
-    assert(Text(Screen, "DISABLE USB TRANSFERS\nIN SYSTEM SETTINGS"));
+    assert(Text(Screen, "TURN OFF USB TRANSFERS\nIN SETTINGS"));
     Snapshot("backups-disable-magician");
     PCMode = kPCBackupModeState_Off;
     DrawScreen(&Menu, Screen);
@@ -1162,11 +1162,11 @@ int main(void) {
     Snapshot("cart-backup-button");
     PCMode = kPCBackupModeState_On;
     CartBackupUI_Draw(Screen);
-    assert(Text(Screen, "DISABLE\nUSB TRANSFERS\nIN SYSTEM\nSETTINGS"));
+    assert(Text(Screen, "TURN OFF\nUSB TRANSFERS\nIN SETTINGS"));
     CartBackupUI_OnButton(kButton_A, kButtonState_Pressed, NULL);
     CartBackupUI_Draw(Screen);
     assert(BackupStarts == 0);
-    assert(Text(Screen, "DISABLE\nUSB TRANSFERS\nIN SYSTEM\nSETTINGS"));
+    assert(Text(Screen, "TURN OFF\nUSB TRANSFERS\nIN SETTINGS"));
     Snapshot("cart-backup-disable-magician");
     PCMode = kPCBackupModeState_Off;
     CartBackupUI_Draw(Screen);
