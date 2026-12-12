@@ -1295,6 +1295,7 @@ int main(void) {
         const unsigned Saves=StateSaves, Loads=StateLoads;
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
         assert(QuickSheetUI_IsOpen() && VisibleText(Screen,"RESUME") && VisibleText(Screen,"KIRBY"));
+        assert(VisibleText(Screen,"A: OK   B: BACK TO GAME"));
         Snapshot("quick-sheet");
         /* Fast forward: the row under Resume toggles it; Resume keeps it on. */
         FastForwardUI_Register(FFAvail,FFSend);
@@ -1309,13 +1310,21 @@ int main(void) {
         assert(FastForwardUI_IsOn() && FFSends==3);
         Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL); Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);
         assert(Resumes==1 && FastForwardUI_IsOn() && FFSends==3);   /* Resume keeps it */
+        /* The sheet covers the full menu until the menu has really closed. */
+        DrawScreen(&Menu,Screen); assert(QuickSheetUI_IsOpen() && VisibleText(Screen,"A: OK   B: BACK TO GAME"));
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
         Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
         assert(QuickSheetUI_IsOpen() && VisibleText(Screen,"2X SPEED  ON"));
-        Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL);
-        /* Anything else in the menu ends it: B (full menu) here. */
+        /* B goes back to the game too, and keeps it. */
         Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL);
-        assert(!FastForwardUI_IsOn() && FFSends==4 && !FFLast);
+        assert(Resumes==2 && QuickSheetUI_IsOpen() && FastForwardUI_IsOn() && FFSends==3);
+        MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
+        /* Anything else in the menu ends it: the full menu here. */
+        for (unsigned I=0;I<6;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+        DrawScreen(&Menu,Screen); assert(VisibleText(Screen,"FULL MENU") && VisibleText(Screen,"SETTINGS AND ALL TABS"));
+        Snapshot("quick-sheet-full-menu-row");
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);
+        assert(!QuickSheetUI_IsOpen() && Resumes==2 && !FastForwardUI_IsOn() && FFSends==4 && !FFLast);
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
         /* Not on this core: greyed out, A does nothing. */
         FFAvailable=false;
@@ -1352,19 +1361,19 @@ int main(void) {
         Menu.fnOnButton(kButton_Right,kButtonState_Pressed,NULL);
         DrawScreen(&Menu,Screen); assert(VisibleText(Screen,"SAVE STATE  1"));
         /* With slot A saved, a fresh sheet's Load starts on A. */
-        Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL);
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
         for (unsigned I=0;I<3;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
         DrawScreen(&Menu,Screen); assert(QuickSheetUI_IsOpen() && VisibleText(Screen,"LOAD STATE  A"));
         Snapshot("quick-sheet-load-default-auto");
         StateView.ValidMask=1;
-        /* Left/Right never switch tabs under the sheet; B gives the full menu. */
-        Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
-        assert(!QuickSheetUI_IsOpen() && !VisibleText(Screen,"A: OK   B: FULL MENU") && VisibleText(Screen,"RESUME"));
+        /* Left/Right never switch tabs under the sheet; FULL MENU gives the full menu. */
+        for (unsigned I=0;I<3;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(!QuickSheetUI_IsOpen() && !VisibleText(Screen,"A: OK   B: BACK TO GAME") && VisibleText(Screen,"RESUME"));
         Snapshot("quick-sheet-full-menu");
         /* Resume closes the menu. */
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
-        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); assert(Resumes==2 && !QuickSheetUI_IsOpen());
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); assert(Resumes==3 && QuickSheetUI_IsOpen());
         /* Cheats: the running game's list in the Games tab; B returns to the library. */
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
         /* All games: the library on the systems, the running game still on its card. */

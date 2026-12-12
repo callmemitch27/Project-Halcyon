@@ -36,7 +36,7 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 
 **Menus and save states**
 - **Continue card:** the games library opens on the last game you played. A plays it; while it is running, A goes back to it.
-- **Quick sheet:** pressing Menu during a game opens a short list first: Resume, Save State, Load State, All Games (switch game without quitting), Cheats and Quit Game. B shows the full menu.
+- **Quick sheet:** pressing Menu during a game opens a short list first: Resume, Save State, Load State, All Games (switch game without quitting), Cheats, Full Menu and Quit Game. Resume or B goes back to the game.
 - **Slot A (automatic save state):** saved for you when you quit or switch game. Start on the Continue card picks up exactly where you left off; A starts from the game's own save instead. Slots 1 and 2 stay manual.
 - **Start-up:** with System → START-UP set to GAMES MENU, the Chromatic now opens the games menu at power-on even with a cartridge in.
 - Quit is off on the Atari Lynx and NES cores (it froze the screen there); use All Games to switch.

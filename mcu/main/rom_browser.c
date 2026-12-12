@@ -16,6 +16,7 @@
 #include "last_game.h"
 #include "core_switch.h"
 #include "auto_state.h"
+#include "native_state_control.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -1415,10 +1416,13 @@ static void SaveAutoBeforeSwitch(void)
     if (VirtualCart_IsActive()) (void)AutoState_Save();
 }
 
+/* From a button press in the menu: the press is still held here, so this waits
+ * for its release (RomBrowser_CloseMenu pulses at once and would be dropped). */
+static void ResumeGame(void) { if (OSD_IsVisible()) NativeStateControl_CloseMenu(); }
 static esp_err_t ContinueLast(void)
 {
     char Path[LAST_GAME_PATH_SIZE];
-    if (VirtualCart_IsActive()) return RomBrowser_CloseMenu();
+    if (VirtualCart_IsActive()) { ResumeGame(); return ESP_OK; }
     esp_err_t Result = LastGame_Read(Path);
     if (Result != ESP_OK) return ESP_ERR_NOT_FOUND;
     printf("ROM_BROWSER_CONTINUE path=\"%s\"\n", Path);
@@ -1430,7 +1434,7 @@ static esp_err_t ContinueLast(void)
 static esp_err_t ContinueAuto(void)
 {
     char Path[LAST_GAME_PATH_SIZE];
-    if (VirtualCart_IsActive()) return RomBrowser_CloseMenu();
+    if (VirtualCart_IsActive()) { ResumeGame(); return ESP_OK; }
     if (LastGame_Read(Path) != ESP_OK) return ESP_ERR_NOT_FOUND;
     if (!AutoState_Has(Path)) return ESP_ERR_NOT_FOUND;
     printf("ROM_BROWSER_CONTINUE_AUTO path=\"%s\"\n", Path);
@@ -1439,8 +1443,6 @@ static esp_err_t ContinueAuto(void)
     if (Result != ESP_OK) AutoState_ClearPendingLoad();
     return Result;
 }
-
-static void ResumeGame(void) { (void)RomBrowser_CloseMenu(); }
 
 /* The Atari Lynx and NES cores carry a stub cartridge engine: stopping their
  * game leaves the core with nothing to run and the screen froze (Lynx, as with

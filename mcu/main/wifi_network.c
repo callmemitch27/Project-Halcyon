@@ -16,7 +16,7 @@ static bool PendingChange;
 static WifiScanStatus Scan;
 static bool ScanRequested, ScanDone, ScanActive;
 static int64_t ScanStarted;
-static bool Initialized, Driver, Started, HaveConfig;
+static bool EventLoop, Driver, Started, HaveConfig;
 static esp_netif_t *STA;
 static esp_event_handler_instance_t WifiHandler, IPHandler;
 static bool WifiRegistered, IPRegistered;
@@ -183,12 +183,12 @@ esp_err_t WifiNetwork_Start(bool Unused)
     memset(&Scan,0,sizeof(Scan)); ScanRequested=ScanDone=ScanActive=false;
     portEXIT_CRITICAL(&Lock);
     esp_err_t R;
-    if(!Initialized)
-    {
-        R=esp_netif_init(); if(R != ESP_OK) return R;
-        R=esp_event_loop_create_default(); if(R != ESP_OK && R != ESP_ERR_INVALID_STATE) return R;
-        Initialized=true;
-    }
+    /* lwIP can't be shut down (esp_netif_deinit is not supported), so its task
+     * stays after the first start; a repeated init does nothing. The event loop
+     * is only used here: Stop deletes it and its 3.5 KB. */
+    R=esp_netif_init(); if(R != ESP_OK) return R;
+    R=esp_event_loop_create_default(); if(R != ESP_OK && R != ESP_ERR_INVALID_STATE) return R;
+    EventLoop=EventLoop || R == ESP_OK;
     STA=esp_netif_create_default_wifi_sta();
     if(!STA) { R=ESP_ERR_NO_MEM; goto Fail; }
     (void)esp_netif_set_hostname(STA,"magic-trick");
@@ -240,5 +240,8 @@ void WifiNetwork_Stop(void)
     if(Started) { esp_wifi_stop(); Started=false; }
     if(Driver) { esp_wifi_deinit(); Driver=false; }
     if(STA) { esp_netif_destroy_default_wifi(STA); STA=NULL; }
+    /* Last: the driver and the interface, which post events, are gone. (lwIP's
+     * two-minute IP-lost timer may still fire; it drops a destroyed interface.) */
+    if(EventLoop && esp_event_loop_delete_default() == ESP_OK) EventLoop=false;
     portENTER_CRITICAL(&Lock); memset(&State,0,sizeof(State)); memset(&Pending,0,sizeof(Pending)); PendingChange=false; memset(&Scan,0,sizeof(Scan)); ScanRequested=ScanDone=ScanActive=false; portEXIT_CRITICAL(&Lock);
 }
