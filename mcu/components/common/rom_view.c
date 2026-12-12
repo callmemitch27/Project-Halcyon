@@ -8,21 +8,21 @@
 const char *RomView_FilterName(RomFilter_t Filter)
 {
     switch (Filter) {
-        case kRomFilterFavorites: return "FAVOURITES";
-        case kRomFilterSaves: return "HAS SAVES";
-        case kRomFilterCheats: return "HAS CHEATS";
-        case kRomFilterTranslations: return "TRANSLATED";
-        case kRomFilterUnlicensed: return "UNLICENSED";
-        default: return "ALL";
+        case kRomFilterFavorites: return "Favourites";
+        case kRomFilterSaves: return "Has saves";
+        case kRomFilterCheats: return "Has cheats";
+        case kRomFilterTranslations: return "Translated";
+        case kRomFilterUnlicensed: return "Unlicensed";
+        default: return "All";
     }
 }
 
 const char *RomView_SortName(RomSort_t Sort)
 {
     switch (Sort) {
-        case kRomSortLast: return "LAST PLAYED";
-        case kRomSortMost: return "MOST PLAYED";
-        default: return "NAME";
+        case kRomSortLast: return "Last played";
+        case kRomSortMost: return "Most played";
+        default: return "Name";
     }
 }
 

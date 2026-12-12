@@ -11,4 +11,3 @@ const UiScreen_t *HomeUI_Pick(void);
 bool HomeUI_GameRunning(void);
 /* Opens Games and starts the last game there, from its game save or from slot A. */
 void HomeUI_StartLastGame(bool Auto);
-const char *HomeUI_SystemName(RomPlatform_t Platform);

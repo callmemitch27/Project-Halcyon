@@ -189,13 +189,18 @@ static void Row(UiPaint_t *P, int Y, int H, const UiRow_t *R, bool Selected, uin
     bool Bold = Selected;
     if (Selected) {
         UiPaint_Bar(P, kUiListX, Y, kUiListW, H, P->Selected);
-        const int Need = UiPaint_Width(R->Name, true) + (Value ? UiPaint_Width(Value, true) + kGap : 0) + (R->Arrow ? 8 : 0) + (R->Star ? 8 : 0);
+        const int Need = UiPaint_Width(R->Name, true) + (Value ? UiPaint_Width(Value, true) + kGap : 0) + (R->Arrow ? 8 : 0) + (R->Star ? 10 : 0);
         Bold = Need <= Room;
     }
     const lv_color_t Ink = Selected ? P->Panel : R->Disabled ? P->Muted : P->Text;
     if (R->Star) {
-        UiPaint_Text(P, X, TextY, 8, "*", Bold, Selected ? P->Panel : P->Accent);
-        X += 8; Room -= 8;
+        static const uint8_t Rows[7] = {0x08, 0x08, 0x7F, 0x3E, 0x1C, 0x36, 0x22};
+        for (int J = 0; J < 7; ++J)
+            for (int I = 0, End; I < 7; I = End + 1) {
+                for (End = I; End < 7 && Rows[J] >> (6 - End) & 1;) ++End;
+                if (End > I) UiPaint_Rect(P, X + I, TextY + J, End - I, 1, Selected ? P->Panel : P->Accent);
+            }
+        X += 10; Room -= 10;
     }
     if (R->Arrow) {
         Arrow(P, X + Room - 4, TextY, 1, Selected ? P->Panel : P->Accent);
@@ -242,13 +247,13 @@ void UiPaint_List(UiPaint_t *P, int Y, int RowH, unsigned Shown, unsigned Count,
 
 void UiPaint_Note(UiPaint_t *P, int Y, const char *Text)
 {
-    if (!Text) return;
-    const char *Break = strchr(Text, '\n');
-    char Line[64];
-    snprintf(Line, sizeof(Line), "%.*s", Break ? (int)(Break - Text) : (int)strlen(Text), Text);
     const lv_color_t Ink = P->Glass ? P->Text : P->Muted;
-    UiPaint_Text(P, kUiListX + kPad, Y, kUiListW - 2 * kPad, Line, false, Ink);
-    if (Break) UiPaint_Text(P, kUiListX + kPad, Y + 11, kUiListW - 2 * kPad, Break + 1, false, Ink);
+    for (const char *Break; Text; Text = Break ? Break + 1 : NULL, Y += 11) {
+        char Line[64];
+        Break = strchr(Text, '\n');
+        snprintf(Line, sizeof(Line), "%.*s", Break ? (int)(Break - Text) : (int)strlen(Text), Text);
+        UiPaint_Text(P, kUiListX + kPad, Y, kUiListW - 2 * kPad, Line, false, Ink);
+    }
 }
 
 void UiPaint_Progress(UiPaint_t *P, int Y, unsigned Percent)

@@ -47,7 +47,7 @@ void UiPaint_Title(UiPaint_t *P, const char *Text, bool MainMenu);
 void UiPaint_Hints(UiPaint_t *P, const UiHint_t *Hints, unsigned Count);
 void UiPaint_List(UiPaint_t *P, int Y, int RowH, unsigned Shown, unsigned Count, unsigned Selected,
                   uint32_t SinceMs, UiRowFn_t Row);
-/* Up to two lines (a line break splits them) of small explanation. */
+/* Small explanation; a line break starts the next of its lines, 11 px apart. */
 void UiPaint_Note(UiPaint_t *P, int Y, const char *Text);
 /* A 136 px bar in the middle of the line, with the percentage under it. */
 void UiPaint_Progress(UiPaint_t *P, int Y, unsigned Percent);

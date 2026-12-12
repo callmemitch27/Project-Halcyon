@@ -783,6 +783,22 @@ static esp_err_t OpenCatalog(size_t *pCount)
     return ReadCatalog(pCount, true);
 }
 
+static void Remember(size_t Index);
+/* The top folder, with the entry selected that Games was last in. */
+static esp_err_t OpenTop(size_t *pCount)
+{
+    char Name[64] = "";
+    const bool WasCart = CartView;
+    const char *pBelow = CurrentDirectory + strlen(RomDirectory);
+    if (*pBelow) snprintf(Name, sizeof(Name), "%.*s", (int)strcspn(pBelow + 1, "/"), pBelow + 1);
+    AllFavorites = CartView = RecentView = FavoritesView = Range.Active = false;
+    snprintf(CurrentDirectory, sizeof(CurrentDirectory), "%s", RomDirectory);
+    const esp_err_t Result = ReadCatalog(pCount, true);
+    for (size_t I = 0; Result == ESP_OK && (WasCart || Name[0]) && I < Catalog.Count; ++I)
+        if (Catalog.pEntries[I].Directory && (WasCart ? Catalog.pEntries[I].Cart : !strcmp(Catalog.pEntries[I].pName, Name))) { Remember(I); break; }
+    return Result;
+}
+
 static esp_err_t OpenFavorites(size_t *pCount)
 {
     AllFavorites = true;
@@ -1508,7 +1524,7 @@ static bool LastGameTitle(char *Title, size_t Size, bool *Running, bool *Auto)
     if (Running) *Running = Active;
     if (Auto) *Auto = !Active && AutoState_Has(Path);
     const char *Name = strrchr(Path, '/');
-    RomTitle_Make(Name ? Name + 1 : Path, false, Title, Size);
+    RomTitle_Show(Name ? Name + 1 : Path, false, Title, Size);
     return Title[0] != '\0';
 }
 
@@ -1652,7 +1668,7 @@ static const RomBrowserDataSource_t Source = {
     .StopGame = StopGame, .CanStop = CanStopGame, .ActiveCheats = ActiveCheats,
     .LastGameArt = LastGameArt, .Running = VirtualCart_IsActive, .CartridgePlaying = BootResume_CartridgePlaying,
     .NamesWanted = NamesWanted, .LoadNames = LoadNames, .TakeNames = TakeNames, .JumpLetter = JumpLetter,
-    .OpenFavorites = OpenFavorites, .Place = Place, .GamePlatform = GamePlatform, .Details = Details, .Counts = Counts,
+    .OpenTop = OpenTop, .OpenFavorites = OpenFavorites, .Place = Place, .GamePlatform = GamePlatform, .Details = Details, .Counts = Counts,
 };
 
 const RomBrowserDataSource_t *RomBrowser_GetDataSource(void) { return &Source; }

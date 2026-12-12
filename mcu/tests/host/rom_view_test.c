@@ -34,7 +34,7 @@ int main(void) {
     char Small[16] = "/a.gb\n"; size_t SmallLength = 6;
     assert(RomView_ToggleFavorite(Small, &SmallLength, sizeof(Small), "/a-much-longer-path.gb") == -1 && SmallLength == 6);
     assert(RomView_ToggleFavorite(Small, &SmallLength, sizeof(Small), "bad\npath") == -1);
-    assert(!strcmp(RomView_FilterName(kRomFilterSaves), "HAS SAVES") && !strcmp(RomView_FilterName((RomFilter_t)99), "ALL"));
+    assert(!strcmp(RomView_FilterName(kRomFilterSaves), "Has saves") && !strcmp(RomView_FilterName((RomFilter_t)99), "All"));
     /* Translated / Unlicensed: a folder name on the path, or a tag in () or [] of the file name. */
     assert(RomView_PathFlags("/sd/GB/Fan Translations/Game (Japan).gb") == kRomFlagTranslation);
     assert(RomView_PathFlags("/sd/GB/translated/Game.gb") == kRomFlagTranslation);
@@ -50,9 +50,9 @@ int main(void) {
     assert(RomView_PathFlags("/sd/GB/Unlicensed/Game (J) [T+Eng].gb") == (kRomFlagTranslation | kRomFlagUnlicensed));
     assert(RomView_PathFlags("/sd/GB/Game (T-Rex.gb") == 0 && RomView_PathFlags(NULL) == 0);
     assert(RomView_PathFlags("/sd/GB/Tetris (USA).gb") == 0);
-    assert(!strcmp(RomView_FilterName(kRomFilterTranslations), "TRANSLATED") && !strcmp(RomView_FilterName(kRomFilterUnlicensed), "UNLICENSED"));
-    assert(!strcmp(RomView_SortName(kRomSortName), "NAME") && !strcmp(RomView_SortName(kRomSortLast), "LAST PLAYED") &&
-           !strcmp(RomView_SortName(kRomSortMost), "MOST PLAYED"));
+    assert(!strcmp(RomView_FilterName(kRomFilterTranslations), "Translated") && !strcmp(RomView_FilterName(kRomFilterUnlicensed), "Unlicensed"));
+    assert(!strcmp(RomView_SortName(kRomSortName), "Name") && !strcmp(RomView_SortName(kRomSortLast), "Last played") &&
+           !strcmp(RomView_SortName(kRomSortMost), "Most played"));
     /* Play records: little endian on disk, keys per sort. */
     const RomPlay_t Play = {.Hash = 0x11223344u, .Count = 3, .Sequence = 0x0a0b0c0du};
     uint8_t Bytes[kRomPlayRecordSize];

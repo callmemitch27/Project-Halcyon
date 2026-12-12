@@ -466,6 +466,9 @@ static void TestMenuLists(void) {
     Source.Close();
     /* Games is still where it was. */
     assert(Source.Open(&Count) == ESP_OK && Count == 1 && PlaceIs("Sub") == kRomPlatformGB && Source.Restore() == 0);
+    /* OpenTop goes to the systems, on the one Games was in; that folder keeps its place. */
+    assert(Source.OpenTop(&Count) == ESP_OK && Source.AtRoot() && Source.IsDirectory(Source.Restore()) && !strcmp(Source.NameAt(Source.Restore()), "GB"));
+    assert(Source.Enter(Source.Restore(), &Count) == ESP_OK && Source.Enter(FindRow("Sub"), &Count) == ESP_OK && PlaceIs("Sub") == kRomPlatformGB);
     assert(Source.Parent(&Count, &Selected) == ESP_OK);
     assert(Source.Enter(FindRow("Favourites"), &Count) == ESP_OK && PlaceIs("Favourites") == kRomPlatformGB);
     assert(Source.Parent(&Count, &Selected) == ESP_OK && Source.Parent(&Count, &Selected) == ESP_OK && Source.AtRoot());

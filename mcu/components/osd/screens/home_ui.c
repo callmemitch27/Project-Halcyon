@@ -3,6 +3,7 @@
 #endif
 #include "home_ui.h"
 
+#include "cover.h"
 #include "legacy_ui.h"
 #include "menu_theme.h"
 #include "pc_backup_mode.h"
@@ -13,7 +14,6 @@
 #include <string.h>
 
 enum {
-    kCoverW = 64, kCoverH = 46,
     kCardY = 16, kCardH = 56, kCoverX = 9, kCoverY = kCardY + 5, kTextX = 79, kTextW = 73,
     kGlassY = 19, kGlassRowH = 17,
 };
@@ -28,12 +28,6 @@ static struct {
     bool Asked, Shown;
     UiList_t List;             /* row 0 is the card, with a last game */
 } H;
-
-const char *HomeUI_SystemName(RomPlatform_t Platform)
-{
-    static const char *const kNames[] = {"", "Game Boy", "Game Boy Color", "Game Gear", "Master System", "NES", "Atari Lynx", "SG-1000", "Cartridge"};
-    return (unsigned)Platform < sizeof(kNames) / sizeof(kNames[0]) ? kNames[Platform] : "";
-}
 
 static bool Ask(bool (*Fn)(void)) { return Fn && Fn(); }
 bool HomeUI_GameRunning(void)
@@ -81,14 +75,12 @@ static void HomeTick(void)
         char Path[320];
         H.Asked = true;
         const bool Found = S->LastGameArt(Path, sizeof(Path), &H.Platform);
-        if (Found && !H.Pixels) H.Pixels = malloc(kCoverW * kCoverH * sizeof(*H.Pixels));
+        if (Found && !H.Pixels) H.Pixels = malloc(kCoverBytes);
         if (Found && H.Pixels) A->RequestArt(Path, ++H.Token);
     }
     bool Valid = false;
     if (!H.Pixels || !A->CopyArtHalf(H.Token, H.Pixels, &Valid) || !Valid) return;
-    H.Image = (lv_img_dsc_t){.header = {.cf = LV_IMG_CF_TRUE_COLOR, .w = kCoverW, .h = kCoverH},
-                             .data_size = kCoverW * kCoverH * sizeof(*H.Pixels), .data = (const uint8_t *)H.Pixels};
-    lv_img_cache_invalidate_src(&H.Image);
+    Cover_SetImage(&H.Image, H.Pixels);
     H.Shown = true;
 }
 
@@ -111,20 +103,10 @@ static void HomeClose(void)
     if (RomBrowserUI_GetAsync()->Cancel) RomBrowserUI_GetAsync()->Cancel();
 }
 
-static void PaintCover(UiPaint_t *P)
-{
-    if (H.Shown) { UiPaint_Image(P, kCoverX, kCoverY, &H.Image, H.Token); return; }
-    char First[64];
-    const char *Rest = UiPaint_Break(HomeUI_SystemName(H.Platform), kCoverW - 8, false, First, sizeof(First));
-    UiPaint_Rect(P, kCoverX, kCoverY, kCoverW, kCoverH, MenuTheme_Grey(0x20));
-    const int W = UiPaint_Width(First, false), Y = kCoverY + (Rest ? 14 : 20);
-    UiPaint_Text(P, kCoverX + (kCoverW - W) / 2, Y, kCoverW, First, false, P->Muted);
-    if (Rest) UiPaint_Text(P, kCoverX + (kCoverW - UiPaint_Width(Rest, false)) / 2, Y + 11, kCoverW, Rest, false, P->Muted);
-}
 static void PaintCard(UiPaint_t *P, bool Selected)
 {
     if (Selected) UiPaint_Bar(P, kUiListX, kCardY, kUiListW, kCardH, P->Selected);
-    PaintCover(P);
+    Cover_Paint(P, kCoverX, kCoverY, H.Shown ? &H.Image : NULL, H.Token, H.Platform);
     const lv_color_t Ink = Selected ? P->Panel : P->Text, Small = Selected ? P->Panel : P->Accent;
     char First[64];
     const char *Rest = UiPaint_Break(H.Title, kTextW, Selected, First, sizeof(First));
@@ -133,7 +115,7 @@ static void PaintCard(UiPaint_t *P, bool Selected)
     else UiPaint_Text(P, kTextX, kCardY + 18, kTextW, First, Selected, Ink);
     if (Rest && Selected) UiPaint_Scroll(P, kTextX, kCardY + 28, kTextW, Rest, true, Ink, H.List.SinceMs);
     else if (Rest) UiPaint_Text(P, kTextX, kCardY + 28, kTextW, Rest, false, Ink);
-    UiPaint_Text(P, kTextX, kCardY + 41, kTextW + 2, HomeUI_SystemName(H.Platform), false, Small);
+    UiPaint_Text(P, kTextX, kCardY + 41, kTextW + 2, Cover_SystemName(H.Platform), false, Small);
 }
 
 static const struct { const char *Name; unsigned Main; } kHomeRows[] = {{"Games", kUiMain_Games}, {"Settings", kUiMain_Settings}};

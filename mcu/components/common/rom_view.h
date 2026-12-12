@@ -29,10 +29,10 @@ enum { kRomFlagTranslation = 1, kRomFlagUnlicensed = 2 };
 
 enum { kRomQuerySize = 24, kRomFavoritesMax = 16 * 1024 };
 
-/* Short label for the options panel: ALL, FAVOURITES, HAS SAVES, HAS CHEATS,
- * TRANSLATED, UNLICENSED. */
+/* Short label for the Find screen: All, Favourites, Has saves, Has
+ * cheats, Translated, Unlicensed. */
 const char *RomView_FilterName(RomFilter_t Filter);
-/* NAME, LAST PLAYED, MOST PLAYED. */
+/* Name, Last played, Most played. */
 const char *RomView_SortName(RomSort_t Sort);
 
 /* kRomFlagTranslation when a folder on the path names translations ("Fan

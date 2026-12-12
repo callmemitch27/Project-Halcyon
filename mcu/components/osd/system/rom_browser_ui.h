@@ -71,6 +71,8 @@ typedef struct RomBrowserDataSource {
     void (*LoadNames)(size_t Index);
     esp_err_t (*TakeNames)(bool *Taken);
     bool (*JumpLetter)(size_t *Index, int Direction);
+    /* The systems, wherever Games was last (optional: Open). */
+    esp_err_t (*OpenTop)(size_t *pCount);
     /* Every starred game that is still there, from all systems, in place of a folder. */
     esp_err_t (*OpenFavorites)(size_t *pCount);
     /* UI task: the open folder's system, and its own name ("" for the top of one). */
@@ -86,7 +88,7 @@ typedef enum {
     kRomActionOpen, kRomActionEnter, kRomActionParent, kRomActionStart, kRomActionClose,
     kRomActionView, kRomActionFavorite,   /* Halcyon; must stay before the cheat actions */
     kRomActionContinue, kRomActionStop, kRomActionActiveCheats, kRomActionContinueAuto,   /* Halcyon */
-    kRomActionOpenFavorites,
+    kRomActionOpenTop, kRomActionOpenFavorites,
     kRomActionCheatsOpen, kRomActionCheatsView, kRomActionCheatsToggle, kRomActionCheatsDisableAll
 } RomBrowserAction_t;
 typedef struct {

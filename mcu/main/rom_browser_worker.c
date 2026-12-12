@@ -302,6 +302,10 @@ static void RunJob(const Job_t *Job)
             Result.Error = S->Open(&Result.Count);
             Result.Selected = S->Restore();
             break;
+        case kRomActionOpenTop:
+            Result.Error = S->OpenTop ? S->OpenTop(&Result.Count) : S->Open(&Result.Count);
+            Result.Selected = S->Restore();
+            break;
         case kRomActionOpenFavorites:
             Result.Error = S->OpenFavorites ? S->OpenFavorites(&Result.Count) : ESP_ERR_NOT_SUPPORTED;
             Result.Selected = S->Restore();

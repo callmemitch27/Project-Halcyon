@@ -37,6 +37,7 @@ static esp_err_t CheatMenu(CheatAction_t Action,size_t Index,CheatView_t *View) 
     strcpy(View->Rows[0].Name,"Infinite lives"); return ESP_OK;
 }
 static void CloseCheats(void) { ++CheatCloses; }
+static esp_err_t OpenTop(size_t *Count) { *Count=9; return ESP_OK; }
 static esp_err_t OpenFavorites(size_t *Count) { *Count=7; return ESP_OK; }
 static unsigned DetailReads, CountReads;
 static void (*DuringDetails)(void);
@@ -56,7 +57,7 @@ static esp_err_t StartIndex(size_t Index) { assert(!Mounted && Mounts==Unmounts)
 const RomBrowserDataSource_t *RomBrowser_GetDataSource(void) {
     static RomBrowserDataSource_t S={.Open=Open,.NameAt=Name,.Close=Close,.Start=Start,
         .Enter=Enter,.Parent=Parent,.Restore=Restore,.Cheats=CheatMenu,.CloseCheats=CloseCheats,
-        .OpenFavorites=OpenFavorites,.Details=Details,.Counts=Counts}; S.StartIndex=UseStartIndex?StartIndex:NULL; return &S;
+        .OpenTop=OpenTop,.OpenFavorites=OpenFavorites,.Details=Details,.Counts=Counts}; S.StartIndex=UseStartIndex?StartIndex:NULL; return &S;
 }
 void RomBrowserUI_RegisterAsync(const RomBrowserAsync_t *Value) { Backend=*Value; }
 PCBackupModeState_t PCBackupMode_GetState(void) { return Mode; }
@@ -216,6 +217,7 @@ int main(void) {
       CountsError=ESP_OK; ProcessOne(); assert(Backend.CopyCounts(&counts));
       Backend.RequestCounts(); Backend.Begin(kRomActionOpenFavorites,0); ProcessOne();   /* a job drops the request */
       assert(Backend.Poll(&result) && result.Error==ESP_OK && result.Count==7 && result.Selected==2);
+      Backend.Begin(kRomActionOpenTop,0); ProcessOne(); assert(Backend.Poll(&result) && result.Count==9);
       ProcessOne(); assert(CountReads==3 && !Backend.CopyCounts(&counts));
       Mode=kPCBackupModeState_On; Backend.RequestCounts(); ProcessOne(); ProcessOne(); Mode=kPCBackupModeState_Off;
       assert(CountReads==3 && !unlink(clip)); Backend.Cancel(); ProcessOne(); }

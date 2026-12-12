@@ -81,7 +81,7 @@ target_compile_options(ui_settings_test PRIVATE -ffunction-sections -fdata-secti
 target_link_options(ui_settings_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(ui_settings_test PRIVATE lvgl_host m)
 add_test(NAME ui_settings COMMAND ui_settings_test)
-add_executable(ui_home_test ui_home_test.c ${UI_PARTS} "${OSD}/screens/home_ui.c")
+add_executable(ui_home_test ui_home_test.c ${UI_PARTS} "${OSD}/screens/home_ui.c" "${OSD}/screens/cover.c")
 target_compile_definitions(ui_home_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
 target_link_libraries(ui_home_test PRIVATE lvgl_host m)
 add_test(NAME ui_home COMMAND ui_home_test)
@@ -102,7 +102,7 @@ target_link_libraries(ui_legacy_test PRIVATE lvgl_host m)
 add_test(NAME ui_legacy COMMAND ui_legacy_test)
 add_executable(ui_menu_test ui_menu_test.c ${UI_PARTS} ${SETTINGS_PARTS} ${LEGACY_PARTS}
   "${OSD}/osd.c" "${OSD}/osd_default.c" "${FW_ROOT}/components/button/button.c"
-  "${OSD}/screens/home_ui.c" "${OSD}/screens/quick_menu_ui.c" "${OSD}/screens/states_ui.c" "${OSD}/system/native_state_ui.c" "${OSD}/system/fast_forward_ui.c")
+  "${OSD}/screens/home_ui.c" "${OSD}/screens/cover.c" "${OSD}/screens/quick_menu_ui.c" "${OSD}/screens/states_ui.c" "${OSD}/system/native_state_ui.c" "${OSD}/system/fast_forward_ui.c")
 target_compile_definitions(ui_menu_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
 target_compile_options(ui_menu_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(ui_menu_test PRIVATE ${DEAD_STRIP})
