@@ -1,6 +1,5 @@
 #include "rom_browser_worker.h"
 #include "rom_browser.h"
-#include "cheats.h"
 #include "box_art.h"
 #include "video_preview.h"
 #include "esp_timer.h"
@@ -52,11 +51,12 @@ static struct {
     bool Pending, Done, ArtPending, ArtReady, ArtValid, Copying;
     char ArtPath[320], VideoPath[320];
     bool WantVideo, VideoPending, VideoReady, VideoValid;
-    uint32_t VideoToken, BadgeToken;
-    bool BadgePending, BadgeReady, NamesPending;
+    uint32_t VideoToken, DetailsToken;
+    bool DetailsPending, DetailsReady, NamesPending, CountsPending, CountsReady;
     size_t NamesIndex;
-    char BadgePath[320];
-    CheatBadge_t Badge;
+    char DetailsPath[320];
+    RomDetails_t Details;
+    RomCounts_t Counts;
     /* Worker-task-only stream state. */
     VideoPreview_t Video;
     sdmmc_card_t *VideoCard;
@@ -74,7 +74,7 @@ static esp_err_t Queue(Job_t Job)
     Worker.Job = Job;
     Worker.Pending = true;
     Worker.Done = Worker.ArtPending = Worker.ArtReady = false;
-    Worker.BadgePending = Worker.BadgeReady = Worker.NamesPending = false;
+    Worker.DetailsPending = Worker.DetailsReady = Worker.NamesPending = Worker.CountsPending = Worker.CountsReady = false;
     Worker.WantVideo = Worker.VideoPending = Worker.VideoReady = false;
     portEXIT_CRITICAL(&Lock);
     xTaskNotifyGive(Worker.Task);
@@ -120,20 +120,36 @@ static void RequestNames(size_t Index)
     xTaskNotifyGive(Worker.Task);
 }
 
-static void RequestBadge(const char *Path,uint32_t Token)
+static void RequestDetails(const char *Path, uint32_t Token)
 {
     portENTER_CRITICAL(&Lock);
-    Worker.BadgePending=Path && strlen(Path)<sizeof(Worker.BadgePath);
-    Worker.BadgeReady=false; Worker.BadgeToken=Token;
-    if(Worker.BadgePending) strcpy(Worker.BadgePath,Path);
+    Worker.DetailsPending = Path && strlen(Path) < sizeof(Worker.DetailsPath);
+    Worker.DetailsReady = false; Worker.DetailsToken = Token;
+    if (Worker.DetailsPending) strcpy(Worker.DetailsPath, Path);
     portEXIT_CRITICAL(&Lock);
     xTaskNotifyGive(Worker.Task);
 }
-static bool CopyBadge(uint32_t Token,CheatBadge_t *Badge)
+static bool CopyDetails(uint32_t Token, RomDetails_t *Out)
 {
     portENTER_CRITICAL(&Lock);
-    bool Ready=Worker.BadgeReady && Worker.BadgeToken==Token;
-    if(Ready) { *Badge=Worker.Badge; Worker.BadgeReady=false; }
+    const bool Ready = Worker.DetailsReady && Worker.DetailsToken == Token;
+    if (Ready) { *Out = Worker.Details; Worker.DetailsReady = false; }
+    portEXIT_CRITICAL(&Lock);
+    return Ready;
+}
+
+static void RequestCounts(void)
+{
+    portENTER_CRITICAL(&Lock);
+    Worker.CountsPending = true; Worker.CountsReady = false;
+    portEXIT_CRITICAL(&Lock);
+    xTaskNotifyGive(Worker.Task);
+}
+static bool CopyCounts(RomCounts_t *Out)
+{
+    portENTER_CRITICAL(&Lock);
+    const bool Ready = Worker.CountsReady;
+    if (Ready) { *Out = Worker.Counts; Worker.CountsReady = false; }
     portEXIT_CRITICAL(&Lock);
     return Ready;
 }
@@ -178,19 +194,22 @@ static void RequestVideo(const char *Path, uint32_t Token)
     portEXIT_CRITICAL(&Lock);
     xTaskNotifyGive(Worker.Task);
 }
-static bool CopyVideo(uint32_t Token, uint8_t *Pixels, bool *Valid)
+static bool TakeVideo(uint32_t Token, uint8_t *Pixels, uint16_t *Half, bool *Valid)
 {
     portENTER_CRITICAL(&Lock);
     const bool Ready = Worker.VideoReady && Worker.VideoToken == Token;
     if (Ready) { Worker.Copying = true; *Valid = Worker.VideoValid; }
     portEXIT_CRITICAL(&Lock);
     if (!Ready) return false;
-    if (*Valid) Preview_CopyWords(Pixels, Worker.Pixels);
+    if (*Valid && Half) Preview_Half(Half, Worker.Pixels);
+    else if (*Valid) Preview_CopyWords(Pixels, Worker.Pixels);
     portENTER_CRITICAL(&Lock);
     Worker.Copying = Worker.VideoReady = false;
     portEXIT_CRITICAL(&Lock);
     return true;
 }
+static bool CopyVideo(uint32_t Token, uint8_t *Pixels, bool *Valid) { return TakeVideo(Token, Pixels, NULL, Valid); }
+static bool CopyVideoHalf(uint32_t Token, uint16_t *Pixels, bool *Valid) { return TakeVideo(Token, NULL, Pixels, Valid); }
 static void CloseVideo(void)
 {
     if (Worker.Video.File) fclose(Worker.Video.File);
@@ -283,6 +302,10 @@ static void RunJob(const Job_t *Job)
             Result.Error = S->Open(&Result.Count);
             Result.Selected = S->Restore();
             break;
+        case kRomActionOpenFavorites:
+            Result.Error = S->OpenFavorites ? S->OpenFavorites(&Result.Count) : ESP_ERR_NOT_SUPPORTED;
+            Result.Selected = S->Restore();
+            break;
         case kRomActionEnter:
             Result.Error = S->Enter(Job->Index, &Result.Count);
             Result.Selected = S->Restore();
@@ -348,11 +371,29 @@ static void RunJob(const Job_t *Job)
     portEXIT_CRITICAL(&Lock);
 }
 
+/* Kept off ProcessOne's stack frame. */
+static void __attribute__((noinline)) ReadCounts(uint32_t Generation)
+{
+    const RomBrowserDataSource_t *S = RomBrowser_GetDataSource();
+    if (!S->Counts || PCBackupMode_GetState() == kPCBackupModeState_On) return;
+    RomCounts_t Counts;
+    PwrMgr_InhibitSleep();
+    CloseVideo();
+    const esp_err_t Result = S->Counts(&Counts);
+    PwrMgr_AllowSleep();
+    portENTER_CRITICAL(&Lock);
+    if (Worker.Generation == Generation) {
+        if (Result == ESP_ERR_INVALID_STATE) Worker.CountsPending = true;   /* the card is busy: again later */
+        else { Worker.Counts = Counts; Worker.CountsReady = true; }
+    }
+    portEXIT_CRITICAL(&Lock);
+}
+
 static void ProcessOne(void)
 {
     Job_t Job;
-    char Path[320], BadgePath[320];
-    uint32_t Generation, Token, BadgeToken;
+    char Path[320];
+    uint32_t Generation, Token;
     portENTER_CRITICAL(&Lock);
     const bool HaveNames = !Worker.Pending && Worker.NamesPending;
     const size_t NamesIndex = Worker.NamesIndex;
@@ -369,10 +410,11 @@ static void ProcessOne(void)
     portENTER_CRITICAL(&Lock);
     const bool HaveJob = Worker.Pending && !Worker.Copying;
     const bool HaveArt = !Worker.Pending && Worker.ArtPending && !Worker.Copying;
-    const bool HaveBadge = !Worker.Pending && Worker.BadgePending;
+    const bool HaveDetails = !Worker.Pending && Worker.DetailsPending;
+    const bool HaveCounts = !Worker.Pending && !Worker.ArtPending && !HaveDetails && !Worker.WantVideo && Worker.CountsPending;
     Job = Worker.Job;
-    Generation = Worker.Generation; Token = Worker.ArtToken; BadgeToken = Worker.BadgeToken;
-    if(HaveBadge) { strcpy(BadgePath,Worker.BadgePath); Worker.BadgePending=false; }
+    Generation = Worker.Generation; Token = Worker.ArtToken;
+    if (HaveCounts) Worker.CountsPending = false;
     if (HaveJob) Worker.Pending = false;
     if (HaveArt) { strcpy(Path, Worker.ArtPath); Worker.ArtPending = false; }
     portEXIT_CRITICAL(&Lock);
@@ -384,49 +426,50 @@ static void ProcessOne(void)
         PwrMgr_AllowSleep();
         return;
     }
-    if (!HaveArt && !HaveBadge) {
+    if (HaveCounts) { ReadCounts(Generation); return; }
+    if (!HaveArt && !HaveDetails) {
         PwrMgr_InhibitSleep(); PumpVideo(); PwrMgr_AllowSleep();
         return;
     }
 
     PwrMgr_InhibitSleep();
     CloseVideo();
-    bool Valid = false;
-    CheatBadge_t Badge={0};
     esp_err_t Result = ESP_FAIL;
-    if (PCBackupMode_GetState() != kPCBackupModeState_On && Current(Generation))
-    {
+    sdmmc_card_t *Card = NULL;
+    if (PCBackupMode_GetState() != kPCBackupModeState_On && Current(Generation)) {
         if (HaveArt && !Worker.Pixels) Worker.Pixels = AllocatePixels();
-        if ((HaveArt && Worker.Pixels) || HaveBadge)
+        if (Worker.Pixels || HaveDetails) Result = HaveArt ? SDCard_MountArt(&Card) : SDCard_MountPreview(&Card);
+    }
+    if (HaveArt) {
+        bool Valid = false;
+        FILE *File = Result == ESP_OK && Worker.Pixels ? fopen(Path, "rb") : NULL;
+        if (File) { Valid = PanelArt_Read(File, Worker.Pixels); if (fclose(File)) Valid = false; }
+        TraceMedia("cover",Valid,Result,Path);
+        portENTER_CRITICAL(&Lock);
+        if (Worker.Generation == Generation && Worker.ArtToken == Token)
         {
-            sdmmc_card_t *Card = NULL;
-            Result = HaveArt ? SDCard_MountArt(&Card) : SDCard_MountPreview(&Card);
-            if (Result == ESP_OK)
-            {
-                if(HaveArt && Worker.Pixels) {
-                    FILE *File = fopen(Path, "rb");
-                    if (File) { Valid = PanelArt_Read(File, Worker.Pixels); if (fclose(File)) Valid = false; }
-                }
-                if(HaveBadge && Current(Generation) && Cheats_Badge(BadgePath,&Badge)!=ESP_OK) Badge=(CheatBadge_t){0};
-                if (SDCard_Unmount(Card) != ESP_OK) { Valid = false; Badge=(CheatBadge_t){0}; }
-            }
+            /* A busy foreground SD owner wins; retry without blocking the UI. */
+            Worker.ArtPending = Result == ESP_ERR_INVALID_STATE;
+            Worker.ArtValid = Valid;
+            Worker.ArtReady = !Worker.ArtPending;
         }
+        portEXIT_CRITICAL(&Lock);
     }
-    if(HaveArt) TraceMedia("cover",Valid,Result,Path);
-    portENTER_CRITICAL(&Lock);
-    if (HaveArt && Worker.Generation == Generation && Worker.ArtToken == Token)
-    {
-        /* A busy foreground SD owner wins; retry without blocking the UI. */
-        Worker.ArtPending = Result == ESP_ERR_INVALID_STATE;
-        Worker.ArtValid = Valid;
-        Worker.ArtReady = !Worker.ArtPending;
+    if (HaveDetails && Result != ESP_ERR_INVALID_STATE) {   /* else it stays asked for */
+        /* The newest request, which may have come while the cover was read. */
+        RomDetails_t Details = {0};
+        portENTER_CRITICAL(&Lock);
+        const bool Wanted = Worker.Generation == Generation && Worker.DetailsPending;
+        Token = Worker.DetailsToken;
+        if (Wanted) { strcpy(Path, Worker.DetailsPath); Worker.DetailsPending = false; }
+        portEXIT_CRITICAL(&Lock);
+        const RomBrowserDataSource_t *S = RomBrowser_GetDataSource();
+        if (Wanted && Result == ESP_OK && S->Details) S->Details(Path, &Details);
+        portENTER_CRITICAL(&Lock);
+        if (Wanted && Worker.Generation == Generation && Worker.DetailsToken == Token) { Worker.Details = Details; Worker.DetailsReady = true; }
+        portEXIT_CRITICAL(&Lock);
     }
-    if(HaveBadge && Worker.Generation==Generation && Worker.BadgeToken==BadgeToken) {
-        Worker.BadgePending=Result==ESP_ERR_INVALID_STATE;
-        Worker.BadgeReady=!Worker.BadgePending;
-        Worker.Badge=Badge;
-    }
-    portEXIT_CRITICAL(&Lock);
+    if (Result == ESP_OK) (void)SDCard_Unmount(Card);
     PwrMgr_AllowSleep();
 }
 
@@ -447,7 +490,8 @@ esp_err_t RomBrowserWorker_Init(void)
     static const RomBrowserAsync_t Backend = {
         .Begin = Begin, .Poll = Poll, .Cancel = Cancel,
         .RequestArt = RequestArt, .CopyArt = CopyArt, .CopyArtHalf = CopyArtHalf,
-        .RequestVideo = RequestVideo, .CopyVideo = CopyVideo, .RequestBadge = RequestBadge, .CopyBadge = CopyBadge,
+        .RequestVideo = RequestVideo, .CopyVideo = CopyVideo, .CopyVideoHalf = CopyVideoHalf,
+        .RequestDetails = RequestDetails, .CopyDetails = CopyDetails, .RequestCounts = RequestCounts, .CopyCounts = CopyCounts,
         .BeginView = BeginView, .RequestNames = RequestNames,
     };
     RomBrowserUI_RegisterAsync(&Backend);

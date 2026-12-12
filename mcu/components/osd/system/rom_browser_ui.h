@@ -79,13 +79,14 @@ typedef struct RomBrowserDataSource {
     /* Worker, with the SD card mounted. */
     void (*Details)(const char *RomPath, RomDetails_t *Out);
     /* Worker; mounts the SD card itself. All zero when it cannot. */
-    void (*Counts)(RomCounts_t *Out);
+    esp_err_t (*Counts)(RomCounts_t *Out);
 } RomBrowserDataSource_t;
 
 typedef enum {
     kRomActionOpen, kRomActionEnter, kRomActionParent, kRomActionStart, kRomActionClose,
     kRomActionView, kRomActionFavorite,   /* Halcyon; must stay before the cheat actions */
     kRomActionContinue, kRomActionStop, kRomActionActiveCheats, kRomActionContinueAuto,   /* Halcyon */
+    kRomActionOpenFavorites,
     kRomActionCheatsOpen, kRomActionCheatsView, kRomActionCheatsToggle, kRomActionCheatsDisableAll
 } RomBrowserAction_t;
 typedef struct {
@@ -111,6 +112,14 @@ typedef struct {
     esp_err_t (*BeginView)(RomFilter_t Filter, RomSort_t Sort, const char *Query, size_t Selected);
     /* Halcyon: run the data source's LoadNames on the worker. */
     void (*RequestNames)(size_t Index);
+    /* Read after the same moment's cover; NULL drops an earlier request. */
+    void (*RequestDetails)(const char *RomPath, uint32_t Token);
+    bool (*CopyDetails)(uint32_t Token, RomDetails_t *Out);
+    /* The clip's newest picture at 64x46, instead of CopyVideo. */
+    bool (*CopyVideoHalf)(uint32_t Token, uint16_t *Pixels, bool *Valid);
+    /* Once nothing else is waiting; Begin drops the request. */
+    void (*RequestCounts)(void);
+    bool (*CopyCounts)(RomCounts_t *Out);
 } RomBrowserAsync_t;
 void RomBrowserUI_RegisterAsync(const RomBrowserAsync_t *Backend);
 /* What was registered, for the menu's other screens. Never NULL; members may be. */

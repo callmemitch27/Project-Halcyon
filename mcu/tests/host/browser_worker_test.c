@@ -37,12 +37,26 @@ static esp_err_t CheatMenu(CheatAction_t Action,size_t Index,CheatView_t *View) 
     strcpy(View->Rows[0].Name,"Infinite lives"); return ESP_OK;
 }
 static void CloseCheats(void) { ++CheatCloses; }
+static esp_err_t OpenFavorites(size_t *Count) { *Count=7; return ESP_OK; }
+static unsigned DetailReads, CountReads;
+static void (*DuringDetails)(void);
+static void Details(const char *Path,RomDetails_t *Out) {
+    assert(Mounted && SleepLocks==1 && Path); ++DetailReads;
+    *Out=(RomDetails_t){.Plays=12,.Save=true,.Cheats={.Available=true}};
+    if(DuringDetails) DuringDetails();
+}
+static esp_err_t CountsError;
+static esp_err_t Counts(RomCounts_t *Out) {
+    assert(!Mounted && SleepLocks==1); ++CountReads;
+    *Out=(RomCounts_t){.Favorites=3}; Out->Games[kRomPlatformGB]=640; return CountsError;
+}
 static bool UseStartIndex;
 static size_t StartedIndex;
 static esp_err_t StartIndex(size_t Index) { assert(!Mounted && Mounts==Unmounts); StartedIndex=Index; ++Starts; return ESP_OK; }
 const RomBrowserDataSource_t *RomBrowser_GetDataSource(void) {
     static RomBrowserDataSource_t S={.Open=Open,.NameAt=Name,.Close=Close,.Start=Start,
-        .Enter=Enter,.Parent=Parent,.Restore=Restore,.Cheats=CheatMenu,.CloseCheats=CloseCheats}; S.StartIndex=UseStartIndex?StartIndex:NULL; return &S;
+        .Enter=Enter,.Parent=Parent,.Restore=Restore,.Cheats=CheatMenu,.CloseCheats=CloseCheats,
+        .OpenFavorites=OpenFavorites,.Details=Details,.Counts=Counts}; S.StartIndex=UseStartIndex?StartIndex:NULL; return &S;
 }
 void RomBrowserUI_RegisterAsync(const RomBrowserAsync_t *Value) { Backend=*Value; }
 PCBackupModeState_t PCBackupMode_GetState(void) { return Mode; }
@@ -61,17 +75,10 @@ esp_err_t SDCard_MountPreview(sdmmc_card_t **Card) {
 }
 esp_err_t SDCard_MountArt(sdmmc_card_t **Card) { return SDCard_MountPreview(Card); }
 esp_err_t SDCard_Unmount(sdmmc_card_t *Card) { assert(Mounted); Mounted=false; ++Unmounts; return ESP_OK; }
-static unsigned BadgeReads;
-static bool BadgeFailure;
-static void (*DuringBadge)(void);
-esp_err_t Cheats_Badge(const char *Path,CheatBadge_t *Badge) {
-    assert(Mounted && SleepLocks==1 && Path); ++BadgeReads;
-    *Badge=(CheatBadge_t){.Available=true,.Enabled=true};
-    if(DuringBadge) DuringBadge();
-    return BadgeFailure?ESP_FAIL:ESP_OK;
-}
-static void ReplaceBadge(void) { Backend.RequestBadge("new.gb",99); }
+static void CancelDuringIO(void);
+static void ReplaceDetails(void) { Backend.RequestDetails("new.gb",99); }
 static void CancelDuringIO(void) { Backend.Cancel(); }
+static void CoverIsReady(void) { assert(Worker.ArtReady); }
 static void LaunchDuringIO(void) { assert(Backend.Begin(kRomActionStart,1)==ESP_OK); }
 static void RequestNewToken(void) { Backend.RequestArt(NULL,99); }
 int main(void) {
@@ -175,21 +182,43 @@ int main(void) {
     assert(Backend.Poll(&result) && result.Cheats.Selected==2 && CheatCalls==2);
     Backend.Begin(kRomActionCheatsView,3); Backend.Cancel(); ProcessOne();
     assert(!Backend.Poll(&result) && CheatCalls==2 && CheatCloses>0);
-    CheatBadge_t Badge;
-    unsigned BeforeBadgeMounts=Mounts;
-    Backend.RequestBadge("game.gb",20); Backend.RequestArt("/no-cover.cma",20); ProcessOne();
-    assert(Mounts==BeforeBadgeMounts+1 && Backend.CopyBadge(20,&Badge) && Badge.Available && Badge.Enabled);
-    assert(!Backend.CopyBadge(20,&Badge) && Backend.CopyArt(20,pixels,&valid) && !valid);
-    MountError=ESP_ERR_INVALID_STATE; Backend.RequestBadge("game.gb",21); ProcessOne();
-    assert(!Backend.CopyBadge(21,&Badge)); MountError=ESP_OK; ProcessOne();
-    assert(Backend.CopyBadge(21,&Badge) && Badge.Available);
-    DuringBadge=ReplaceBadge; Backend.RequestBadge("old.gb",22); ProcessOne();
-    assert(!Backend.CopyBadge(22,&Badge) && !Backend.CopyBadge(99,&Badge));
-    DuringBadge=NULL; ProcessOne(); assert(Backend.CopyBadge(99,&Badge));
-    BadgeFailure=true; Backend.RequestBadge("corrupt.gb",23); ProcessOne();
-    assert(Backend.CopyBadge(23,&Badge) && !Badge.Available && !Badge.Enabled); BadgeFailure=false;
-    DuringBadge=CancelDuringIO; Backend.RequestBadge("cancel.gb",24); ProcessOne();
-    assert(!Backend.CopyBadge(24,&Badge)); ProcessOne(); DuringBadge=NULL;
+    /* Details come after the cover, in the same visit to the card. */
+    RomDetails_t details;
+    unsigned BeforeDetails=Mounts;
+    DuringDetails=CoverIsReady;
+    Backend.RequestDetails("game.gb",20); Backend.RequestArt("/no-cover.cma",20); ProcessOne(); DuringDetails=NULL;
+    assert(Mounts==BeforeDetails+1 && Backend.CopyDetails(20,&details) && details.Plays==12 && details.Save && details.Cheats.Available);
+    assert(!Backend.CopyDetails(20,&details) && Backend.CopyArtHalf(20,half,&valid) && !valid);
+    MountError=ESP_ERR_INVALID_STATE; Backend.RequestDetails("game.gb",21); ProcessOne();
+    assert(!Backend.CopyDetails(21,&details)); MountError=ESP_OK; ProcessOne();
+    assert(Backend.CopyDetails(21,&details) && details.Plays==12);
+    MountError=ESP_FAIL; Backend.RequestDetails("game.gb",21); ProcessOne(); MountError=ESP_OK;
+    assert(Backend.CopyDetails(21,&details) && !details.Plays && !details.Save);
+    DuringDetails=ReplaceDetails; Backend.RequestDetails("old.gb",22); ProcessOne();
+    assert(!Backend.CopyDetails(22,&details) && !Backend.CopyDetails(99,&details));
+    DuringDetails=NULL; ProcessOne(); assert(Backend.CopyDetails(99,&details));
+    DuringDetails=CancelDuringIO; Backend.RequestDetails("cancel.gb",24); ProcessOne();
+    assert(!Backend.CopyDetails(24,&details)); ProcessOne(); DuringDetails=NULL;
+    Backend.RequestDetails(NULL,25); ProcessOne(); assert(!Backend.CopyDetails(25,&details));
+    /* A clip at the cover's size. */
+    { char clip[]="/tmp/chromagic-clip-XXXXXX"; FILE *f=fdopen(mkstemp(clip),"wb"); assert(f);
+      fwrite(vh,1,24,f); for(unsigned i=0;i<2*PREVIEW_BYTES;++i) fputc(0x22,f); fclose(f);
+      ClockUs+=1000000; Backend.RequestVideo(clip,30); ProcessOne();
+      assert(!Backend.CopyVideoHalf(31,half,&valid) && Backend.CopyVideoHalf(30,half,&valid) && valid && half[0]==0x2222 && half[45*64+63]==0x2222);
+      /* Numbers wait for a clip, and for every other request. */
+      RomCounts_t counts;
+      Backend.RequestCounts(); ProcessOne(); assert(!CountReads && !Backend.CopyCounts(&counts));
+      Backend.RequestVideo(NULL,31); ProcessOne(); assert(CountReads==1 && Backend.CopyCounts(&counts)); CountReads=0;
+      Backend.RequestArt("/no-cover.cma",32); Backend.RequestCounts(); ProcessOne(); assert(!CountReads);
+      ProcessOne(); assert(CountReads==1 && Backend.CopyCounts(&counts) && counts.Favorites==3 && counts.Games[kRomPlatformGB]==640);
+      assert(!Backend.CopyCounts(&counts)); ProcessOne(); assert(CountReads==1);
+      CountsError=ESP_ERR_INVALID_STATE; Backend.RequestCounts(); ProcessOne(); assert(!Backend.CopyCounts(&counts));
+      CountsError=ESP_OK; ProcessOne(); assert(Backend.CopyCounts(&counts));
+      Backend.RequestCounts(); Backend.Begin(kRomActionOpenFavorites,0); ProcessOne();   /* a job drops the request */
+      assert(Backend.Poll(&result) && result.Error==ESP_OK && result.Count==7 && result.Selected==2);
+      ProcessOne(); assert(CountReads==3 && !Backend.CopyCounts(&counts));
+      Mode=kPCBackupModeState_On; Backend.RequestCounts(); ProcessOne(); ProcessOne(); Mode=kPCBackupModeState_Off;
+      assert(CountReads==3 && !unlink(clip)); Backend.Cancel(); ProcessOne(); }
     assert(!Mounted && Mounts==Unmounts && !SleepLocks);
     UseStartIndex=true;
     unsigned BeforeStarts=Starts;

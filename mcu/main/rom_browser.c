@@ -1616,14 +1616,15 @@ static uint32_t FavoriteLines(void)
     return Lines;
 }
 
-static void Counts(RomCounts_t *pOut)
+static esp_err_t Counts(RomCounts_t *pOut)
 {
     memset(pOut, 0, sizeof(*pOut));
     char Own[kPathSize];
     sdmmc_card_t *pCard = NULL;
     pOut->Games[kRomPlatformCart] = CartStore_Refresh(false) + (CartStore_OwnGame(Own, sizeof(Own)) ? 1 : 0);
     pOut->Listed[kRomPlatformCart] = pOut->Known[kRomPlatformCart] = pOut->Games[kRomPlatformCart] > 0;
-    if (SDCard_Mount(&pCard) != ESP_OK) return;
+    const esp_err_t Result = SDCard_Mount(&pCard);
+    if (Result != ESP_OK) return Result;
     pOut->Favorites = FavoriteLines();
     DIR *pDirectory = SDCard_IsVirtual() ? NULL : opendir(RomDirectory);
     if (pDirectory) {
@@ -1636,7 +1637,7 @@ static void Counts(RomCounts_t *pOut)
         for (unsigned P = kRomPlatformGB; P <= kRomPlatformSG; ++P)
             if (pOut->Listed[P]) pOut->Known[P] = IndexCount(kNames[P], &pOut->Games[P]);
     }
-    (void)SDCard_Unmount(pCard);
+    return SDCard_Unmount(pCard);
 }
 
 static const RomBrowserDataSource_t Source = {

@@ -500,7 +500,7 @@ static void TestMenuLists(void) {
         assert(!C.Known[kRomPlatformGB] && C.Known[kRomPlatformGBC]);
     }
     assert(!remove(ROM_BROWSER_FAVORITES)); Source.Counts(&C); assert(C.Favorites == 0);
-    MountResult = ESP_ERR_NOT_FOUND; C.Favorites = 7; Source.Counts(&C); assert(!C.Listed[kRomPlatformGB] && !C.Favorites); MountResult = ESP_OK;
+    MountResult = ESP_ERR_NOT_FOUND; C.Favorites = 7; assert(Source.Counts(&C) == ESP_ERR_NOT_FOUND && !C.Listed[kRomPlatformGB] && !C.Favorites); MountResult = ESP_OK;
     assert(!unlink(ROM_BROWSER_INDEX "/GB.TXT") && !unlink(ROM_BROWSER_INDEX "/GBC.TXT") && !rmdir(ROM_BROWSER_INDEX));
 
     /* A loose game's star is marked when the top folder is read. */
