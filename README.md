@@ -14,6 +14,7 @@ Windows, Mac (Apple Silicon and Intel) and Linux. Then follow [Install](#install
 - **Continue where you left off:** the library opens on your last game, with an automatic save state when you quit or switch game.
 - **In-game quick sheet:** Resume, Save State, Load State, All Games, Cheats and Quit, one press of Menu away.
 - **A game browser for big libraries:** live search, jump to letter, filters, sort by last or most played, and Favourites.
+- **Menu themes:** seven colour schemes for the menu, in Display → MENU THEME.
 - **SG-1000** games on the Game Gear core.
 - **One-click installer** for Windows, Mac and Linux, with a verified backup before anything is written.
 

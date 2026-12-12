@@ -1,4 +1,5 @@
 #include "wifi_files_ui.h"
+#include "menu_theme.h"
 #include "lvgl.h"
 #include <stdio.h>
 #include <string.h>
@@ -36,7 +37,7 @@ lv_obj_t *WifiFilesUI_CreateIcon(lv_obj_t *Parent,bool Dark)
     static const uint8_t Pixels[]={0x3f,0x00,0x40,0x80,0x9e,0x40,0x21,0x00,0x0c,0x00,0x12,0x00,0x00,0x00,0x0c,0x00};
     static const lv_img_dsc_t Image={.header={.cf=LV_IMG_CF_ALPHA_1BIT,.w=10,.h=8},.data_size=sizeof(Pixels),.data=Pixels};
     lv_obj_t *ImageObj=lv_img_create(Parent);lv_img_set_src(ImageObj,&Image);
-    lv_obj_set_style_img_recolor(ImageObj,Dark?lv_color_black():lv_color_white(),0);
+    lv_obj_set_style_img_recolor(ImageObj,Dark?lv_color_black():MenuTheme_Text(),0);
     lv_obj_set_style_img_recolor_opa(ImageObj,LV_OPA_COVER,0);
     return ImageObj;
 }
@@ -53,12 +54,12 @@ static void DrawKeyboard(lv_event_t *Event)
         if(I==Key)
         {
             lv_draw_rect_dsc_t Rect;lv_draw_rect_dsc_init(&Rect);
-            Rect.bg_color=lv_color_hex(0xff3399);Rect.bg_opa=LV_OPA_COVER;
+            Rect.bg_color=MenuTheme_Selected(MenuTheme_AccentHex(kMenuAccent_System));Rect.bg_opa=LV_OPA_COVER;
             lv_draw_rect(Context,&Rect,&Cell);
         }
         lv_draw_label_dsc_t Text;lv_draw_label_dsc_init(&Text);
         Text.font=&jf_dot_k14;Text.align=LV_TEXT_ALIGN_CENTER;
-        Text.color=lv_color_hex(I==Key?0x000000:0xffffff);
+        Text.color=I==Key?lv_color_black():MenuTheme_Text();
         char C[2]={Banks[Bank][I],0};
         if(C[0]==' ')Text.font=lv_obj_get_style_text_font(Footer,0);
         if(C[0]=='\\' || C[0]=='~')Text.font=&lv_font_montserrat_14;
@@ -86,10 +87,10 @@ static lv_obj_t *Label(int X,int Y,int W,bool Large)
 static void Highlight(lv_obj_t *L,bool Selected)
 {
     lv_obj_set_style_bg_opa(L,LV_OPA_TRANSP,0);
-    lv_obj_set_style_border_color(L,lv_color_hex(0xff3399),0);
+    lv_obj_set_style_border_color(L,MenuTheme_Selected(MenuTheme_AccentHex(kMenuAccent_System)),0);
     lv_obj_set_style_border_width(L,Selected?1:0,0);
     lv_obj_set_style_pad_left(L,3,0);
-    lv_obj_set_style_text_color(L,lv_color_hex(0xffffff),0);
+    lv_obj_set_style_text_color(L,MenuTheme_Text(),0);
 }
 static void Show(lv_obj_t *L,bool Visible)
 { if(Visible)lv_obj_clear_flag(L,LV_OBJ_FLAG_HIDDEN);else lv_obj_add_flag(L,LV_OBJ_FLAG_HIDDEN); }
@@ -124,7 +125,7 @@ OSD_Result_t WifiFilesUI_Draw(void *Arg)
         lv_obj_clear_flag(Panel,LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_pos(Panel,Expanded?14:77,Expanded?27:43);
         lv_obj_set_size(Panel,Expanded?132:70,Expanded?110:78);
-        lv_obj_set_style_bg_color(Panel,lv_color_black(),0);
+        lv_obj_set_style_bg_color(Panel,MenuTheme_Panel(),0);
         lv_obj_set_style_bg_opa(Panel,LV_OPA_COVER,0);
         Title=Label(3,2,Expanded?110:67,false);
         Icon=WifiFilesUI_CreateIcon(Panel,true);lv_obj_set_pos(Icon,119,3);
@@ -133,7 +134,7 @@ OSD_Result_t WifiFilesUI_Draw(void *Arg)
         Footer=Label(3,Expanded?99:70,Expanded?126:66,false);
         if(Expanded)
         {
-            lv_obj_set_style_bg_color(Title,lv_color_hex(0xff3399),0);
+            lv_obj_set_style_bg_color(Title,MenuTheme_AccentHex(kMenuAccent_System),0);
             lv_obj_set_style_bg_opa(Title,LV_OPA_COVER,0);
             lv_obj_set_style_text_color(Title,lv_color_black(),0);
             lv_obj_set_style_pad_top(Title,3,0);lv_obj_set_style_pad_left(Title,3,0);
@@ -143,9 +144,9 @@ OSD_Result_t WifiFilesUI_Draw(void *Arg)
             lv_obj_clear_flag(Keypad,LV_OBJ_FLAG_SCROLLABLE);
             lv_obj_set_pos(Keypad,4,34);lv_obj_set_size(Keypad,124,62);
             lv_obj_set_style_border_width(Keypad,1,0);
-            lv_obj_set_style_border_color(Keypad,lv_color_hex(0xff3399),0);
+            lv_obj_set_style_border_color(Keypad,MenuTheme_AccentHex(kMenuAccent_System),0);
             lv_obj_set_style_border_width(Panel,1,0);
-            lv_obj_set_style_border_color(Panel,lv_color_hex(0xff3399),0);
+            lv_obj_set_style_border_color(Panel,MenuTheme_AccentHex(kMenuAccent_System),0);
             lv_obj_add_event_cb(Keypad,DrawKeyboard,LV_EVENT_DRAW_MAIN,NULL);
         }
     }

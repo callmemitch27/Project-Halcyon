@@ -1,5 +1,6 @@
 #include "osd_shared.h"
 #include "color.h"
+#include "menu_theme.h"
 #include "lvgl.h"
 
 LV_FONT_DECLARE(chibit_mr);
@@ -31,6 +32,14 @@ OSD_Result_t OSD_Common_Init(void)
     lv_style_set_text_font(&_StyleTextWhite_L, &jf_dot_k14);
 
     return kOSD_Result_Ok;
+}
+
+void OSD_ApplyTheme(void)
+{
+    lv_style_set_text_color(&_StyleTextWhite, MenuTheme_Text());
+    lv_style_set_text_color(&_StyleTextWhite_L, MenuTheme_Text());
+    lv_style_set_text_color(&_StyleTextGrey, MenuTheme_Grey(kColor_Grey & 0xFF));
+    lv_obj_report_style_change(NULL);
 }
 
 lv_style_t* OSD_GetStyleTextWhite(void)

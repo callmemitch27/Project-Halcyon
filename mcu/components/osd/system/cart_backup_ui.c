@@ -1,4 +1,5 @@
 #include "cart_backup_ui.h"
+#include "menu_theme.h"
 #include "pc_backup_mode.h"
 #include "wifi_files_ui.h"
 
@@ -88,7 +89,7 @@ OSD_Result_t CartBackupUI_Draw(void *pArg)
         lv_obj_set_pos(Context.pButton, 98, 44);
         lv_obj_set_size(Context.pButton, 24, 24);
         lv_obj_set_style_radius(Context.pButton, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_color(Context.pButton, lv_color_hex(0xff3399), 0);
+        lv_obj_set_style_bg_color(Context.pButton, MenuTheme_Selected(MenuTheme_AccentHex(kMenuAccent_System)), 0);
         lv_obj_set_style_bg_opa(Context.pButton, LV_OPA_COVER, 0);
         static const lv_point_t Letter[] = {{0, 10}, {4, 0}, {8, 10}};
         static const lv_point_t Bar[] = {{2, 6}, {6, 6}};

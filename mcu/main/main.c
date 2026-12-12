@@ -49,6 +49,7 @@
 #include "lynx_stretch.h"
 #include "startup_mode.h"
 #include "game_list_mode.h"
+#include "menu_theme_ctl.h"
 #include "custom_palettes.h"
 #include "mutex.h"
 #include "sd_card.h"
@@ -231,6 +232,7 @@ static void persist_storage_init(void)
         [kSettingKey_LynxStretch]      = LynxStretch_ApplySetting,
         [kSettingKey_StartUp]          = StartUp_ApplySetting,
         [kSettingKey_GameList]         = GameList_ApplySetting,
+        [kSettingKey_MenuTheme]        = MenuThemeCtl_ApplySetting,
         [kSettingKey_DPadCtl]          = DPadCtl_ApplySetting,
         [kSettingKey_LowBattIconCtl]   = LowBattIconCtl_ApplySetting,
         [kSettingKey_PaletteStyleID]   = Style_ApplySetting,

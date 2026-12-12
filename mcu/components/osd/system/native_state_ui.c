@@ -1,4 +1,5 @@
 #include "native_state_ui.h"
+#include "menu_theme.h"
 #include <stdio.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -14,7 +15,6 @@ void NativeStateUI_RequestOpen(void) { atomic_store(&OpenRequested,true); }
 
 bool NativeStateUI_TakeOpenRequest(void) { return atomic_exchange(&OpenRequested,false); }
 static unsigned Choice;
-static const uint32_t Accent=0xff3399;
 enum { kRowSave, kRowLoad, kRowCancel };
 static bool Busy(const NativeStateView *S) { return S->Phase>=kStateUIWaiting && S->Phase<=kStateUILoading; }
 static bool Saved(const NativeStateView *S,unsigned N) { return N>=1 && N<=kNativeStateSlots && (S->ValidMask>>(N-1)&1); }
@@ -32,8 +32,8 @@ static lv_obj_t *Label(int X,int Y,int W,bool Large) {
 static void Show(lv_obj_t *L,bool V) { if(V)lv_obj_clear_flag(L,LV_OBJ_FLAG_HIDDEN);else lv_obj_add_flag(L,LV_OBJ_FLAG_HIDDEN); }
 static void Row(unsigned I,const char *Text,bool Enabled,bool Selected) {
     Show(Rows[I],true);
-    lv_label_set_text(Rows[I],Text);lv_obj_set_style_text_color(Rows[I],lv_color_hex(Enabled?0xffffff:0x777777),0);
-    lv_obj_set_style_border_color(Rows[I],lv_color_hex(Accent),0);lv_obj_set_style_border_width(Rows[I],Selected?1:0,0);
+    lv_label_set_text(Rows[I],Text);lv_obj_set_style_text_color(Rows[I],MenuTheme_Grey(Enabled?0xff:0x77),0);
+    lv_obj_set_style_border_color(Rows[I],MenuTheme_Selected(MenuTheme_AccentHex(kMenuAccent_System)),0);lv_obj_set_style_border_width(Rows[I],Selected?1:0,0);
     lv_obj_set_style_pad_left(Rows[I],3,0);lv_obj_set_style_pad_top(Rows[I],1,0);
 }
 /* Opening a slot puts the cursor on Load when it holds a state, so A, A never overwrites it. */
@@ -46,14 +46,14 @@ OSD_Result_t NativeStateUI_Draw(void *Screen) {
     if(!Panel) {
         Panel=lv_obj_create(Screen);lv_obj_remove_style_all(Panel);lv_obj_clear_flag(Panel,LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_pos(Panel,Expanded?14:77,Expanded?27:43);lv_obj_set_size(Panel,Expanded?132:70,Expanded?110:86);
-        lv_obj_set_style_bg_color(Panel,lv_color_black(),0);lv_obj_set_style_bg_opa(Panel,LV_OPA_COVER,0);
+        lv_obj_set_style_bg_color(Panel,MenuTheme_Panel(),0);lv_obj_set_style_bg_opa(Panel,LV_OPA_COVER,0);
         Title=Label(Expanded?0:1,0,Expanded?132:68,false);
         Status=Label(4,Expanded?17:19,Expanded?124:64,false);
         Note=Label(4,Expanded?83:43,Expanded?124:64,false);
         Footer=Label(4,Expanded?99:74,Expanded?124:64,false);
         if(Expanded) {
-            lv_obj_set_style_border_width(Panel,1,0);lv_obj_set_style_border_color(Panel,lv_color_hex(Accent),0);
-            lv_obj_set_size(Title,132,13);lv_obj_set_style_bg_color(Title,lv_color_hex(Accent),0);
+            lv_obj_set_style_border_width(Panel,1,0);lv_obj_set_style_border_color(Panel,MenuTheme_AccentHex(kMenuAccent_System),0);
+            lv_obj_set_size(Title,132,13);lv_obj_set_style_bg_color(Title,MenuTheme_AccentHex(kMenuAccent_System),0);
             lv_obj_set_style_bg_opa(Title,LV_OPA_COVER,0);lv_obj_set_style_text_color(Title,lv_color_black(),0);
             lv_obj_set_style_pad_left(Title,4,0);lv_obj_set_style_pad_top(Title,3,0);
             for(unsigned I=0;I<4;I++){Rows[I]=Label(3,29+I*17,126,true);lv_obj_set_height(Rows[I],17);}

@@ -23,6 +23,9 @@
 #include "palette/custom_palettes.h"
 #include "system/startup_mode.h"
 #include "system/game_list_mode.h"
+#include "display/menu_theme_ctl.h"
+#include "menu_theme.h"
+#include "menu_theme_images.h"
 #include "system/silent.h"
 #include "system/player_num.h"
 #include "system/serial_num.h"
@@ -58,6 +61,7 @@ void OSD_Default_Init(lv_obj_t *const pScreen)
         .Name = "MenuMgr",
     };
 
+    MenuThemeImages_Register();
     OSD_Result_t eResult = MenuMgr_Initialize(&MenuMgr, pScreen);
 
     if (eResult != kOSD_Result_Ok)
@@ -108,7 +112,7 @@ static void CreateMenuStatus(lv_obj_t *const pScreen)
         .pImageDesc = &menu_status,
         .Menu = &StatusList
     };
-    Tab_Status.Accent = lv_color_make(0xFF, 0, 0);
+    Tab_Status.Accent = lv_color_hex(kMenuAccent_Status);
 
     if ((eResult = MenuMgr_AddTab(kTabID_Status, &Tab_Status)) != kOSD_Result_Ok)
     {
@@ -166,7 +170,7 @@ static void CreateMenuDisplay(lv_obj_t *const pScreen)
         .pImageDesc = &menu_display,
         .Menu = &DisplayList,
     };
-    Tab_Display.Accent = lv_color_make(0xFF, 0xFF, 0);
+    Tab_Display.Accent = lv_color_hex(kMenuAccent_Display);
 
     if ((eResult = MenuMgr_AddTab(kTabID_Display, &Tab_Display)) != kOSD_Result_Ok)
     {
@@ -276,6 +280,16 @@ static void CreateMenuDisplay(lv_obj_t *const pScreen)
         },
     };
     if (Tab_AddItem(pList, &GameList, pScreen) != kOSD_Result_Ok) return;
+
+    static TabItem_t MenuThemeItem = {
+        .Widget = {
+            .Name = "MENU THEME",
+            .fnDraw = MenuThemeCtl_Draw,
+            .fnOnButton = MenuThemeCtl_OnButton,
+            .fnOnTransition = MenuThemeCtl_OnTransition,
+        },
+    };
+    if (Tab_AddItem(pList, &MenuThemeItem, pScreen) != kOSD_Result_Ok) return;
 }
 
 static void CreateMenuControls(lv_obj_t *const pScreen)
@@ -294,7 +308,7 @@ static void CreateMenuControls(lv_obj_t *const pScreen)
         .Menu = &ControlsList,
         .pImageDesc = &menu_controls,
     };
-    Tab_Controls.Accent = lv_color_make(0, 0xCC, 0xFF);
+    Tab_Controls.Accent = lv_color_hex(kMenuAccent_Controls);
 
     OSD_Result_t eResult;
 
@@ -358,7 +372,7 @@ static void CreateMenuPalette(lv_obj_t *const pScreen)
         .fnIsActive = IsPaletteTabActive,
         .Menu = &PaletteList,
     };
-    Tab_Palette.Accent = lv_color_make(0x92, 0x4E, 0xD7);  // Unused in actual selection
+    Tab_Palette.Accent = lv_color_hex(kMenuAccent_Palette);  // Unused in actual selection
 
     static TabItem_t PaletteOpts[kStyle_MaxPalettes];
     const char *PaletteStyleNames[kStyle_MaxPalettes] = {
@@ -431,7 +445,7 @@ static void CreateMenuColorTemp(lv_obj_t *const pScreen)
 
     sys_dlist_init(&ColorTempList.WidgetList);
 
-    Tab_ColorTemp.Accent = lv_color_make(0x92, 0x4E, 0xD7);
+    Tab_ColorTemp.Accent = lv_color_hex(kMenuAccent_Palette);
 
     ColorTempItem = (TabItem_t){
         .Widget = {
@@ -483,7 +497,7 @@ static void CreateMenuSystem(lv_obj_t *const pScreen)
         .pImageDesc = &menu_system,
         .Menu = &SystemList,
     };
-    Tab_System.Accent = lv_color_make(0xFF, 0x33, 0x99);
+    Tab_System.Accent = lv_color_hex(kMenuAccent_System);
 
     static TabItem_t SaveStates = { .Widget = {
         .Name="SAVE STATES", .fnDraw=NativeStateUI_Draw,
@@ -611,7 +625,7 @@ static void CreateMenuBackups(void)
         },
         .pImageDesc = &menu_system,
     };
-    Backups.Accent = lv_color_make(0x66, 0xFF, 0x66);
+    Backups.Accent = lv_color_hex(kMenuAccent_Games);
     const OSD_Result_t Result = MenuMgr_AddTab(kTabID_Backups, &Backups);
     if (Result != kOSD_Result_Ok)
     {

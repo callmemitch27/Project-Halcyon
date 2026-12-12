@@ -14,6 +14,11 @@
 #include "preview_format.h"
 #include "battery.h"
 #include "mutex.h"
+#include "menu_theme.h"
+#include "menu_theme_ctl.h"
+#include "menu_theme_images.h"
+#include "native_state_ui.h"
+#include "quick_sheet_ui.h"
 
 static OSD_Widget_t BatteryWidget;
 static uint16_t HeldBits;
@@ -28,6 +33,19 @@ static OSD_Result_t DrawScreen(OSD_Widget_t *Menu, lv_obj_t *Screen)
 }
 
 LV_IMG_DECLARE(menu_system);
+LV_IMG_DECLARE(menu_status);
+LV_IMG_DECLARE(menu_display);
+LV_IMG_DECLARE(menu_controls);
+LV_IMG_DECLARE(menu_palette);
+LV_IMG_DECLARE(menu_palette_gbc);
+LV_IMG_DECLARE(img_option_en);
+LV_IMG_DECLARE(img_option_dis);
+LV_IMG_DECLARE(img_toggle_on);
+LV_IMG_DECLARE(img_toggle_off);
+static unsigned ThemeSaves; static uint32_t SavedTheme;
+OSD_Result_t Settings_Update(const SettingKey_t eKey, const uint32_t Value) {
+    assert(eKey==kSettingKey_MenuTheme); ++ThemeSaves; SavedTheme=Value; return kOSD_Result_Ok;
+}
 static uint64_t ClockMs;
 static bool MenuVisible = true;
 int64_t esp_timer_get_time(void) { return (int64_t)ClockMs * 1000; }
@@ -232,6 +250,89 @@ static bool CopyVideo(uint32_t Token,uint8_t *Pixels,bool *Valid) {
     if(VideoEdgePixel) Pixels[(91*128+127)*2]=1;
     *Valid=!VideoMissing; VideoReady=false; return true;
 }
+/* MENU THEME: the frame, a button and a switch, as the Display tab shows them. */
+static lv_color_t At(int X, int Y) { return Frame[Y*160+X]; }
+static lv_obj_t *ButtonImages[4];
+static OSD_Result_t ButtonsDraw(void *pArg) {
+    const lv_img_dsc_t *const Sources[4]={&img_option_en,&img_option_dis,&img_toggle_on,&img_toggle_off};
+    for(unsigned I=0;I<4;++I) if(!ButtonImages[I]) {
+        ButtonImages[I]=lv_img_create(pArg); lv_img_set_src(ButtonImages[I],Sources[I]);
+        lv_obj_set_pos(ButtonImages[I],77,I==0?44:I==1?65:I==2?85:104);
+    }
+    return kOSD_Result_Ok;
+}
+static OSD_Result_t ButtonsGone(void *pArg) {
+    (void)pArg; for(unsigned I=0;I<4;++I) if(ButtonImages[I]) { lv_obj_del(ButtonImages[I]); ButtonImages[I]=NULL; }
+    return kOSD_Result_Ok;
+}
+static void GoToTab(OSD_Widget_t *Menu, lv_obj_t *Screen, unsigned Steps) {
+    while(Steps--) {
+        /* In the Games tab, Right only changes tab from the tab bar, above the first system. */
+        for(unsigned I=0;I<8 && RomBrowserUI_HasPickerFocus();++I) { Menu->fnOnButton(kButton_Up,kButtonState_Pressed,NULL); DrawScreen(Menu,Screen); }
+        Menu->fnOnButton(kButton_Right,kButtonState_Pressed,NULL);
+        DrawScreen(Menu,Screen); DrawScreen(Menu,Screen);
+    }
+}
+static void ThemeTests(OSD_Widget_t *Menu, MenuTab_t *const *Tabs) {
+    lv_obj_t *Screen=lv_obj_create(NULL); lv_scr_load(Screen);
+    lv_obj_set_style_bg_color(Screen,lv_color_hex(0x111111),0);
+    static const char *const Names[7]={"FRAME BLEND","STREAMING","TRANSITIONS","LYNX/SMS SCREEN","LOW BATTERY","GAME LIST","MENU THEME"};
+    static TabCollection_t Display; static TabItem_t Items[7]; sys_dlist_init(&Display.WidgetList);
+    for(unsigned I=0;I<7;++I) {
+        Items[I].Widget.Name=Names[I];
+        if(I==6) { Items[I].Widget.fnDraw=MenuThemeCtl_Draw; Items[I].Widget.fnOnButton=MenuThemeCtl_OnButton; Items[I].Widget.fnOnTransition=MenuThemeCtl_OnTransition; }
+        else { Items[I].Widget.fnDraw=ButtonsDraw; Items[I].Widget.fnOnTransition=ButtonsGone; }
+        assert(Tab_AddItem(&Display,&Items[I],Screen)==kOSD_Result_Ok);
+    }
+    MenuTab_t *Tab=Tabs[kTabID_Display];
+    Tab->Menu=&Display; Tab->Widget.fnDraw=TabList_Draw; Tab->Widget.fnOnButton=Tab_OnButton; Tab->Widget.fnOnTransition=TabList_OnTransition;
+    static const struct { const char *Name; uint32_t Accent, Selected, Panel; } Want[kNumMenuThemes]={
+        {"CLASSIC",0xffff00,0xffff00,0},{"SOFT TABS",0xe3c878,0xe3c878,0},{"KINGFISHER",0x35b6c4,0xffa34d,0x06151a},
+        {"MONO",0xe4e4e4,0xffffff,0x0c0c0c},{"AMBER",0xffb02e,0xffb02e,0x140d02},{"POCKET LCD",0x9db06a,0xc9d99a,0x151c10},
+        {"GRAPE",0xa98bf0,0x8ff0c4,0x100a1d}};
+    char Shot[64];
+    MenuVisible=true; ColorGame=false;
+    DrawScreen(Menu,Screen); NativeStateUI_OnTransition(NULL); QuickSheetUI_Close();
+    for(unsigned I=0;I<kNumTabIDs && !Text(Screen,"MENU THEME");++I) GoToTab(Menu,Screen,1);
+    /* B from the first theme goes to the last, A back to the first. */
+    Menu->fnOnButton(kButton_Up,kButtonState_Pressed,NULL); DrawScreen(Menu,Screen);
+    assert(Text(Screen,"MENU THEME") && Text(Screen,"A: NEXT  B: PREV") && MenuTheme_Get()==kMenuTheme_Classic);
+    Menu->fnOnButton(kButton_B,kButtonState_Pressed,NULL); assert(MenuTheme_Get()==kMenuTheme_Grape && SavedTheme==kMenuTheme_Grape);
+    Menu->fnOnButton(kButton_A,kButtonState_Pressed,NULL); assert(MenuTheme_Get()==kMenuTheme_Classic && SavedTheme==0 && ThemeSaves==2);
+    for(unsigned T=0;T<kNumMenuThemes;++T) {
+        assert(MenuTheme_Get()==(MenuTheme_t)T);
+        DrawScreen(Menu,Screen);
+        snprintf(Shot,sizeof(Shot),"theme-%u-display",T); Snapshot(Shot);
+        const lv_color_t Accent=lv_color_hex(Want[T].Accent), Selected=lv_color_hex(Want[T].Selected), Panel=lv_color_hex(Want[T].Panel);
+        /* The chosen name is black on a bar in the theme's selection colour. */
+        assert(At(142,44+T*11).full==Selected.full);
+        assert(T==6 || At(142,44+6*11).full==Panel.full);
+        assert(At(20,22).full==Accent.full);                          /* the line under the tabs */
+        assert(At(11,60).full==(T?Accent:lv_color_hex(0xffe400)).full);  /* the frame's side, all the way down */
+        assert(At(11,125).full==At(11,60).full && At(68,44).full==Panel.full);
+        assert(lv_obj_get_y2(Text(Screen,"MENU THEME"))<126);
+        /* Every colour the item list and the frame use is the theme's: none of the stock yellow is left. */
+        if(T) for(unsigned I=0;I<160*144;++I) assert(Frame[I].full!=lv_color_hex(0xffe400).full && Frame[I].full!=lv_color_hex(0xffff00).full);
+        Menu->fnOnButton(kButton_Down,kButtonState_Pressed,NULL); DrawScreen(Menu,Screen);
+        snprintf(Shot,sizeof(Shot),"theme-%u-buttons",T); Snapshot(Shot);
+        assert(At(110,52).full==(T?Selected:lv_color_hex(0x84ff00)).full);
+        Menu->fnOnButton(kButton_Up,kButtonState_Pressed,NULL);
+        static const char *const Shots[]={"controls","palette","system","games","status"};
+        for(unsigned I=0;I<5;++I) {
+            GoToTab(Menu,Screen,1);
+            snprintf(Shot,sizeof(Shot),"theme-%u-%s",T,Shots[I]); Snapshot(Shot);
+        }
+        GoToTab(Menu,Screen,1);
+        Menu->fnOnButton(kButton_A,kButtonState_Pressed,NULL);
+    }
+    /* Past the last one it is Classic again, and a saved number this build doesn't know is too. */
+    assert(MenuTheme_Get()==kMenuTheme_Classic);
+    SettingValue_t Value={.eType=kSettingDataType_U8,.U8=kMenuTheme_Amber};
+    assert(MenuThemeCtl_ApplySetting(&Value)==kOSD_Result_Ok && MenuTheme_Get()==kMenuTheme_Amber);
+    Value.U8=200; assert(MenuThemeCtl_ApplySetting(&Value)==kOSD_Result_Ok && MenuTheme_Get()==kMenuTheme_Classic);
+    Value.eType=kSettingDataType_U32; assert(MenuThemeCtl_ApplySetting(&Value)!=kOSD_Result_Ok);
+    Menu->fnOnTransition(NULL);
+}
 static OSD_Result_t FirmwarePage(void *pArg) {
     return Firmware_Draw(((Tab_DrawCtx_t *)pArg)->pScreen);
 }
@@ -375,12 +476,18 @@ int main(void) {
     RomBrowserUI_RegisterDataSource(&Source);
     OSD_Widget_t Menu = { .Name = "test" };
     assert(MenuMgr_Initialize(&Menu, Screen) == kOSD_Result_Ok);
-    MenuTab_t *SystemTab=NULL;
+    MenuTab_t *SystemTab=NULL, *Tabs[kNumTabIDs];
+    MenuThemeImages_Register();
     for (int i = 0; i < kNumTabIDs; ++i) {
         MenuTab_t *pTab = calloc(1, sizeof(*pTab));
-        const MenuTab_t Template = { .pImageDesc = &menu_system };
+        static const lv_img_dsc_t *const Frames[kNumTabIDs]={[kTabID_Backups]=&menu_system,[kTabID_Status]=&menu_status,[kTabID_Display]=&menu_display,
+            [kTabID_Controls]=&menu_controls,[kTabID_Palette]=&menu_palette,[kTabID_ColorTemp]=&menu_palette_gbc,[kTabID_System]=&menu_system};
+        static const uint32_t Accents[kNumTabIDs]={[kTabID_Status]=kMenuAccent_Status,[kTabID_Display]=kMenuAccent_Display,[kTabID_Controls]=kMenuAccent_Controls,
+            [kTabID_Palette]=kMenuAccent_Palette,[kTabID_ColorTemp]=kMenuAccent_Palette,[kTabID_System]=kMenuAccent_System};
+        const MenuTab_t Template = { .pImageDesc = Frames[i] };
         memcpy(pTab, &Template, sizeof(*pTab));
-        pTab->Accent = lv_color_hex(0xff3399);
+        Tabs[i]=pTab;
+        pTab->Accent = lv_color_hex(Accents[i]);
         if (i == kTabID_System) {
             SystemTab=pTab;
             pTab->Widget.fnDraw = FirmwarePage;
@@ -1420,6 +1527,7 @@ int main(void) {
         Menu.fnOnTransition(NULL);
         RomBrowserUI_RegisterDataSource(&Source);
     }
+    ThemeTests(&Menu,Tabs);
     Menu.fnOnTransition(NULL);
     Screen=lv_obj_create(NULL); lv_obj_set_style_bg_color(Screen,lv_color_hex(0x111111),0); lv_scr_load(Screen);
     TestBigFolder(Screen);
