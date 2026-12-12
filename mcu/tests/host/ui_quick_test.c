@@ -146,6 +146,8 @@ static void TestAutos(void)
     /* The list got shorter: the selection is still on it. */
     for (unsigned I = 0; I < 4; ++I) Press(kButton_Down);
     View.AutoCount = 1; Tick(); Press(kButton_A); assert(Asks == 2 && AskedSlot == 3); View.Phase = kStateUIIdle; Picture("autos-one");
+    /* The latest is damaged: the others keep their numbers. */
+    View.Autos[0].Slot = 5; Tick(); assert(!strcmp(AutoRow(0).Name, "2")); View.Autos[0].Slot = 3;
     View.AutoCount = 0; Tick(); Says("No auto saves"); Press(kButton_A); assert(Asks == 2);
     View.AutosState = kNativeAutosFailed; Tick(); Says("Couldn't read"); Press(kButton_A); assert(Asks == 2); Picture("autos-failed");
     Press(kButton_B); assert(Here() == &StatesUI_Load);

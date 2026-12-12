@@ -67,9 +67,12 @@ static void overlap(bool load, bool timeout, TickType_t start, bool transfer) {
  snprintf(ActiveSavePath,sizeof(ActiveSavePath),"%s/game.sav",dir);
  char canonical[kPathSize];strcpy(canonical,ActiveSavePath);
  memset(Ram,0x11,sizeof(Ram));assert(VirtualCart_StateCapture(false)==ESP_OK);
+ /* Ten seconds played: an in-game save takes them along while the card is in use. */
+ (void)unlink(PLAY_TIME_FILE);strcpy(ActiveRomPath,"/game.gb");PlayTime_Reset();PlayTime_Tick(0,true);for(unsigned t=1;t<=10;t++)PlayTime_Tick(t*1000,true);PlayTime_Tick(10000,false);
  memset(Ram,0x77,sizeof(Ram));Dirty=true;assert(!pthread_create(&Worker,NULL,autosave,NULL));
  pthread_mutex_lock(&Gate);while(!AtCleanup)pthread_cond_wait(&Changed,&Gate);pthread_mutex_unlock(&Gate);
  assert(Running && AutosaveRunning && Mounted && Bulk==transfer);verify(canonical,transfer?0x11:0x77);
+ if(!transfer){struct stat st;assert(!stat(PLAY_TIME_FILE,&st) && st.st_size==8);}
  esp_err_t result=VirtualCart_StateCapture(load);
  if(timeout) {
   assert(result==ESP_ERR_TIMEOUT && (TickType_t)(Clock-start)>=kNativeAutosaveWait_ms);
@@ -108,5 +111,6 @@ int main(void) {
  assert(SetLoadRequested(true));assert(VirtualCart_StateCapture(true)==ESP_ERR_INVALID_STATE);assert(SetLoadRequested(false));
  StateUncertain=true;assert(VirtualCart_StateCapture(true)==ESP_ERR_INVALID_STATE);StateUncertain=false;
  assert(Waits==before && !NativeRequested && !Running);
+ (void)unlink(PLAY_TIME_FILE);
  puts("PASS autosave cleanup wait, exclusive handoff, newer battery preservation, timeout retry, tick wrap and conflicting-operation rejection");
 }

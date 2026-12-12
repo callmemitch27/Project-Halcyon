@@ -106,7 +106,9 @@ static void GetAuto(unsigned Index, UiRow_t *Row)
     Time[0] = '\0';
     if (A->Timed && Minutes >= 60) snprintf(Time, sizeof(Time), "%uh %02um", Minutes / 60, Minutes % 60);
     else if (A->Timed) snprintf(Time, sizeof(Time), "%um", Minutes);
-    *Row = (UiRow_t){.Name = kNames[Index], .Value = Time, .Disabled = StatesUI_Blocked(&V) != NULL};
+    /* Without a sound latest one the list starts at 2. */
+    const unsigned Name = Index + (V.Autos[0].Slot != kNativeStateAutoSlot);
+    *Row = (UiRow_t){.Name = kNames[Name < kNativeStateAutos ? Name : Index], .Value = Time, .Disabled = StatesUI_Blocked(&V) != NULL};
 }
 static void AutosPaint(UiPaint_t *P)
 {

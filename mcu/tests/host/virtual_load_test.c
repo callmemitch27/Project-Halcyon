@@ -166,7 +166,7 @@ static void TestLynxRotation(void) {
 
 int main(void) {
     TestLynxRotation();
-    char Path[]="/tmp/chromagic-load-XXXXXX"; int FD=mkstemp(Path); assert(FD>=0);
+    char Path[]="/tmp/chromagic-load-XXXXXX.gb"; int FD=mkstemps(Path,3); assert(FD>=0);
     uint8_t ROM[32768]={0}; memcpy(ROM+0x104,NintendoLogo,sizeof(NintendoLogo));
     memcpy(ROM+0x134,"LOAD TEST",9);
     for(unsigned I=0x134;I<=0x14c;++I) ROM[0x14d]=(uint8_t)(ROM[0x14d]-ROM[I]-1);
@@ -175,7 +175,18 @@ int main(void) {
     FastForwardUI_Register(OnGbCore,NULL,NULL); SpeedAlways=true;
     assert(RunLoad(Path)==ESP_OK && FastForwardUI_Mode()==kSpeedAlways);
     assert(Completed==1 && Closed==1 && Errors==0 && Active && Remembered==1 && RecentRemembered==1 && Plays==1);
+    StateFileGame_t Game; ActiveStateGame(&Game);
     SetActive(false); ClearActiveSave(); Completed=Closed=Errors=0;
+    /* A power cut while an auto save was replaced: the start puts the older one back. */
+    { char Latest[64], Older[kAutoHistoryPathSize]; snprintf(Latest,sizeof(Latest),"%.*s.state3",(int)sizeof(Path)-4,Path);
+      const unsigned Was=Remembered; const int WasRecent=RecentRemembered, WasPlays=Plays;
+      assert(!StateOnSdMask); uint8_t Header[kStateFileHeaderSize];
+      StateFile_EncodeHeader(&Game,StateFile_GamePayloadLength(&Game),0,Header);
+      mkdir(AUTO_HISTORY_ROOT,0775); assert(AutoHistory_Path(Path,2,Older)); *strrchr(Older,'/')=0; mkdir(Older,0775); assert(AutoHistory_Path(Path,2,Older));
+      FILE *F=fopen(Older,"wb"); assert(F && fwrite(Header,sizeof(Header),1,F)==1); fclose(F);
+      assert(RunLoad(Path)==ESP_OK && StateOnSdMask==1u<<(kAutoStateSlot-1)); struct stat S; assert(!stat(Latest,&S) && stat(Older,&S));
+      assert(!unlink(Latest)); *strrchr(Older,'/')=0; assert(!rmdir(Older) && !rmdir(AUTO_HISTORY_ROOT));
+      SetActive(false); ClearActiveSave(); Completed=Closed=Errors=0; Remembered=Was; RecentRemembered=WasRecent; Plays=WasPlays; }
     UnmountResult=ESP_FAIL;
     assert(RunLoad(Path)==ESP_FAIL);
     assert(FastForwardUI_Mode()==kSpeedOff); SpeedAlways=false;   /* the failed load took the old game down */

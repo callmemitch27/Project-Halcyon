@@ -1,6 +1,7 @@
 #include "play_time.h"
 
 #include "rom_view.h"
+#include <errno.h>
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -39,7 +40,7 @@ esp_err_t PlayTime_Flush(const char *Path, uint32_t *Total)
     if (!Path || !*Path) return ESP_ERR_INVALID_ARG;
     const uint32_t Hash = RomView_Hash(Path, (size_t)-1), Add = atomic_load(&Counted) / 1000;
     FILE *pFile = fopen(PLAY_TIME_FILE, "r+b");
-    if (!pFile) pFile = fopen(PLAY_TIME_FILE, "w+b");
+    if (!pFile && errno == ENOENT) pFile = fopen(PLAY_TIME_FILE, "w+b");   /* any other error must not empty it */
     if (!pFile) return ESP_FAIL;
     uint8_t Chunk[kChunk * kRecord];
     uint32_t Seconds = 0, Least = UINT32_MAX;

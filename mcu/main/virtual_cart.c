@@ -1087,6 +1087,19 @@ static esp_err_t RecoverSavePublish(const char *pFinal)
     return rename(Old, pFinal) == 0 ? ESP_OK : ESP_FAIL;
 }
 
+/* SD mounted, the auto save of the game just loaded is missing. */
+static bool RecoverAutoState(void)
+{
+    const char *const pPath = ActiveStatePath[kAutoStateSlot - 1];
+    char Temp[kPathSize];
+    StateFileGame_t Game;
+    struct stat Stat;
+    if (!pPath[0] || RecoverSavePublish(pPath) != ESP_OK || MakeSidecarPath(pPath, ".tmp", Temp) != ESP_OK) return false;
+    if (stat(pPath, &Stat) == 0) return true;
+    ActiveStateGame(&Game);
+    return AutoHistory_Recover(ActiveRomPath, pPath, Temp, &Game);
+}
+
 static esp_err_t FinishSaveFile(FILE **ppFile)
 {
     if (ppFile == NULL || *ppFile == NULL)
@@ -2258,13 +2271,8 @@ static esp_err_t RunLoad(const char *pPath)
             StateOnSdMask |= 1u << (Slot - 1);
         }
     }
-    /* A power cut while the last auto save was replaced: the one before it is back. */
-    if (!(StateOnSdMask >> (kAutoStateSlot - 1) & 1) && ActiveStatePath[kAutoStateSlot - 1][0] && !SDCard_IsVirtual())
-    {
-        StateFileGame_t Game;
-        ActiveStateGame(&Game);
-        if (AutoHistory_Recover(pPath, ActiveStatePath[kAutoStateSlot - 1], &Game)) StateOnSdMask |= 1u << (kAutoStateSlot - 1);
-    }
+    /* A power cut while the last auto save was replaced: finish that, or put the one before it back. */
+    if (!(StateOnSdMask >> (kAutoStateSlot - 1) & 1) && RecoverAutoState()) StateOnSdMask |= 1u << (kAutoStateSlot - 1);
     (void)snprintf(ActiveRtcPath, sizeof(ActiveRtcPath), "%s",
                    SelectedRtcPath);
     ActiveSavePending = false;
@@ -2630,33 +2638,15 @@ static esp_err_t WaitNativeIdle(uint32_t *pStatus)
     return ESP_ERR_TIMEOUT;
 }
 
-/* Game paused, SD mounted, bulk session open, FPGA slot valid. Copies the slot
- * to "<rom>.state" through a temporary file and the .old publication scheme. */
-static esp_err_t ExportStateToSd(unsigned Slot)
+/* Streams the frozen state to Temp. *pFull: it failed because the card is full. */
+static esp_err_t WriteStateTemp(const char *Temp, const StateFileGame_t *pGame, uint32_t Length,
+                                const StateFileStamp_t *pStamp, uint32_t *pCrc, bool *pFull)
 {
-    const char *const pPath = ActiveStatePath[Slot - 1];
-    if (!pPath[0]) return ESP_ERR_INVALID_STATE;
-    StateFileGame_t Game;
-    ActiveStateGame(&Game);
-    const uint32_t Length = StateFile_GamePayloadLength(&Game);
-    char Temp[kPathSize];
-    ESP_RETURN_ON_ERROR(MakeSidecarPath(pPath, ".tmp", Temp), TAG,
-                        "state temporary path");
-    if (unlink(Temp) != 0 && errno != ENOENT) return ESP_FAIL;
-    /* Neither the play time nor the older auto saves may cost this state. */
-    StateFileStamp_t Stamp = {0};
-    AutoHistoryItem_t Older[kAutoHistoryMax];
-    unsigned OlderCount = 0;
-    const bool Keeps = Slot == kAutoStateSlot && !SDCard_IsVirtual();
-    if (!SDCard_IsVirtual()) Stamp.Timed = PlayTime_Flush(ActiveRomPath, &Stamp.Seconds) == ESP_OK;
-    if (Keeps)
-    {
-        OlderCount = AutoHistory_List(ActiveRomPath, pPath, &Game, Older);
-        Stamp.Order = AutoHistory_NextOrder(Older, OlderCount);
-    }
+    *pFull = false;
+    errno = 0;
     FILE *pFile = fopen(Temp, "wb");
     SDCard_TuneWrite(pFile);
-    if (pFile == NULL) return ESP_FAIL;
+    if (pFile == NULL) { *pFull = errno == ENOSPC; return ESP_FAIL; }
 
     uint8_t Header[kStateFileHeaderSize] = {0};
     esp_err_t Result = fwrite(Header, 1, sizeof(Header), pFile) == sizeof(Header)
@@ -2673,7 +2663,7 @@ static esp_err_t ExportStateToSd(unsigned Slot)
             Result = CartBulk_ReadVirtualBlock(SaveSequence, TransferBuffer);
         if (Result != ESP_OK) break;
         if (Offset == 0 &&
-            !StateFile_GamePayloadSignatureOk(&Game, TransferBuffer, sizeof(TransferBuffer)))
+            !StateFile_GamePayloadSignatureOk(pGame, TransferBuffer, sizeof(TransferBuffer)))
         {
             Result = ESP_ERR_INVALID_RESPONSE;
             break;
@@ -2685,24 +2675,76 @@ static esp_err_t ExportStateToSd(unsigned Slot)
     }
     if (Result == ESP_OK)
     {
-        StateFile_EncodeHeader(&Game, Length, Crc, Header);
-        StateFile_SetStamp(Header, &Stamp);
+        StateFile_EncodeHeader(pGame, Length, Crc, Header);
+        StateFile_SetStamp(Header, pStamp);
         if (fseek(pFile, 0, SEEK_SET) != 0 ||
             fwrite(Header, 1, sizeof(Header), pFile) != sizeof(Header))
             Result = ESP_FAIL;
     }
-    if (Result == ESP_OK) Result = FinishSaveFile(&pFile);
-    else (void)fclose(pFile);
+    if (Result == ESP_OK)
+    {
+        errno = 0;
+        Result = FinishSaveFile(&pFile);
+        *pFull = Result != ESP_OK && errno == ENOSPC;
+    }
+    else
+    {
+        *pFull = errno == ENOSPC;
+        (void)fclose(pFile);
+    }
+    *pCrc = Crc;
+    return Result;
+}
+
+/* Game paused, SD mounted, bulk session open, FPGA slot valid. Copies the slot
+ * to "<rom>.state" through a temporary file and the .old publication scheme. */
+static esp_err_t ExportStateToSd(unsigned Slot)
+{
+    const char *const pPath = ActiveStatePath[Slot - 1];
+    if (!pPath[0]) return ESP_ERR_INVALID_STATE;
+    StateFileGame_t Game;
+    ActiveStateGame(&Game);
+    const uint32_t Length = StateFile_GamePayloadLength(&Game);
+    char Temp[kPathSize];
+    ESP_RETURN_ON_ERROR(MakeSidecarPath(pPath, ".tmp", Temp), TAG,
+                        "state temporary path");
+    if (unlink(Temp) != 0 && errno != ENOENT) return ESP_FAIL;
+    /* Neither the play time nor the older auto saves may cost this state. */
+    StateFileStamp_t Stamp = {0};
+    AutoHistory_t Older = {0};
+    const bool Keeps = Slot == kAutoStateSlot && !SDCard_IsVirtual();
+    if (!SDCard_IsVirtual()) Stamp.Timed = PlayTime_Flush(ActiveRomPath, &Stamp.Seconds) == ESP_OK;
+    if (Keeps)
+    {
+        /* Anything a power cut left half replaced is put right before the list is read. */
+        ESP_RETURN_ON_ERROR(RecoverSavePublish(pPath), TAG, "recover state publication");
+        AutoHistory_List(ActiveRomPath, pPath, &Game, &Older);
+        Stamp.Order = AutoHistory_NextOrder(&Older);
+    }
+    uint32_t Crc = 0;
+    bool Full = false;
+    esp_err_t Result = WriteStateTemp(Temp, &Game, Length, &Stamp, &Crc, &Full);
+    /* The new auto save matters more than the oldest one. */
+    if (Full && Keeps && AutoHistory_DropOldest(ActiveRomPath, &Older))
+    {
+        printf("AUTO_HISTORY card full, oldest removed\n");
+        (void)unlink(Temp);
+        Result = WriteStateTemp(Temp, &Game, Length, &Stamp, &Crc, &Full);
+    }
     if (Result == ESP_OK && Keeps)
     {
-        const esp_err_t Kept = AutoHistory_Keep(ActiveRomPath, pPath, Older, OlderCount);
+        const esp_err_t Kept = AutoHistory_Keep(ActiveRomPath, pPath, &Older);
         if (Kept != ESP_OK) printf("AUTO_HISTORY keep=%s\n", esp_err_to_name(Kept));
     }
     if (Result == ESP_OK)
         Result = PublishSaveTemp(pPath, Temp, kStateFileHeaderSize + Length);
     if (Result != ESP_OK)
     {
+        struct stat Stat;
         (void)unlink(Temp);
+        /* The one before it goes back where it was. */
+        if (Keeps && stat(pPath, &Stat) != 0 && errno == ENOENT)
+            (void)AutoHistory_Recover(ActiveRomPath, pPath, NULL, &Game);
         printf("STATE_FILE_SAVE=FAIL path=%s error=%s\n", pPath,
                esp_err_to_name(Result));
         return Result;
@@ -2838,14 +2880,22 @@ esp_err_t VirtualCart_AutoSaves(VirtualCartAutoSave_t List[kAutoHistoryMax],unsi
     if(result!=ESP_OK) goto done;
     {
         StateFileGame_t Game;ActiveStateGame(&Game);
-        AutoHistoryItem_t Items[kAutoHistoryMax];
-        *Count=AutoHistory_List(ActiveRomPath,ActiveStatePath[kAutoStateSlot-1],&Game,Items);
-        StateOnSdMask&=(1u<<kStateSlots)-1;
-        for(unsigned i=0;i<*Count;i++) {
-            const unsigned slot=Items[i].File ? kStateSlots+Items[i].File : kAutoStateSlot;
-            StateOnSdMask|=1u<<(slot-1);
-            List[i]=(VirtualCartAutoSave_t){.Slot=(uint8_t)slot,.Timed=Items[i].Stamp.Timed,.Seconds=Items[i].Stamp.Seconds};
+        AutoHistory_t Found;
+        struct stat Stat;
+        AutoHistory_List(ActiveRomPath,ActiveStatePath[kAutoStateSlot-1],&Game,&Found);
+        if(!Found.Count && stat(ActiveRomPath,&Stat)!=0) {   /* another card, or none */
+            (void)SDCard_Unmount(card);result=ESP_ERR_NOT_FOUND;goto done;
         }
+        /* With a damaged latest one the row in the menu still leads to the older ones. */
+        StateOnSdMask&=(1u<<kStateSlots)-1;
+        if(Found.Count)StateOnSdMask|=1u<<(kAutoStateSlot-1);
+        for(unsigned i=0;i<Found.Count;i++) {
+            const AutoHistoryItem_t *const item=&Found.Items[i];
+            const unsigned slot=item->File ? kStateSlots+item->File : kAutoStateSlot;
+            StateOnSdMask|=1u<<(slot-1);
+            List[i]=(VirtualCartAutoSave_t){.Slot=(uint8_t)slot,.Timed=item->Stamp.Timed,.Seconds=item->Stamp.Seconds};
+        }
+        *Count=Found.Count;
     }
     result=SDCard_Unmount(card);
 done:

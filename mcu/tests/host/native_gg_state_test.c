@@ -165,6 +165,15 @@ int main(void)
     SetLive(0x40);
     assert(VirtualCart_StateCaptureSlot(false, 3, 0) == ESP_OK); Idle();
     assert(VirtualCart_NativeSlotInfo(&supported, &mask, &uncertain, &session) == ESP_OK && mask == 6);
+    {   /* The next auto save moves this one to the history, and it loads from there. */
+        uint8_t first[GGPayload]; memcpy(first, Live, sizeof(first));
+        SetLive(0x41); assert(VirtualCart_StateCaptureSlot(false, 3, 0) == ESP_OK); Idle();
+        VirtualCartAutoSave_t list[kAutoHistoryMax]; unsigned count = 0;
+        assert(VirtualCart_AutoSaves(list, &count, NativeSession) == ESP_OK && count == 2 && list[0].Slot == 3 && list[1].Slot > 3); Idle();
+        SetLive(0x42); assert(VirtualCart_StateCaptureSlot(true, list[1].Slot, 0) == ESP_OK); Idle(); assert(!memcmp(Live, first, GGPayload));
+        char older[kAutoHistoryPathSize]; assert(AutoHistory_Path(ActiveRomPath, list[1].Slot - 3u, older) && !unlink(older));
+        *strrchr(older, '/') = 0; assert(!rmdir(older) && !rmdir(AUTO_HISTORY_ROOT)); (void)unlink(PLAY_TIME_FILE);
+    }
     ActiveInfo.GlobalChecksum ^= 1;
     assert(VirtualCart_StateCaptureSlot(true, 3, 0) == ESP_ERR_INVALID_VERSION); Idle();
     ActiveInfo.GlobalChecksum ^= 1;

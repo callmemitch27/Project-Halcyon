@@ -117,6 +117,7 @@ add_executable(virtual_load_test virtual_load_test.c "${FW_ROOT}/components/osd/
 target_compile_options(virtual_load_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(virtual_load_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(virtual_load_test PRIVATE lvgl_host m)
+target_compile_definitions(virtual_load_test PRIVATE AUTO_HISTORY_ROOT="load-autosave" PLAY_TIME_FILE="load-playtime.bin")
 add_test(NAME virtual_load_cleanup COMMAND virtual_load_test)
 
 add_executable(browser_scroll_test browser_scroll_test.c
@@ -221,6 +222,7 @@ target_compile_definitions(native_state_autosave_test PRIVATE HOST_FREERTOS_PTHR
 target_compile_options(native_state_autosave_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(native_state_autosave_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(native_state_autosave_test PRIVATE lvgl_host m Threads::Threads)
+target_compile_definitions(native_state_autosave_test PRIVATE PLAY_TIME_FILE="autosave-playtime.bin")
 add_test(NAME native_state_autosave_overlap COMMAND native_state_autosave_test)
 set_tests_properties(native_state_autosave_overlap PROPERTIES TIMEOUT 15)
 
@@ -246,6 +248,7 @@ add_executable(gg_load_test gg_load_test.c "${FW_ROOT}/components/osd/system/fas
 target_compile_options(gg_load_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(gg_load_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(gg_load_test PRIVATE lvgl_host m)
+target_compile_definitions(gg_load_test PRIVATE AUTO_HISTORY_ROOT="gg-load-autosave" PLAY_TIME_FILE="gg-load-playtime.bin")
 add_test(NAME gamegear_load COMMAND gg_load_test)
 
 add_executable(core_switch_test core_switch_test.c "${FW_ROOT}/main/core_switch.c" "${FW_ROOT}/main/last_game.c" "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c")
@@ -274,6 +277,7 @@ add_executable(native_gg_state_test native_gg_state_test.c "${FW_ROOT}/component
 target_compile_options(native_gg_state_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(native_gg_state_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(native_gg_state_test PRIVATE lvgl_host m)
+target_compile_definitions(native_gg_state_test PRIVATE AUTO_HISTORY_ROOT="gg-autosave" PLAY_TIME_FILE="gg-playtime.bin")
 add_test(NAME native_state_game_gear COMMAND native_gg_state_test)
 add_executable(lynx_hle_test lynx_hle_test.c "${FW_ROOT}/main/lynx_hle.c")
 target_link_libraries(lynx_hle_test PRIVATE lvgl_host m)
@@ -303,7 +307,7 @@ target_compile_definitions(play_time_test PRIVATE PLAY_TIME_FILE="play-time-test
 target_include_directories(play_time_test PRIVATE "${FW_ROOT}/main" "${FW_ROOT}/components/common")
 target_link_libraries(play_time_test PRIVATE lvgl_host m)
 add_test(NAME play_time COMMAND play_time_test)
-add_executable(auto_history_test auto_history_test.c "${FW_ROOT}/main/auto_history.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/components/common/rom_view.c")
+add_executable(auto_history_test auto_history_test.c "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/components/common/rom_view.c")
 target_compile_definitions(auto_history_test PRIVATE AUTO_HISTORY_ROOT="auto-history-test")
 target_include_directories(auto_history_test PRIVATE "${FW_ROOT}/main" "${FW_ROOT}/components/common")
 target_link_libraries(auto_history_test PRIVATE lvgl_host m)

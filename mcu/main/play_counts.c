@@ -1,5 +1,6 @@
 #include "play_counts.h"
 
+#include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,7 +17,7 @@ esp_err_t PlayCounts_Record(const char *Path)
     if (!Path || !*Path) return ESP_ERR_INVALID_ARG;
     const uint32_t Hash = RomView_Hash(Path, (size_t)-1);
     FILE *pFile = fopen(PLAY_COUNTS_FILE, "r+b");
-    if (!pFile) pFile = fopen(PLAY_COUNTS_FILE, "w+b");
+    if (!pFile && errno == ENOENT) pFile = fopen(PLAY_COUNTS_FILE, "w+b");   /* any other error must not empty it */
     if (!pFile) return ESP_FAIL;
     uint8_t Chunk[kChunk * kRomPlayRecordSize];
     RomPlay_t Found = {0};
