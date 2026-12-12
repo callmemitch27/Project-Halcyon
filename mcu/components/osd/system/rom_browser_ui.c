@@ -7,6 +7,7 @@ LV_FONT_DECLARE(chromatic_banner);
 LV_FONT_DECLARE(chromatic_progress);
 #include "pc_backup_mode.h"
 #include "game_list_mode.h"
+#include "menu_theme.h"
 #include "wifi_files_ui.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -510,7 +511,7 @@ static void DrawOptions(const Tab_DrawCtx_t *Draw, State_t State) {
     Hide(C.Headline,false); Hide(C.Systems,true); Hide(C.Loading,true); Hide(C.Cover,true); Hide(C.Badge,true);
     Hide(C.HeaderLamp,true); Hide(C.Status,true); Hide(C.Image,true); Hide(C.Placeholder,true);
     lv_obj_set_pos(C.Headline,16,25); lv_obj_set_size(C.Headline,128,18);
-    lv_obj_set_style_bg_color(C.Headline,lv_color_black(),0);
+    lv_obj_set_style_bg_color(C.Headline,MenuTheme_Panel(),0);
     lv_obj_set_pos(C.Title,4,4); lv_obj_set_width(C.Title,120);
     lv_obj_set_style_text_color(C.Title,Draw->AccentColor,0);
     lv_label_set_long_mode(C.Title,LV_LABEL_LONG_CLIP);
@@ -543,7 +544,7 @@ static void DrawOptions(const Tab_DrawCtx_t *Draw, State_t State) {
         lv_label_set_long_mode(C.Rows[0],LV_LABEL_LONG_CLIP);
         lv_obj_set_style_text_align(C.Rows[0],LV_TEXT_ALIGN_LEFT,0);
         lv_label_set_text(C.Rows[0],Line);
-        lv_obj_set_style_text_color(C.Rows[0],lv_color_white(),0);
+        lv_obj_set_style_text_color(C.Rows[0],MenuTheme_Text(),0);
         /* The keyboard: one label per row (LVGL's heap has no room for a label per
          * key); the selection bar is placed under the chosen key by measuring the
          * row's text up to it. */
@@ -561,7 +562,7 @@ static void DrawOptions(const Tab_DrawCtx_t *Draw, State_t State) {
             lv_obj_set_style_text_letter_space(Row,2,0);
             lv_label_set_long_mode(Row,LV_LABEL_LONG_CLIP);
             lv_label_set_text(Row,Text);
-            lv_obj_set_style_text_color(Row,lv_color_white(),0);
+            lv_obj_set_style_text_color(Row,MenuTheme_Text(),0);
             if (R==C.KeyRow) {
                 const lv_font_t *Font=lv_obj_get_style_text_font(Row,0);
                 const lv_coord_t Space=lv_obj_get_style_text_letter_space(Row,0);
@@ -597,7 +598,7 @@ static void DrawOptions(const Tab_DrawCtx_t *Draw, State_t State) {
         else if (I==kOptShow) lv_label_set_text_fmt(C.Arrows[I],"<%s>",RomView_FilterName(C.Filter));
         else if (I==kOptSort) lv_label_set_text_fmt(C.Arrows[I],"<%s>",RomView_SortName(C.Sort));
         else if (I==kOptFavourite) lv_label_set_text_static(C.Arrows[I],!Game?"-":C.Source.IsFavorite && C.Source.IsFavorite(C.Selected)?"ON":"OFF");
-        lv_obj_set_style_text_color(C.Rows[I],Selected?lv_color_black():lv_color_white(),0);
+        lv_obj_set_style_text_color(C.Rows[I],Selected?lv_color_black():MenuTheme_Text(),0);
         lv_obj_set_style_text_color(C.Arrows[I],Selected?lv_color_black():Draw->AccentColor,0);
         if (Selected) { lv_obj_set_size(C.Selection,128,13); lv_obj_set_pos(C.Selection,0,2+I*13); }
     }
@@ -661,7 +662,7 @@ static void Create(lv_obj_t *Screen, lv_color_t Accent) {
     lv_obj_set_style_text_align(C.Position, LV_TEXT_ALIGN_CENTER, 0);
     C.Selection = lv_obj_create(Screen); lv_obj_remove_style_all(C.Selection);
     lv_obj_set_size(C.Selection, kListWidth + 4, 12);
-    lv_obj_set_style_bg_color(C.Selection, Accent, 0);
+    lv_obj_set_style_bg_color(C.Selection, MenuTheme_Selected(Accent), 0);
     lv_obj_set_style_bg_opa(C.Selection, LV_OPA_COVER, 0);
     for (size_t I = 0; I < kVisibleRows; ++I) {
         C.Rows[I] = Label(Screen, kListX, 45 + I * kRowHeight, kListWidth);
@@ -671,7 +672,7 @@ static void Create(lv_obj_t *Screen, lv_color_t Accent) {
     C.Cover = lv_obj_create(Screen); lv_obj_remove_style_all(C.Cover);
     lv_obj_set_pos(C.Cover, 16, 44); lv_obj_set_size(C.Cover, kCoverWidth, kCoverHeight);
     lv_obj_clear_flag(C.Cover, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_color(C.Cover, lv_color_black(), 0);
+    lv_obj_set_style_bg_color(C.Cover, MenuTheme_Panel(), 0);
     lv_obj_set_style_bg_opa(C.Cover, LV_OPA_COVER, 0);
     C.Placeholder = Label(C.Cover, 0, 34, kCoverWidth);
     lv_obj_set_style_text_align(C.Placeholder, LV_TEXT_ALIGN_CENTER, 0);
@@ -695,7 +696,7 @@ static void Create(lv_obj_t *Screen, lv_color_t Accent) {
     /* Reuse the folder rows in a single overlay, above the media. */
     C.List = lv_obj_create(Screen); lv_obj_remove_style_all(C.List);
     lv_obj_clear_flag(C.List, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_color(C.List, lv_color_black(), 0);
+    lv_obj_set_style_bg_color(C.List, MenuTheme_Panel(), 0);
     lv_obj_set_parent(C.Selection, C.List);
     for (size_t I = 0; I < kVisibleRows; ++I) lv_obj_set_parent(C.Rows[I], C.List);
     for (size_t I = 0; I < kVisibleRows; ++I) {
@@ -707,7 +708,7 @@ static void Create(lv_obj_t *Screen, lv_color_t Accent) {
     C.Systems=lv_obj_create(Screen); lv_obj_remove_style_all(C.Systems);
     lv_obj_set_pos(C.Systems,16,44); lv_obj_set_size(C.Systems,128,80);
     lv_obj_clear_flag(C.Systems,LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_color(C.Systems,lv_color_black(),0);
+    lv_obj_set_style_bg_color(C.Systems,MenuTheme_Panel(),0);
     lv_obj_set_style_bg_opa(C.Systems,LV_OPA_COVER,0);
     for (unsigned I=0;I<kSystems;++I) {
         C.SystemTiles[I]=lv_obj_create(C.Systems); lv_obj_remove_style_all(C.SystemTiles[I]);
@@ -742,7 +743,7 @@ static void Create(lv_obj_t *Screen, lv_color_t Accent) {
     C.Loading = lv_obj_create(Screen); lv_obj_remove_style_all(C.Loading);
     lv_obj_set_pos(C.Loading, 16, 44); lv_obj_set_size(C.Loading, 128, 92);
     lv_obj_clear_flag(C.Loading, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_color(C.Loading, lv_color_black(), 0);
+    lv_obj_set_style_bg_color(C.Loading, MenuTheme_Panel(), 0);
     lv_obj_set_style_bg_opa(C.Loading, LV_OPA_COVER, 0);
     C.LoadingText = Label(C.Loading, 0, 10, 128);
     lv_obj_set_style_text_font(C.LoadingText, &chromatic_banner, 0);
@@ -935,7 +936,7 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
     if(State==kCheats || State==kCheatBusy) {
         Hide(C.Headline,false); Hide(C.Systems,true); Hide(C.Loading,true); Hide(C.Cover,true); Hide(C.Badge,true);
         lv_obj_set_pos(C.Headline,16,25); lv_obj_set_size(C.Headline,128,18);
-        lv_obj_set_style_bg_color(C.Headline,lv_color_black(),0);
+        lv_obj_set_style_bg_color(C.Headline,MenuTheme_Panel(),0);
         lv_obj_set_pos(C.Title,28,4); lv_obj_set_width(C.Title,100);
         lv_obj_set_style_text_color(C.Title,lv_color_hex(0xffcd48),0);
         Hide(C.HeaderLamp,false);
@@ -972,7 +973,7 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
             if(strcmp(lv_label_get_text(C.Rows[I]),Upper)) lv_label_set_text(C.Rows[I],Upper);
             lv_obj_set_pos(C.Arrows[I],101,6+I*22); lv_obj_set_width(C.Arrows[I],26);
             lv_label_set_text_static(C.Arrows[I],C.Cheats.First+I==0?"ALL":C.Cheats.Rows[I].Enabled?"ON":"OFF");
-            lv_obj_set_style_text_color(C.Rows[I],Selected?lv_color_black():lv_color_white(),0);
+            lv_obj_set_style_text_color(C.Rows[I],Selected?lv_color_black():MenuTheme_Text(),0);
             lv_obj_set_style_text_color(C.Arrows[I],Selected?lv_color_black():Draw->AccentColor,0);
             if(Selected) lv_obj_set_pos(C.Selection,0,2+I*22);
         }
@@ -1060,8 +1061,8 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
                     lv_obj_set_pos(C.ContinueTile,0,0); lv_obj_set_height(C.ContinueTile,Height);
                     lv_obj_set_y(C.ContinueName,(Height-8)/2-2);
                     lv_label_set_text_static(C.ContinueName,C.ContinueRunning?"RESUME":"CONTINUE");
-                    lv_obj_set_style_border_color(C.ContinueTile,ContinueSel?Draw->AccentColor:lv_color_hex(0x444444),0);
-                    lv_obj_set_style_bg_color(C.ContinueTile,ContinueSel?Draw->AccentColor:lv_color_hex(0x202020),0);
+                    lv_obj_set_style_border_color(C.ContinueTile,ContinueSel?MenuTheme_Selected(Draw->AccentColor):MenuTheme_Grey(0x44),0);
+                    lv_obj_set_style_bg_color(C.ContinueTile,ContinueSel?MenuTheme_Selected(Draw->AccentColor):MenuTheme_Grey(0x20),0);
                     lv_obj_set_style_text_color(C.ContinueName,ContinueSel?lv_color_black():lv_color_hex(0xffcd48),0);
                 }
             }
@@ -1076,9 +1077,9 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
                 const char *Name=kSystemNames[Platforms[I]-kRomPlatformGB];
                 if (lv_label_get_text(C.SystemNames[I])!=Name) lv_label_set_text_static(C.SystemNames[I],Name);
                 const bool Active=I<C.Count && C.SystemFocus && !ContinueSel && C.Selected==Systems[I];
-                lv_obj_set_style_border_color(C.SystemTiles[I],Active?Draw->AccentColor:lv_color_hex(0x444444),0);
-                lv_obj_set_style_bg_color(C.SystemTiles[I],Active?Draw->AccentColor:lv_color_hex(0x202020),0);
-                lv_obj_set_style_text_color(C.SystemNames[I],Active?lv_color_black():lv_color_white(),0);
+                lv_obj_set_style_border_color(C.SystemTiles[I],Active?MenuTheme_Selected(Draw->AccentColor):MenuTheme_Grey(0x44),0);
+                lv_obj_set_style_bg_color(C.SystemTiles[I],Active?MenuTheme_Selected(Draw->AccentColor):MenuTheme_Grey(0x20),0);
+                lv_obj_set_style_text_color(C.SystemNames[I],Active?lv_color_black():MenuTheme_Text(),0);
             }
         }
         const size_t VisibleRows = Game ? kOverlayRows : kFolderRows;
@@ -1117,8 +1118,8 @@ OSD_Result_t RomBrowserUI_Draw(void *Arg) {
             lv_label_set_long_mode(C.Rows[Row], Selected && C.Marquee && (!Game || C.ListPinned)
                 ? LV_LABEL_LONG_SCROLL_CIRCULAR : LV_LABEL_LONG_DOT);
             lv_label_set_text(C.Rows[Row], Name);
-            lv_obj_set_style_text_color(C.Rows[Row], Selected ? lv_color_black() : lv_color_white(), 0);
-            lv_obj_set_style_text_color(C.Arrows[Row],Selected?lv_color_black():lv_color_hex(0x888888),0);
+            lv_obj_set_style_text_color(C.Rows[Row], Selected ? lv_color_black() : MenuTheme_Text(), 0);
+            lv_obj_set_style_text_color(C.Arrows[Row],Selected?lv_color_black():MenuTheme_Grey(0x88),0);
             if (Selected) lv_obj_set_pos(C.Selection,Game?4:0,Game?6+Row*16:2+Row*20);
         }
         Hide(C.Image,!Game || !C.ArtValid);

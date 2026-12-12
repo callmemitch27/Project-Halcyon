@@ -2,6 +2,7 @@
 #include "native_state_ui.h"
 #include "fast_forward_ui.h"
 #include "rom_browser_ui.h"
+#include "menu_theme.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -9,7 +10,6 @@ LV_FONT_DECLARE(chromatic_banner);
 
 enum { kRowResume, kRowFast, kRowSave, kRowLoad, kRowGames, kRowCheats, kRowQuit, kRows,
        kPanelX = 14, kPanelY = 26, kPanelW = 132, kPanelH = 115, kRowY = 16, kRowH = 11 };
-static const uint32_t Accent = 0x66ff66;   /* the Games tab's green */
 
 static struct {
     lv_obj_t *Panel, *Title, *List, *Bar, *Status, *Footer;
@@ -54,11 +54,11 @@ static void Create(lv_obj_t *Screen) {
     Q.Panel = lv_obj_create(Screen); lv_obj_remove_style_all(Q.Panel);
     lv_obj_clear_flag(Q.Panel, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_pos(Q.Panel, kPanelX, kPanelY); lv_obj_set_size(Q.Panel, kPanelW, kPanelH);
-    lv_obj_set_style_bg_color(Q.Panel, lv_color_black(), 0); lv_obj_set_style_bg_opa(Q.Panel, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(Q.Panel, 1, 0); lv_obj_set_style_border_color(Q.Panel, lv_color_hex(Accent), 0);
+    lv_obj_set_style_bg_color(Q.Panel, MenuTheme_Panel(), 0); lv_obj_set_style_bg_opa(Q.Panel, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(Q.Panel, 1, 0); lv_obj_set_style_border_color(Q.Panel, MenuTheme_AccentHex(kMenuAccent_Games), 0);
     Q.Title = Label(0, false);
     lv_obj_set_height(Q.Title, 13);
-    lv_obj_set_style_bg_color(Q.Title, lv_color_hex(Accent), 0); lv_obj_set_style_bg_opa(Q.Title, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(Q.Title, MenuTheme_AccentHex(kMenuAccent_Games), 0); lv_obj_set_style_bg_opa(Q.Title, LV_OPA_COVER, 0);
     lv_obj_set_style_text_color(Q.Title, lv_color_black(), 0);
     lv_obj_set_style_text_font(Q.Title, &chromatic_banner, 0);
     lv_obj_set_style_text_letter_space(Q.Title, -1, 0);
@@ -81,7 +81,7 @@ static void Create(lv_obj_t *Screen) {
     lv_obj_set_style_text_font(Q.Bar, &chromatic_banner, 0);
     lv_obj_set_style_text_letter_space(Q.Bar, -1, 0);
     lv_obj_set_style_pad_left(Q.Bar, 5, 0); lv_obj_set_style_pad_top(Q.Bar, 1, 0);
-    lv_obj_set_style_bg_color(Q.Bar, lv_color_hex(Accent), 0); lv_obj_set_style_bg_opa(Q.Bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(Q.Bar, MenuTheme_Selected(MenuTheme_AccentHex(kMenuAccent_Games)), 0); lv_obj_set_style_bg_opa(Q.Bar, LV_OPA_COVER, 0);
     lv_obj_set_style_text_color(Q.Bar, lv_color_black(), 0);
     Q.Status = Label(kRowY + kRows * kRowH + 1, false);
     lv_obj_set_style_pad_left(Q.Status, 4, 0);

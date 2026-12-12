@@ -8,6 +8,7 @@ LV_FONT_DECLARE(chromatic_banner);
 #include "wifi_files_ui.h"
 
 #include "osd_shared.h"
+#include "menu_theme.h"
 #include "lvgl.h"
 #include "esp_log.h"
 #include "button.h"
@@ -21,6 +22,7 @@ LV_FONT_DECLARE(chromatic_banner);
 #include <stdint.h>
 
 LV_IMG_DECLARE(menu_status);
+LV_IMG_DECLARE(menu_display);
 LV_IMG_DECLARE(menu_backups_accent);
 
 static const uint8_t BackupGlyphData[] = {
@@ -43,6 +45,7 @@ typedef struct MenuMgrCtx
     lv_obj_t *pInactiveSystem;
     lv_obj_t *pBackupTitle;
     lv_obj_t *pWifiStatus;
+    MenuTheme_t eTheme;         /* the one on screen */
     bool WasVisible, StatesRequested;   /* Halcyon quick sheet */
 } MenuMgrCtx_t;
 
@@ -73,13 +76,14 @@ static lv_obj_t *Box(lv_obj_t *pScreen, int X, int Y, int Width, int Height)
 }
 
 /* Preserve the stock header/corners; repeat only a straight frame row. */
-static lv_obj_t *BackupFrame(lv_obj_t *Screen, const lv_img_dsc_t *Base, lv_color_t Accent)
+static lv_obj_t *BackupFrame(lv_obj_t *Screen, const lv_img_dsc_t *Base, bool Recolour, lv_color_t Accent)
 {
     enum { Width = 143, Top = 80, Extra = 27, Bottom = 26 };
     static lv_img_dsc_t Slices[2][3];
     const lv_img_dsc_t *Images[2] = {Base, &menu_backups_accent};
     lv_obj_t *Frame = Box(Screen, 8, 7, Width, Top + Extra + Bottom);
-    for (unsigned Layer = 0; Layer < 2; ++Layer)
+    /* Games borrows System's frame: the mask puts the tab's colour on it. Display has its own. */
+    for (unsigned Layer = 0; Layer < (Recolour ? 2 : 1); ++Layer)
     {
         const unsigned Stride = Layer ? (Width + 7) / 8 : Width * sizeof(lv_color_t);
         for (unsigned Part = 0; Part < 3; ++Part)
@@ -110,7 +114,7 @@ static void PaintTabs(lv_event_t *Event)
 {
     lv_draw_ctx_t *Context=lv_event_get_draw_ctx(Event);
     lv_area_t Bounds;lv_obj_get_coords(lv_event_get_target(Event),&Bounds);
-    const lv_color_t Accent=_Ctx.pMenus[_Ctx.eCurTab]->Accent;
+    const lv_color_t Accent=MenuTheme_Accent(_Ctx.pMenus[_Ctx.eCurTab]->Accent);
     const bool PickerFocus=_Ctx.eCurTab==kTabID_Backups && RomBrowserUI_HasPickerFocus();
     /* Only active tabs are drawn: Palette and Color Temp share one cell. */
     for(unsigned I=0,Slot=0;I<kNumTabIDs;I++)
@@ -120,14 +124,14 @@ static void PaintTabs(lv_event_t *Event)
         const int X=Bounds.x1+(Slot++)*18;
         lv_area_t Cell={X+1,Bounds.y1+1,X+16,Bounds.y1+14};
         lv_draw_rect_dsc_t Rect;lv_draw_rect_dsc_init(&Rect);
-        Rect.bg_color=lv_color_black();Rect.bg_opa=LV_OPA_COVER;
+        Rect.bg_color=MenuTheme_Panel();Rect.bg_opa=LV_OPA_COVER;
         Rect.border_width=1;Rect.radius=3;
-        Rect.border_color=Selected && !PickerFocus?Accent:lv_color_hex(0x666666);
+        Rect.border_color=Selected && !PickerFocus?Accent:MenuTheme_Grey(0x66);
         lv_draw_rect(Context,&Rect,&Cell);
         const lv_img_dsc_t *Glyph=I==kTabID_Backups?&BackupGlyph:&NativeTabGlyphs[I==kTabID_ColorTemp?kTabID_Palette-1:I>kTabID_ColorTemp?I-2:I-1];
         lv_area_t Image={X+5,Bounds.y1+(I==kTabID_Backups?3:4),X+5+Glyph->header.w-1,Bounds.y1+(I==kTabID_Backups?3:4)+Glyph->header.h-1};
         lv_draw_img_dsc_t Ink;lv_draw_img_dsc_init(&Ink);
-        Ink.recolor=lv_color_hex(Selected?0xffffff:0x999999);Ink.recolor_opa=LV_OPA_COVER;
+        Ink.recolor=MenuTheme_Grey(Selected?0xff:0x99);Ink.recolor_opa=LV_OPA_COVER;
         lv_draw_img(Context,&Ink,&Image,Glyph);
     }
     /* This line belongs to the page frame, never to an inactive tab. */
@@ -148,7 +152,7 @@ static void DrawBackupTab(lv_obj_t *Screen)
     if(_Ctx.eCurTab==kTabID_Backups && !_Ctx.pBackupTitle)
     {
         _Ctx.pBackupTitle=Box(Screen,20,29,76,8);
-        lv_obj_set_style_bg_color(_Ctx.pBackupTitle,_Ctx.pMenus[kTabID_Backups]->Accent,0);
+        lv_obj_set_style_bg_color(_Ctx.pBackupTitle,MenuTheme_Accent(_Ctx.pMenus[kTabID_Backups]->Accent),0);
         lv_obj_set_style_bg_opa(_Ctx.pBackupTitle,LV_OPA_COVER,0);
         lv_obj_t *Title=lv_label_create(_Ctx.pBackupTitle);
         lv_obj_set_style_text_font(Title,&chromatic_banner,0);
@@ -245,6 +249,14 @@ static OSD_Result_t MenuMgr_Draw(void* arg)
         _Ctx.eCurTab = (_Ctx.eCurTab == kTabID_Palette) ? kTabID_ColorTemp : kTabID_Palette;
     }
 
+    if (_Ctx.eTheme != MenuTheme_Get())
+    {
+        /* Colours are set when a tab's objects are made: make them again. */
+        MenuMgr_OnTransition(NULL);
+        _Ctx.eTheme = MenuTheme_Get();
+        OSD_ApplyTheme();
+    }
+
     const TabID_t eID = _Ctx.eCurTab;
 
     if ((unsigned)eID >= kNumTabIDs)
@@ -258,7 +270,10 @@ static OSD_Result_t MenuMgr_Draw(void* arg)
         return kOSD_Result_Err_NullDataPtr;
     }
 
-    const bool TallFrame=eID==kTabID_Backups
+    const lv_color_t Accent = MenuTheme_Accent(pTab->Accent);
+    MenuTheme_SetTabAccent(Accent);
+    /* Display has seven settings, more than the short frame holds. */
+    const bool TallFrame=eID==kTabID_Backups || eID==kTabID_Display
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES
         || eID==kTabID_System
 #endif
@@ -273,7 +288,7 @@ static OSD_Result_t MenuMgr_Draw(void* arg)
     if (pTab->pImgObj == NULL)
     {
         if (TallFrame)
-            pTab->pImgObj = BackupFrame(pScreen, pTab->pImageDesc, pTab->Accent);
+            pTab->pImgObj = BackupFrame(pScreen, pTab->pImageDesc, pTab->pImageDesc != &menu_display, Accent);
         else
         {
             pTab->pImgObj = lv_img_create(pScreen);
@@ -286,7 +301,7 @@ static OSD_Result_t MenuMgr_Draw(void* arg)
 
     if (pTab->Widget.fnDraw != NULL)
     {
-        Tab_DrawCtx_t Ctx = { pTab->Menu, pScreen, pTab->Accent };
+        Tab_DrawCtx_t Ctx = { pTab->Menu, pScreen, Accent };
         pTab->Widget.fnDraw(&Ctx);
     }
     if (QuickSheetUI_IsOpen()) QuickSheetUI_Draw(pScreen);

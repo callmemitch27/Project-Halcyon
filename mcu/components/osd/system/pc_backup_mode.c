@@ -1,4 +1,5 @@
 #include "pc_backup_mode.h"
+#include "menu_theme.h"
 #include "wifi_files_ui.h"
 
 #include "esp_log.h"
@@ -57,7 +58,7 @@ OSD_Result_t PCBackupMode_Draw(void *pArg)
     {
         lv_obj_add_flag(Context.pToggle,LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_pos(Context.pState,77,44);lv_obj_set_width(Context.pState,65);
-        lv_obj_set_style_text_color(Context.pState,lv_color_white(),0);
+        lv_obj_set_style_text_color(Context.pState,MenuTheme_Text(),0);
         lv_label_set_text_static(Context.pState,NoUsb?NoUsb:"TURN OFF WI-FI\nTO USE\nUSB TRANSFERS");
         return kOSD_Result_Ok;
     }

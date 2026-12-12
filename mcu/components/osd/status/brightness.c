@@ -2,6 +2,7 @@
 
 #include "line.h"
 #include "osd_shared.h"
+#include "menu_theme.h"
 #include "esp_log.h"
 #include "lvgl.h"
 #include "mutex.h"
@@ -173,7 +174,7 @@ OSD_Result_t Brightness_Draw(void* arg)
         }
 
         lv_line_set_points(_bars[i].pObj, _bars[i].points, kLineConst_NumPoints);
-        lv_obj_set_style_line_color(_bars[i].pObj, lv_color_hex(kColorFilled), LV_PART_MAIN);
+        lv_obj_set_style_line_color(_bars[i].pObj, MenuTheme_Text(), LV_PART_MAIN);
         lv_obj_set_style_line_width(_bars[i].pObj, _bars[i].width, LV_PART_MAIN);
     }
 
@@ -197,7 +198,7 @@ OSD_Result_t Brightness_Draw(void* arg)
         }
 
         lv_line_set_points(_bars[PartialBarNum].pObj, _bars[PartialBarNum].points, kLineConst_NumPoints);
-        lv_obj_set_style_line_color(_bars[PartialBarNum].pObj, lv_color_hex(kColorFilled), LV_PART_MAIN);
+        lv_obj_set_style_line_color(_bars[PartialBarNum].pObj, MenuTheme_Text(), LV_PART_MAIN);
         lv_obj_set_style_line_width(_bars[PartialBarNum].pObj, _bars[PartialBarNum].width, LV_PART_MAIN);
     }
     else if ((BrightBars < kMaxBrightness) && (BrightBars % 2 == 0))

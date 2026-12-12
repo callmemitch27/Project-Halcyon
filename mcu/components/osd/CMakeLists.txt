@@ -13,6 +13,7 @@ idf_component_register(SRCS
                         "display/low_batt_icon_ctl.c"
                         "display/screen_transit_ctl.c"
                         "display/lynx_stretch.c"
+                        "display/menu_theme_ctl.c"
                         "osd.c"
                         "osd_default.c"
                         "status/brightness.c"

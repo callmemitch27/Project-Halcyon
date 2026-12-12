@@ -1,6 +1,7 @@
 #include "tab_list.h"
 
 #include "color.h"
+#include "menu_theme.h"
 #include "dlist.h"
 #include "osd_shared.h"
 #include "tab_shared.h"
@@ -106,7 +107,7 @@ OSD_Result_t TabList_Draw(void* arg)
             {
                 pList->pDividerObj = lv_line_create(pScreen);
                 lv_obj_set_style_line_width(pList->pDividerObj, kDividerWidth_px, LV_PART_MAIN);
-                lv_obj_set_style_line_color(pList->pDividerObj, lv_color_hex(kColorDivider), LV_PART_MAIN);
+                lv_obj_set_style_line_color(pList->pDividerObj, MenuTheme_Grey(kColorDivider & 0xFF), LV_PART_MAIN);
             }
 
             const lv_point_t TextOrigin = {
@@ -131,7 +132,7 @@ OSD_Result_t TabList_Draw(void* arg)
                     // Disable the default scroll bar
                     lv_obj_remove_style_all(pList->pSelectedObj);
 
-                    const lv_color_t AccentColor = (((Tab_DrawCtx_t*)arg)->AccentColor);
+                    const lv_color_t AccentColor = MenuTheme_Selected(((Tab_DrawCtx_t*)arg)->AccentColor);
 
                     lv_obj_set_size(pList->pSelectedObj, kRectSelectedW_px, kRectSelectedH_px);
                     lv_obj_set_pos(pList->pSelectedObj, TextOrigin.x - kRectSelectedXOffset_px, TextOrigin.y - kRectSelectedYOffset_px);
