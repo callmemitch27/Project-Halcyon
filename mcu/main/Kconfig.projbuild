@@ -15,7 +15,7 @@ config CHROMATIC_FW_ID_STR
 		on firmware whose value contains "ChroMagic" (or "CM", or has the form
 		"1.0.1 (4.2)"), and accepts at most 32 characters. Set this when the
 		Firmware Version shown on Status names a ChroMagic-based mod without
-		saying so, for example "Halcyon 0.2.0 (ChroMagic)".
+		saying so, for example "Halcyon 0.2.1 (ChroMagic)".
 endmenu
 
 menu "ChroMagic experimental features"
