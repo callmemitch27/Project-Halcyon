@@ -133,7 +133,8 @@ typedef struct Battery {
     #endif
 
     lv_obj_t* pIconChargingObj;
-    bool Compact;
+    bool Compact, TitleBar;
+    lv_color_t Ink;
     lv_obj_t *pCompact, *pCompactBody, *pCompactFill, *pCompactTerminal, *pCompactCharge;
 
 } Battery_t;
@@ -295,6 +296,7 @@ static bool hasPowerUpSettlingElapsed(void)
 #endif
 
 void Battery_SetCompact(bool Compact) { _ctx.Compact = Compact; }
+void Battery_SetTitleBar(bool On, lv_color_t Ink) { _ctx.TitleBar = On; _ctx.Ink = Ink; }
 
 static void HideBatteryObject(lv_obj_t *Object, bool Hidden)
 {
@@ -340,9 +342,14 @@ static void DrawCompactBattery(lv_obj_t *Screen, float Voltage)
     if (Fraction > .95f) Fraction = 1;
     unsigned Width = (unsigned)(Fraction * 8);
     lv_obj_set_width(_ctx.pCompactFill, Width ? Width : 1);
-    lv_obj_set_style_border_color(_ctx.pCompactBody, Color, 0);
-    lv_obj_set_style_bg_color(_ctx.pCompactTerminal, Color, 0);
-    lv_obj_set_style_bg_color(_ctx.pCompactFill, Color, 0);
+    const bool Bar = _ctx.TitleBar, Low = Voltage <= T->Level_Mid;
+    const lv_color_t Edge = Bar ? _ctx.Ink : Color;
+    lv_obj_set_pos(_ctx.pCompact, Bar ? 141 : 127, Bar ? 3 : 11);
+    lv_obj_set_style_border_color(_ctx.pCompactBody, Edge, 0);
+    lv_obj_set_style_bg_color(_ctx.pCompactBody, Bar ? Edge : lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(_ctx.pCompactBody, Bar && !Low ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(_ctx.pCompactTerminal, Edge, 0);
+    lv_obj_set_style_bg_color(_ctx.pCompactFill, Bar && !Low ? Edge : Color, 0);
     HideBatteryObject(_ctx.pCompactCharge, _ctx.LiPoIsCharging != kLipoChargeStatus_Enabled);
     HideBatteryObject(_ctx.pCompact, false);
     lv_obj_move_foreground(_ctx.pCompact);
@@ -407,10 +414,11 @@ static OSD_Result_t Battery_Draw(void* arg)
     }
 #endif
 
-    HideBatteryObject(_ctx.battBorderImage, _ctx.Compact);
-    HideBatteryObject(_ctx.pIconChargingObj, _ctx.Compact);
-    for (size_t I = 0; I < ARRAY_SIZE(_fill); ++I) HideBatteryObject(_fill[I].pObj, _ctx.Compact);
-    if (_ctx.Compact)
+    const bool Small = _ctx.Compact || _ctx.TitleBar;
+    HideBatteryObject(_ctx.battBorderImage, Small);
+    HideBatteryObject(_ctx.pIconChargingObj, Small);
+    for (size_t I = 0; I < ARRAY_SIZE(_fill); ++I) HideBatteryObject(_fill[I].pObj, Small);
+    if (Small)
     {
         DrawCompactBattery(pScreen, BatteryLevel_V);
         return kOSD_Result_Ok;

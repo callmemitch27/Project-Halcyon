@@ -5,6 +5,10 @@
 #include <string.h>
 #include "ui_font.h"
 #include "ui_host.h"
+#include "battery.h"
+#include "mutex.h"
+#include "osd.h"
+#include "ui_nav.h"
 #include "ui_paint.h"
 
 static void TestFonts(void)
@@ -172,10 +176,176 @@ static void TestHash(void)
     Paint(PaintAll, false); assert(LastHash == Same);
 }
 
+/* ---- Navigator ---- */
+static bool Visible, Playing;
+static uint16_t Held;
+static unsigned MenuClosed;
+bool OSD_IsVisible(void) { return Visible; }
+uint16_t Button_GetHeldBits(void) { return Held; }
+MutexResult_t Mutex_Take(MutexKey_t Key) { (void)Key; return kMutexResult_Ok; }
+MutexResult_t Mutex_Give(MutexKey_t Key) { (void)Key; return kMutexResult_Ok; }
+static bool GameRunning(void) { return Playing; }
+static void CloseMenu(void) { ++MenuClosed; Visible = false; }
+
+static OSD_Widget_t Nav;
+static lv_obj_t *NavScreen;
+static unsigned Opened[6], Closed[6], Painted[6];
+static bool UseSides;
+static UiList_t Picked;
+static lv_obj_t *OwnObject;
+#define STUB(I) \
+    static void Open##I(void) { ++Opened[I]; } \
+    static void Close##I(void) { ++Closed[I]; } \
+    static void Paint##I(UiPaint_t *P) { ++Painted[I]; UiPaint_Title(P, "Screen " #I, true); } \
+    static const UiScreen_t Stub##I = {.StockAccent = kMenuAccent_Games, .Open = Open##I, .Paint = Paint##I, .Close = Close##I}; \
+    static const UiScreen_t *Pick##I(void) { return &Stub##I; }
+STUB(0) STUB(1) STUB(2) STUB(3)
+static bool ListButton(Button_t B)
+{
+    if (UseSides && (B == kButton_Left || B == kButton_Right)) return true;
+    return UiList_Move(&Picked, B, 5);
+}
+static void Open4(void) { ++Opened[4]; Picked = (UiList_t){0}; }
+static void Close4(void) { ++Closed[4]; }
+static void Paint4(UiPaint_t *P) { UiRow_t R; (void)R; RowCount = 5; UiPaint_List(P, 16, 14, 8, 5, Picked.Selected, Picked.SinceMs, GetRow); }
+static const UiScreen_t ListStub = {.StockAccent = kMenuAccent_System, .Open = Open4, .Paint = Paint4, .Button = ListButton, .Close = Close4};
+static void Draw5(lv_obj_t *Screen) { if (!OwnObject) OwnObject = lv_obj_create(Screen); }
+static void Close5(void) { ++Closed[5]; if (OwnObject) lv_obj_del(OwnObject); OwnObject = NULL; }
+static const UiScreen_t OwnStub = {.StockAccent = kMenuAccent_System, .Draw = Draw5, .Close = Close5};
+static const UiScreen_t *PickFirst(void) { return Playing ? &ListStub : &Stub0; }
+static const UiScreen_t *Wanted;
+static const UiScreen_t *TakeWanted(void) { const UiScreen_t *W = Wanted; Wanted = NULL; return W; }
+
+static void Tick(unsigned Ms) { lv_tick_inc(Ms); assert(Nav.fnDraw(NavScreen) == kOSD_Result_Ok); }
+static void Press(Button_t B) { assert(Nav.fnOnButton(B, kButtonState_Pressed, NULL) == kOSD_Result_Ok); Tick(20); }
+static void Reopen(void) { Visible = false; Tick(20); Visible = true; Tick(20); }
+
+static void TestMainMenus(void)
+{
+    assert(UiNav_Initialize(&Nav) == kOSD_Result_Ok);
+    UiNav_SetMain(kUiMain_First, Pick0); UiNav_SetMain(kUiMain_Games, Pick1);
+    UiNav_SetMain(kUiMain_Favourites, Pick2); UiNav_SetMain(kUiMain_Settings, Pick3);
+    UiNav_RegisterResume(GameRunning, CloseMenu);
+    Tick(20);
+    assert(UiNav_Current() == NULL && Painted[0] == 0);          /* nothing while hidden */
+    Press(kButton_Right); assert(UiNav_Current() == NULL);
+    Visible = true; Tick(20);
+    assert(UiNav_Current() == &Stub0 && UiNav_AtMain() && Painted[0]);
+    Press(kButton_Right); assert(UiNav_Current() == &Stub1 && Closed[0] == 1 && Opened[1] == 1);
+    Press(kButton_Right); assert(UiNav_Current() == &Stub2);
+    Press(kButton_Right); assert(UiNav_Current() == &Stub3);
+    Press(kButton_Right); assert(UiNav_Current() == &Stub0);
+    Press(kButton_Left);  assert(UiNav_Current() == &Stub3);
+    UiNav_SetMain(kUiMain_Favourites, NULL);
+    Press(kButton_Left);  assert(UiNav_Current() == &Stub1);
+    UiNav_GoMain(kUiMain_Settings); assert(UiNav_Current() == &Stub3);
+    /* Reopened: back at the first menu, the old one closed once. */
+    const unsigned Was = Closed[3], Seen = Painted[3];
+    Visible = false; Tick(20); Tick(20);
+    assert(Closed[3] == Was + 1 && UiNav_Current() == NULL && Painted[3] == Seen);
+    Visible = true; Tick(20); assert(UiNav_Current() == &Stub0);
+}
+
+static void TestLevels(void)
+{
+    Reopen();
+    Press(kButton_Right);
+    UiNav_Push(&ListStub); Tick(20);
+    assert(UiNav_Current() == &ListStub && !UiNav_AtMain());
+    const unsigned Was = Closed[1], Again = Opened[1];
+    Press(kButton_Right); assert(UiNav_Current() == &ListStub);   /* only main menus are side by side */
+    Press(kButton_Down); assert(Picked.Selected == 1);
+    Press(kButton_B); assert(UiNav_Current() == &Stub1 && Closed[1] == Was && Opened[1] == Again && Closed[4] == 1);
+    Press(kButton_B); assert(UiNav_Current() == &Stub0 && MenuClosed == 0);
+    Press(kButton_B); assert(UiNav_Current() == &Stub0);
+    Playing = true; Reopen();
+    Press(kButton_B); assert(MenuClosed == 1); Playing = false;
+
+    /* Hidden, then shown, two levels down. */
+    Visible = true; Tick(20); Press(kButton_Right);
+    UiNav_Push(&ListStub); UiNav_Push(&OwnStub); Tick(20);
+    assert(OwnObject);
+    const unsigned Own = Closed[5], List = Closed[4], Games = Closed[1];
+    Reopen();
+    assert(!OwnObject && Closed[5] == Own + 1 && Closed[4] == List + 1 && Closed[1] == Games + 1);
+    assert(UiNav_Current() == &Stub0);
+    for (unsigned I = 0; I < 9; ++I) UiNav_Push(&ListStub);        /* never past its depth */
+    Tick(20); Reopen();
+
+    /* A main menu may use Left and Right itself. */
+    UiNav_SetMain(kUiMain_First, PickFirst); Playing = true; Reopen();
+    assert(UiNav_Current() == &ListStub && UiNav_AtMain());
+    UseSides = true; Press(kButton_Right); assert(UiNav_Current() == &ListStub);
+    UseSides = false; Press(kButton_Right); assert(UiNav_Current() == &Stub1);
+    /* The game ends while its menu is open, also one level down. */
+    Press(kButton_Left); UiNav_Push(&Stub2); Tick(20);
+    Playing = false; Tick(20); assert(UiNav_Current() == &Stub0);
+    /* The save state buttons open their screen over the first menu, as soon as the menu shows. */
+    Visible = false; Tick(20); Wanted = &ListStub; Tick(20); Tick(20); assert(UiNav_Current() == NULL);
+    Visible = true; Tick(20); assert(UiNav_Current() == &ListStub && !UiNav_AtMain());
+    Press(kButton_B); assert(UiNav_Current() == &Stub0);
+}
+
+static void TestHeldButton(void)
+{
+    Reopen(); UiNav_Push(&ListStub); Tick(20);
+    Held = kButtonBits_Down; Press(kButton_Down); assert(Picked.Selected == 1);
+    Tick(300); assert(Picked.Selected == 1);
+    Tick(60); assert(Picked.Selected == 2);
+    Tick(80); assert(Picked.Selected == 2);
+    Tick(20); assert(Picked.Selected == 3);
+    for (unsigned I = 0; I < 20; ++I) Tick(100);
+    assert(Picked.Selected == 4);                                  /* holding stops at the end */
+    Held = 0; Tick(20); Press(kButton_Down); assert(Picked.Selected == 0);   /* a press wraps */
+    Press(kButton_Up); assert(Picked.Selected == 4);
+    /* Held from before the menu opened: not a repeat. */
+    Held = kButtonBits_Up; Reopen(); UiNav_Push(&ListStub);
+    for (unsigned I = 0; I < 20; ++I) Tick(100);
+    assert(Picked.Selected == 0);
+    Held = 0; Tick(20);
+}
+
+static void TestRedraw(void)
+{
+    Reopen(); lv_refr_now(NULL);
+    assert(HostPixel(0, 0) == MenuTheme_AccentHex(kMenuAccent_Games).full);
+    Painted[0] = 0; Tick(20); lv_refr_now(NULL); assert(Painted[0] == 1);   /* hash only */
+    MenuTheme_Set(kMenuTheme_Grape); Tick(20); lv_refr_now(NULL);
+    assert(HostPixel(0, 0) == MenuTheme_AccentHex(kMenuAccent_Games).full);
+    MenuTheme_Set(kMenuTheme_Classic); Tick(20);
+    lv_mem_monitor_t Before, After;
+    const uint32_t Children = lv_obj_get_child_cnt(NavScreen);
+    lv_mem_monitor(&Before);
+    for (unsigned I = 0; I < 100; ++I) { Press(kButton_Right); UiNav_Push(&OwnStub); Tick(20); Press(kButton_B); lv_refr_now(NULL); }
+    Reopen(); lv_refr_now(NULL);
+    lv_mem_monitor(&After);
+    assert(lv_obj_get_child_cnt(NavScreen) == Children && After.free_size + 64 >= Before.free_size);
+}
+
+static void TestTitleIcons(void)
+{
+    static OSD_Widget_t Battery;
+    assert(Battery_Init(&Battery) == kOSD_Result_Ok);
+    const lv_color_t Panel = MenuTheme_Panel();
+    Battery_UpdateVoltage(3.8f, kBatteryKind_AA);
+    Reopen(); assert(Battery.fnDraw(NavScreen) == kOSD_Result_Ok); lv_refr_now(NULL);
+    assert(HostPixel(141, 3) == Panel.full && HostPixel(149, 6) == Panel.full && HostPixel(154, 6) == Panel.full);
+    assert(HostPixel(142, 4) == MenuTheme_AccentHex(kMenuAccent_Games).full);
+    Battery_UpdateVoltage(2.7f, kBatteryKind_AA);
+    assert(Battery.fnDraw(NavScreen) == kOSD_Result_Ok); lv_refr_now(NULL);
+    assert(HostPixel(143, 6) == lv_color_hex(0xFF0000).full && HostPixel(149, 6) == Panel.full);   /* red on the dark body */
+    Battery_UpdateVoltage(3.8f, kBatteryKind_AA);
+    assert(Battery.fnDraw(NavScreen) == kOSD_Result_Ok);
+    assert(Ink(128, 2, 11, 9, Panel, NULL, NULL) == 0);
+    UiNav_RegisterWifi(GameRunning); Playing = true; UiNav_SetMain(kUiMain_First, Pick0); Tick(20); lv_refr_now(NULL);
+    assert(Ink(128, 2, 11, 9, Panel, NULL, NULL) > 10); HostPicture("nav-icons");
+    Playing = false; Tick(20); lv_refr_now(NULL); assert(Ink(128, 2, 11, 9, Panel, NULL, NULL) == 0);
+}
+
 int main(void)
 {
-    lv_obj_t *Screen = HostScreen();
-    lv_obj_add_event_cb(Screen, PaintEvent, LV_EVENT_DRAW_MAIN_END, NULL);
+    NavScreen = HostScreen();
+    lv_obj_add_event_cb(NavScreen, PaintEvent, LV_EVENT_DRAW_MAIN_END, NULL);
     TestFonts();
     for (MenuTheme_t T = 0; T < kNumMenuThemes; ++T) {
         MenuTheme_Set(T);
@@ -185,6 +355,11 @@ int main(void)
     }
     MenuTheme_Set(kMenuTheme_Classic);
     TestHash();
+    lv_obj_remove_event_cb(NavScreen, PaintEvent);
+    lv_obj_set_style_bg_color(NavScreen, lv_color_hex(0xFF00FF), 0);
+    UiNav_RegisterShortcut(TakeWanted);
+    for (unsigned I = 0; I < 5; ++I) Rows[I] = (UiRow_t){.Name = "Row"};
+    TestMainMenus(); TestLevels(); TestHeldButton(); TestRedraw(); TestTitleIcons();
     puts("ui: ok");
     return 0;
 }
