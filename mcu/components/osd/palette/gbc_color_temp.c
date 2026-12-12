@@ -144,34 +144,16 @@ OSD_Result_t GBCColorTemp_OnButton(const Button_t Button, const ButtonState_t St
         return kOSD_Result_Ok;
     }
 
-    switch (Button)
-    {
-        case kButton_A:
-            if (_Ctx.Level < kGBCColorTemp_MaxLevel)
-            {
-                _Ctx.Level++;
-                SaveToSettings(_Ctx.Level);
-                if (_Ctx.fnOnUpdateCb != NULL)
-                {
-                    _Ctx.fnOnUpdateCb();
-                }
-            }
-            break;
-        case kButton_B:
-            if (_Ctx.Level > kGBCColorTemp_MinLevel)
-            {
-                _Ctx.Level--;
-                SaveToSettings(_Ctx.Level);
-                if (_Ctx.fnOnUpdateCb != NULL)
-                {
-                    _Ctx.fnOnUpdateCb();
-                }
-            }
-            break;
-        default:
-            break;
-    }
+    /* Both directions go round, like every other setting. */
+    if (Button == kButton_A) _Ctx.Level = _Ctx.Level < kGBCColorTemp_MaxLevel ? _Ctx.Level + 1 : kGBCColorTemp_MinLevel;
+    else if (Button == kButton_B) _Ctx.Level = _Ctx.Level > kGBCColorTemp_MinLevel ? _Ctx.Level - 1 : kGBCColorTemp_MaxLevel;
+    else return kOSD_Result_Ok;
 
+    SaveToSettings(_Ctx.Level);
+    if (_Ctx.fnOnUpdateCb != NULL)
+    {
+        _Ctx.fnOnUpdateCb();
+    }
     return kOSD_Result_Ok;
 }
 

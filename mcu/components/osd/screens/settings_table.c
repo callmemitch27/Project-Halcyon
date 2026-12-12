@@ -104,7 +104,7 @@ static const SettingItem_t Connections[] = {
     {"Wi-Fi", "Copy games from a browser", .Opens = &LegacyUI_Wifi},
 #endif
     {"USB transfers", "Copy files with the\nChroMagician app", PCBackupMode_Value, PCBackupMode_Step, .Blocked = PCBackupMode_Blocked},
-    {"Player number", "Yours, when several\nChromatics stream", PlayerNum_Value, PlayerNum_Step},
+    {"Player number", "Names the USB video, for\nstreaming several at once", PlayerNum_Value, PlayerNum_Step},
 };
 
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES

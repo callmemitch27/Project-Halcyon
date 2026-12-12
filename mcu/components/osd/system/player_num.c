@@ -113,13 +113,13 @@ OSD_Result_t PlayerNum_OnButton(const Button_t Button, const ButtonState_t State
         case kButton_A:
             if (State == kButtonState_Pressed)
             {
-                PlayerNum_Update(_Ctx.Number + 1);
+                PlayerNum_Update(_Ctx.Number < kMaxPlayerNum ? _Ctx.Number + 1 : kMinPlayerNum);
             }
             break;
         case kButton_B:
             if (State == kButtonState_Pressed)
             {
-                PlayerNum_Update(_Ctx.Number - 1);
+                PlayerNum_Update(_Ctx.Number > kMinPlayerNum ? _Ctx.Number - 1 : kMaxPlayerNum);
             }
             break;
         default:

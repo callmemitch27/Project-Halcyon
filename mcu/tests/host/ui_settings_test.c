@@ -63,7 +63,7 @@ static const SettingItem_t *GoTo(const SettingPage_t *Page, const char *Name)
 }
 
 /* Name and values as shown, in the order A goes through them, and what each saves. */
-static const struct { const char *Page, *Name; int Key; const char *Shown[9]; uint8_t Values[9]; bool Ends; } All[] = {
+static const struct { const char *Page, *Name; int Key; const char *Shown[9]; uint8_t Values[9]; } All[] = {
     {"Screen", "Frame blend", kSettingKey_FrameBlend, {"Off", "On"}, {0, 1}},
     {"Screen", "Streaming colour", kSettingKey_ColorCorrectUSB, {"Raw", "Corrected"}, {0, 1}},
     {"Screen", "Transitions", kSettingKey_ScreenTransitCtl, {"Classic", "Smooth"}, {0, 1}},
@@ -72,13 +72,14 @@ static const struct { const char *Page, *Name; int Key; const char *Shown[9]; ui
     {"Brightness & sound", "Silent mode", kSettingKey_SilentMode, {"Off", "On"}, {0, 1}},
     {"Controls", "Diagonals", kSettingKey_DPadCtl, {"Allow", "Ignore"}, {0, 1}},
     {"Colours & theme", "Menu theme", kSettingKey_MenuTheme, {"Classic", "Soft Tabs", "Kingfisher", "Mono", "Amber", "Pocket LCD", "Grape"}, {0, 1, 2, 3, 4, 5, 6}},
-    {"Colours & theme", "Colour temperature", kSettingKey_GBCColorTemp, {"Neutral", "Warm 1", "Warm 2", "Warm 3", "Warm 4", "Warm 5"}, {0, 1, 2, 3, 4, 5}, true},
+    {"Colours & theme", "Colour temperature", kSettingKey_GBCColorTemp, {"Neutral", "Warm 1", "Warm 2", "Warm 3", "Warm 4", "Warm 5"}, {0, 1, 2, 3, 4, 5}},
     {"Game library", "Game list", kSettingKey_GameList, {"Covers", "List only"}, {0, 1}},
     {"Game library", "Start-up", kSettingKey_StartUp, {"Last game", "Home"}, {0, 1}},
     {"Wi-Fi & USB", "USB transfers", kSettingKey_PCBackupMode, {"Off", "On"}, {0, 1}},
-    {"Wi-Fi & USB", "Player number", kSettingKey_PlayerNum, {"1", "2", "3", "4", "5", "6", "7", "8"}, {1, 2, 3, 4, 5, 6, 7, 8}, true},
+    {"Wi-Fi & USB", "Player number", kSettingKey_PlayerNum, {"1", "2", "3", "4", "5", "6", "7", "8"}, {1, 2, 3, 4, 5, 6, 7, 8}},
 };
 
+/* A and Right go forwards, Left back, and every one goes round at the end. */
 static void TestEverySetting(void)
 {
     Style_SetGBCMode(true);
@@ -88,19 +89,16 @@ static void TestEverySetting(void)
         while (Count < 9 && All[T].Shown[Count]) ++Count;
         assert(!strcmp(Item->Value(), All[T].Shown[0]));
         for (unsigned I = 1; I <= Count; ++I) {
-            if (I == Count && All[T].Ends) break;
             SavedKey = -1;
-            Press(I == 1 ? kButton_A : kButton_Right);
+            Press(I & 1 ? kButton_A : kButton_Right);
             assert(SavedKey == All[T].Key && Saved == All[T].Values[I % Count]);
             assert(!strcmp(Item->Value(), All[T].Shown[I % Count]));
         }
         for (unsigned I = Count; I-- > 0;) {
-            if (All[T].Ends && !I) break;
-            const unsigned Want = All[T].Ends ? I - 1 : I;
             SavedKey = -1;
             Press(kButton_Left);
-            assert(SavedKey == All[T].Key && Saved == All[T].Values[Want]);
-            assert(!strcmp(Item->Value(), All[T].Shown[Want]));
+            assert(SavedKey == All[T].Key && Saved == All[T].Values[I]);
+            assert(!strcmp(Item->Value(), All[T].Shown[I]));
         }
         SavedKey = -1; Press(kButton_B);             /* back, not "previous value" */
         assert(SavedKey == -1 && UiNav_Current() == &SettingsUI_Main);

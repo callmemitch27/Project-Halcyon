@@ -29,7 +29,7 @@ static void PagePaint(UiPaint_t *P)
 {
     const SettingItem_t *Item = &Page->Items[Rows.Selected];
     const char *Why = Blocked(Item);
-    const UiHint_t Hints[] = {{"A", Item->Opens ? "Open" : "Change"}, {"B", "Back"}};
+    const UiHint_t Hints[] = {{Item->Level ? "<>" : "A", Item->Opens ? "Open" : "Change"}, {"B", "Back"}};
     UiPaint_Title(P, Page->Title ? Page->Title : Page->Name, false);
     UiPaint_List(P, kUiListY, kUiRowH, kUiRows, Page->Count, Rows.Selected, Rows.SinceMs, GetItem);
     UiPaint_Note(P, kUiListY + (int)Page->Count * kUiRowH + 6, Why ? Why : Item->Help);
