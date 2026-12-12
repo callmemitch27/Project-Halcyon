@@ -63,6 +63,11 @@ typedef struct {
     RomFilter_t Filter;
     RomSort_t Sort;
     char Query[kRomQuerySize], Note[24];
+    /* The view the list shows now: a failed search or filter goes back to it. */
+    RomFilter_t ShownFilter;
+    RomSort_t ShownSort;
+    char ShownQuery[kRomQuerySize];
+    bool ViewReset;   /* the request in flight is the unfiltered list after a failure */
     unsigned OptRow, KeyRow, KeyCol, HintPhase;
     bool ViewBusy;
     /* Halcyon: Continue card (picker tile 0) and quick-sheet requests. */
@@ -277,11 +282,13 @@ static void TickCheats(void) {
     if(Next!=C.Cheats.Selected) BeginCheats(kRomActionCheatsView,(size_t)Next);
 }
 static void Open(void);
+static void ClearView(void);
+static void ViewShown(void);
 static void Begin(RomBrowserAction_t Action) {
     ResetScroll(); ForgetArt(); C.RenderValid = false;
     /* A new folder listing starts unfiltered (the data source drops its view too). */
     const bool Launch = Action == kRomActionStart || Action == kRomActionContinue || Action == kRomActionContinueAuto;
-    if (!Launch) { C.Filter = kRomFilterAll; C.Sort = kRomSortName; C.Query[0] = '\0'; }
+    if (!Launch) { ClearView(); ViewShown(); }
     if (Launch) {
         lv_img_cache_invalidate_src(&C.Art);
         free(C.Pixels); C.Pixels = NULL; C.Art = (lv_img_dsc_t){0};
@@ -350,16 +357,29 @@ static const char *const kKeys[kKeyRows][kKeyCols] = {
 enum { kOptSearch, kOptShow, kOptSort, kOptFavourite, kOptClear, kOptRows };
 static bool ViewActive(void) { return C.Filter != kRomFilterAll || C.Sort != kRomSortName || C.Query[0]; }
 static void ClearView(void) { C.Filter = kRomFilterAll; C.Sort = kRomSortName; C.Query[0] = '\0'; }
+static void ViewShown(void) { C.ShownFilter = C.Filter; C.ShownSort = C.Sort; memcpy(C.ShownQuery, C.Query, sizeof(C.Query)); }
 static bool InGameFolder(void) {
     size_t Systems[kSystems];
     return !AtRoot() && !SystemPicker(Systems, NULL) && C.Source.SetView;
 }
+static void RequestView(RomFilter_t Filter, RomSort_t Sort, const char *pQuery);
 static void ViewResult(esp_err_t Error, size_t Count, size_t Selected) {
     C.ViewBusy = false; C.RenderValid = false;
-    if (Error != ESP_OK) {
-        snprintf(C.Note, sizeof(C.Note), "%s", "COULD NOT FILTER");
-        ClearView();
+    const bool Reset = C.ViewReset;
+    C.ViewReset = false;
+    if (Error != ESP_OK && !Reset) {
+        /* The data source is back on the whole folder. The search text stays, so a
+         * letter typed is not lost: the next key tries again. Fetch the whole
+         * folder's count; closing the panel drops the unapplied text. */
+        snprintf(C.Note, sizeof(C.Note), "%s", Error == ESP_ERR_NO_MEM ? "NOT ENOUGH MEMORY" : "COULD NOT FILTER");
+        C.ViewReset = true;
+        RequestView(kRomFilterAll, kRomSortName, "");
+        return;
     }
+    if (Reset) {
+        C.ShownFilter = kRomFilterAll; C.ShownSort = kRomSortName; C.ShownQuery[0] = '\0';
+        if (C.State != kSearch && C.State != kOptions) ClearView();   /* the panel closed meanwhile */
+    } else ViewShown();
     if (C.State == kSearch || C.State == kOptions) {
         /* Results update under the open panel; the list shows when it closes. */
         C.Count = Error == ESP_OK ? Count : C.Count;
@@ -368,18 +388,22 @@ static void ViewResult(esp_err_t Error, size_t Count, size_t Selected) {
     }
     SetCatalog(Error, Count, Selected);
 }
-static void ApplyView(void) {
-    C.Note[0] = '\0'; C.RenderValid = false;
-    if (!C.Source.SetView) return;
+static void RequestView(RomFilter_t Filter, RomSort_t Sort, const char *pQuery) {
     if (C.Async.BeginView) {
         C.ViewBusy = true;
-        const esp_err_t Error = C.Async.BeginView(C.Filter, C.Sort, C.Query, C.Selected);
+        const esp_err_t Error = C.Async.BeginView(Filter, Sort, pQuery, C.Selected);
         if (Error != ESP_OK) ViewResult(Error, 0, 0);
         return;
     }
     size_t Count = 0, Selected = 0;
-    const esp_err_t Error = C.Source.SetView(C.Filter, C.Sort, C.Query, C.Selected, &Count, &Selected);
+    const esp_err_t Error = C.Source.SetView(Filter, Sort, pQuery, C.Selected, &Count, &Selected);
     ViewResult(Error, Count, Selected);
+}
+static void ApplyView(void) {
+    C.Note[0] = '\0'; C.RenderValid = false;
+    if (!C.Source.SetView) return;
+    C.ViewReset = false;
+    RequestView(C.Filter, C.Sort, C.Query);
 }
 static void FavoriteResult(esp_err_t Error) {
     C.ViewBusy = false; C.RenderValid = false;
@@ -402,6 +426,9 @@ static void OpenOptions(void) {
 }
 static void CloseOptions(void) {
     ResetScroll();
+    /* Text or a choice that could not be applied goes; the list shows what is in it.
+     * A request still running settles this when its result comes back. */
+    if (!C.ViewBusy) { C.Filter = C.ShownFilter; C.Sort = C.ShownSort; memcpy(C.Query, C.ShownQuery, sizeof(C.Query)); }
     /* Hand the shared rows and value labels back to the list without the panel's styles. */
     for (unsigned I=0;I<kVisibleRows;++I) {
         if (C.Rows[I]) { lv_obj_remove_local_style_prop(C.Rows[I],LV_STYLE_TEXT_ALIGN,0);

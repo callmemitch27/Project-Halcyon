@@ -164,7 +164,9 @@ static uint32_t ArtToken;
 
 /* Halcyon: view and favourites fixtures for the Start panel. */
 static RomFilter_t LastFilter; static RomSort_t LastSort; static char LastQuery[32]; static unsigned Views, Toggles; static size_t FavIndex=(size_t)-1;
+static bool ViewOutOfMemory;   /* a search (not the whole folder) fails as on a full heap */
 static esp_err_t SetViewFixture(RomFilter_t Filter, RomSort_t Sort, const char *Query, size_t Selected, size_t *pCount, size_t *pSelected) {
+    if (ViewOutOfMemory && Query && Query[0]) return ESP_ERR_NO_MEM;
     ++Views; LastFilter=Filter; LastSort=Sort; snprintf(LastQuery,sizeof(LastQuery),"%s",Query?Query:"");
     *pCount = LastQuery[0] ? 2 : Filter ? 1 : Count; *pSelected = Selected < *pCount ? Selected : 0; return ESP_OK;
 }
@@ -891,6 +893,14 @@ int main(void) {
         Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);                       /* A */
         assert(RomBrowserUI_HandleHorizontal(kButton_Right,kButtonState_Pressed));
         Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);   /* B */
+        assert(!strcmp(LastQuery,"AB") && Text(Screen,"AB_") && Text(Screen,"2 GAMES"));
+        /* Out of memory: the letter stays on screen with the reason, the list goes back
+         * to the whole folder, and deleting the letter searches again. */
+        ViewOutOfMemory=true;
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);   /* B again */
+        assert(Text(Screen,"ABB_") && Text(Screen,"NOT ENOUGH MEMORY") && !LastQuery[0]);
+        ViewOutOfMemory=false;
+        Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
         assert(!strcmp(LastQuery,"AB") && Text(Screen,"AB_") && Text(Screen,"2 GAMES"));
         /* Up wraps to the bottom row; Left wraps past the first key onto OK (one stop, two keys wide). */
         Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL);
