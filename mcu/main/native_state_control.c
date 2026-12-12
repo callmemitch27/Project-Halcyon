@@ -235,4 +235,4 @@ esp_err_t NativeStateControl_Init(void) {
     NativeStateUI_Register(Read,Request,SetShortcuts);NativeStateUI_RegisterAutos(AskAutos);VirtualCart_RegisterStateWait(Waiting);
     return xTaskCreate(Worker,"native_states",6144,NULL,2,NULL)==pdPASS?ESP_OK:ESP_ERR_NO_MEM;
 }
-_Static_assert(kNativeStateAutos==kAutoHistoryMax,"the menu lists every auto save");
+_Static_assert((int)kNativeStateAutos==(int)kAutoHistoryMax,"the menu lists every auto save");
