@@ -6,21 +6,6 @@
 
 #include <string.h>
 
-#ifdef ESP_PLATFORM
-#include "esp_heap_caps.h"
-#include <stdio.h>
-/* Free memory once a screen shows and again as it is left, to compare releases. */
-static void LogMemory(const char *When, unsigned Slot, unsigned Depth)
-{
-    lv_mem_monitor_t Pool;
-    lv_mem_monitor(&Pool);
-    printf("UI_MEM %s menu=%u depth=%u heap=%u block=%u lvgl=%u\n", When, Slot, Depth, (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),
-           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT), (unsigned)Pool.free_size);
-}
-#else
-#define LogMemory(When, Slot, Depth) ((void)0)
-#endif
-
 enum { kDepth = 4, kRepeatWaitMs = 350, kRepeatMs = 90, kWifiX = 129 };
 
 static struct {
@@ -38,7 +23,6 @@ static struct {
     Button_t Held;                     /* Up or Down, pressed on this screen */
     uint32_t NextMs;
     bool Repeating;
-    bool Entered;                      /* not drawn yet */
 } N;
 
 const UiScreen_t *UiNav_Current(void) { return N.Depth ? N.Stack[N.Depth - 1] : NULL; }
@@ -55,13 +39,11 @@ static void Enter(const UiScreen_t *Screen)
 {
     N.Stack[N.Depth++] = Screen;
     N.Held = kButton_None;
-    N.Entered = true;
     N.OpenedMs = lv_tick_get();
     if (Screen->Open) Screen->Open();
 }
 static void Leave(void)
 {
-    LogMemory("leave", N.Slot, N.Depth);
     const UiScreen_t *Screen = N.Stack[--N.Depth];
     N.Held = kButton_None;
     N.OpenedMs = lv_tick_get();
@@ -206,10 +188,7 @@ static OSD_Result_t DrawMenu(void *Arg)
 
 static OSD_Result_t Draw(void *Arg)
 {
-    const OSD_Result_t Result = DrawMenu(Arg);
-    if (N.Entered && N.Depth) LogMemory("show", N.Slot, N.Depth);
-    N.Entered = false;
-    return Result;
+    return DrawMenu(Arg);
 }
 
 OSD_Result_t UiNav_Initialize(OSD_Widget_t *Widget)

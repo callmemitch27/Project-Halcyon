@@ -2,7 +2,7 @@
 
 Supply your own images and videos. The firmware download/source does not include a media pack. Keep source media and generated assets outside this repository.
 
-Covers and previews are optional. Games without them show NO COVER, and Display → **GAME LIST** → LIST ONLY turns the cover view off altogether: game folders then show only the list, and A starts the selected game.
+Covers and previews are optional. Games without them show the system name in its place. Settings → Game library → **Game list** → List only turns covers off: the list then shows eight games at a time instead of five.
 
 The easiest way is the installer's **SD card library**: it downloads box art for your games, converts your clips and writes everything in the right place (see the [installer guide](../installer/README.md#sd-card-library)). The tools below do the same by hand.
 

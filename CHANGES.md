@@ -4,6 +4,8 @@ Every change against the base, newest first. Base: Magic Trick `2ab9774c6d631f43
 
 ## 2026-12-13
 
+- **Version 1.0.0.** New: the full-screen menu (Home, quick menu, Games, Favourites and Settings), 2× speed remembered per game, auto save in the Save state and Load state menus, and quitting a game on the first try. The MCU firmware is `halcyon-1.0.0`, built with ESP-IDF v5.3 as `installer/firmware/halcyon-1.0.0-mcu.bin` and pinned in `installer/core.py`. After the last build used on a Chromatic (`halcyon-1.0.0-test.3`), only menu text, the version and a memory log line changed. FPGA cores unchanged from 0.3.0.
+- **Installer: instructions for the new menu.** Wi-Fi and USB transfers are now described under Settings > Wi-Fi & USB, and the SD card library says to open Games.
 - **New menu, stages 2 and 3 (MCU), test build `halcyon-1.0.0-test.4`.** Every screen is now in the new look and the old menu is gone.
   - **Games** opens on your systems with the number of games in each. In a folder the list is always there, five rows under the cover, or eight with covers off; the cover and clip are 64 x 46, and beside them are the place in the list, times played, Save file and Cheats. The list/preview step and the cheat lamp are gone: A plays at once. Names keep their upper and lower case.
   - **Favourites** is a main menu of its own with the starred games of all systems. Games loaded from a cartridge can't be starred.
