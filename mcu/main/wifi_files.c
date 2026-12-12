@@ -655,7 +655,7 @@ static void TransferTask(void *Arg)
     (void)Arg;
     sdmmc_card_t *Card = NULL;
     bool Lease = false, Wifi = false, Idle = false;
-    const char *Failure = "Wi-Fi could not start.";
+    const char *Failure = "Wi-Fi couldn't start.";
     esp_err_t Result = PCBackup_BeginWireless();
     LYNX_STEP("wifi lease %s", esp_err_to_name(Result));
     LYNX_HEAP("lease");
@@ -725,17 +725,17 @@ Cleanup:
     if (Card)
     {
         esp_err_t Unmount = SDCard_Unmount(Card);
-        if (Unmount != ESP_OK) { Result = Unmount; Failure = "The SD card did not close."; }
+        if (Unmount != ESP_OK) { Result = Unmount; Failure = "The SD card didn't close."; }
     }
     if (Lease)
     {
         esp_err_t Release = PCBackup_EndWireless();
-        if (Release != ESP_OK) { Result = Release; Failure = "File transfers did not close."; }
+        if (Release != ESP_OK) { Result = Release; Failure = "File transfers didn't close."; }
     }
     printf("WIFI_FILES stopped error=%s heap8=%u\n", esp_err_to_name(Result), (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
     portENTER_CRITICAL(&Lock);
     memset(&Status, 0, sizeof(Status));
-    snprintf(Status.Message, sizeof(Status.Message), "%s", Result != ESP_OK ? Failure : Idle ? "It was not used for 10 minutes." : "");
+    snprintf(Status.Message, sizeof(Status.Message), "%s", Result != ESP_OK ? Failure : Idle ? "Idle for 10 minutes." : "");
     portEXIT_CRITICAL(&Lock);
     vTaskDelete(NULL);
 }

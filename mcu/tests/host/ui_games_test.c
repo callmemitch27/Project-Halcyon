@@ -210,13 +210,13 @@ static void CheckLoading(void)
 static void CheckLoadErrors(void)
 {
     static const struct { esp_err_t Error; const char *Text; } kErrors[] = {
-        {ESP_ERR_NOT_FOUND, "This game is not\non the SD card."}, {ESP_ERR_NO_MEM, "Not enough memory."}, {ESP_ERR_TIMEOUT, "The SD card does not answer."},
-        {ESP_ERR_NOT_SUPPORTED, "This game does not work\non the Chromatic yet."}, {ESP_FAIL, "Something went wrong.\nESP_FAIL"}, {ESP_ERR_INVALID_STATE, "Another game is still loading.\nTry again in a moment."},
+        {ESP_ERR_NOT_FOUND, "This game isn't on\nthe SD card."}, {ESP_ERR_NO_MEM, "Not enough memory."}, {ESP_ERR_TIMEOUT, "The SD card isn't responding."},
+        {ESP_ERR_NOT_SUPPORTED, "This game isn't\nsupported yet."}, {ESP_FAIL, "Something went wrong.\nESP_FAIL"}, {ESP_ERR_INVALID_STATE, "Another game is still loading.\nTry again in a moment."},
     };
     for (unsigned I = 0; I < sizeof(kErrors) / sizeof(kErrors[0]); ++I) {
         LoadingUI_Start(I, "Castle Quest"); Tick();
         Answer(kErrors[I].Error);
-        MUST_SHOW("= Could not load"); MUST_SHOW("Castle Quest"); MUST_SHOW(kErrors[I].Text); MUST_SHOW("[A Try again]"); MUST_SHOW("[B Back]");
+        MUST_SHOW("= Couldn't load"); MUST_SHOW("Castle Quest"); MUST_SHOW(kErrors[I].Text); MUST_SHOW("[A Try again]"); MUST_SHOW("[B Back]");
         MUST_HIDE("%");
         /* The same game again. */
         Press(kButton_A); assert(Job.Waiting && Job.Action == kRomActionStart && Job.Index == I); MUST_SHOW("= Loading");
@@ -232,7 +232,7 @@ static void CheckLoadErrors(void)
     Wifi = true; LoadingUI_Start(1, "Castle Quest"); Tick(); MUST_SHOW("Wi-Fi is on.\nTurn it off to play."); assert(Job.Begins == Begins);
     Wifi = false; Usb = true; Press(kButton_A); MUST_SHOW("USB transfers are on.\nTurn them off in Settings."); assert(Job.Begins == Begins);
     Usb = false; Press(kButton_A); assert(Job.Begins == Begins + 1); MUST_SHOW("= Loading");
-    RomBrowserUI_SetError(ESP_ERR_TIMEOUT); Tick(); MUST_SHOW("does not answer"); Press(kButton_B);
+    RomBrowserUI_SetError(ESP_ERR_TIMEOUT); Tick(); MUST_SHOW("isn't responding"); Press(kButton_B);
 }
 
 static void CheckQuit(void)
@@ -241,7 +241,7 @@ static void CheckQuit(void)
     LoadingUI_Quit("Castle Quest"); Tick(); assert(Here() == &LoadingUI && Job.Action == kRomActionStop);
     MUST_SHOW("= Quit game"); MUST_SHOW("Saving and closing"); MUST_HIDE("%"); Picture("quitting");
     Press(kButton_B); assert(Here() == &LoadingUI);
-    Answer(ESP_FAIL); MUST_SHOW("Could not close the game."); MUST_SHOW("[B Back]");
+    Answer(ESP_FAIL); MUST_SHOW("Couldn't close the game."); MUST_SHOW("[B Back]");
     Press(kButton_B); assert(Here() == &Quick);
     LoadingUI_Quit("Castle Quest"); Tick();
     Playing = false; Tick(); assert(Here() == &LoadingUI);
@@ -279,17 +279,17 @@ static void CheckCheats(void)
     assert(Here() == &CheatsUI && Job.Action == kRomActionCheatsOpen && Job.Index == 5);
     MUST_SHOW("= Cheats"); MUST_SHOW("Reading cheats...");
     Press(kButton_B); assert(Here() == &CheatsUI);   /* not while the worker is at it */
-    AnswerCheats(); MUST_SHOW("Disable all"); MUST_SHOW("Cheat 1"); MUST_SHOW("0 on, from the next start"); MUST_SHOW("12 cheats");
+    AnswerCheats(); MUST_SHOW("Disable all"); MUST_SHOW("Cheat 1"); MUST_SHOW("0 on. Applies at next start."); MUST_SHOW("12 cheats");
     Press(kButton_Down); assert(Job.Action == kRomActionCheatsView && Job.Index == 1); MUST_SHOW("Disable all");
     AnswerCheats(); MUST_SHOW("Cheat 1 of 12");
     Press(kButton_A); assert(Job.Action == kRomActionCheatsToggle && Job.Index == 1);
     const unsigned Begins = Job.Begins;
     Press(kButton_A); assert(Job.Begins == Begins);
-    AnswerCheats(); assert(CheatOn[1]); MUST_SHOW("1 on, from the next start"); MUST_SHOW("On\n"); Picture("cheats");
+    AnswerCheats(); assert(CheatOn[1]); MUST_SHOW("1 on. Applies at next start."); MUST_SHOW("On\n"); Picture("cheats");
     Press(kButton_Down); AnswerCheats(); MUST_SHOW("all of the doors open"); Picture("cheats-long");
     /* A toggle that can't be done says why; B goes back to the list. */
-    Press(kButton_A); Answer(ESP_ERR_INVALID_STATE); MUST_SHOW("These cheats clash.\nTurn another one off first."); MUST_HIDE("[A");
-    Press(kButton_A); Press(kButton_B); assert(Here() == &CheatsUI); MUST_SHOW("1 on, from the next start");
+    Press(kButton_A); Answer(ESP_ERR_INVALID_STATE); MUST_SHOW("This clashes with another\ncheat. Turn that off first."); MUST_HIDE("[A");
+    Press(kButton_A); Press(kButton_B); assert(Here() == &CheatsUI); MUST_SHOW("1 on. Applies at next start.");
     /* Round, on a fresh press; a held button goes on once each step is read. */
     Press(kButton_Up); AnswerCheats(); Press(kButton_Up); AnswerCheats(); Press(kButton_Up); assert(Job.Index == 12); AnswerCheats(); MUST_SHOW("Cheat 12 of 12");
     Press(kButton_Down); assert(Job.Index == 0); AnswerCheats();
@@ -297,13 +297,13 @@ static void CheckCheats(void)
     AnswerCheats(); HeldBits = 0; Tick();
     if (Job.Waiting) AnswerCheats();
     while (!Shows("12 cheats")) { Press(kButton_Up); AnswerCheats(); }
-    Press(kButton_A); assert(Job.Action == kRomActionCheatsDisableAll); AnswerCheats(); MUST_SHOW("0 on, from the next start");
+    Press(kButton_A); assert(Job.Action == kRomActionCheatsDisableAll); AnswerCheats(); MUST_SHOW("0 on. Applies at next start.");
     const unsigned Cancels = Job.Cancels;
     Press(kButton_B); assert(Here() == &Home && Job.Cancels == Cancels);
 
     static const struct { esp_err_t Error; const char *Text; } kErrors[] = {
         {ESP_ERR_NOT_FOUND, "No cheats for this game."}, {ESP_ERR_INVALID_CRC, "These cheats are for\nanother version of the game."},
-        {ESP_ERR_INVALID_SIZE, "Too many cheats are on, or\nthe cheat file is damaged."}, {ESP_FAIL, "Could not read or save\nthe cheats."},
+        {ESP_ERR_INVALID_SIZE, "Too many cheats are on, or\nthe cheat file is damaged."}, {ESP_FAIL, "Couldn't read or save\nthe cheats."},
     };
     for (unsigned I = 0; I < sizeof(kErrors) / sizeof(kErrors[0]); ++I) {
         CheatsUI_Open(5); Tick(); Answer(kErrors[I].Error); MUST_SHOW(kErrors[I].Text); if (!I) Picture("cheats-none");
@@ -431,20 +431,20 @@ static void CheckNames(void)
     assert(NameAsks == 1); MUST_SHOW("> ...\n"); assert(strcmp(ArtAsked, "art:Garden Golf.gb"));
     Press(kButton_A); Press(kButton_Select); Press(kButton_Start); assert(Job.Begins == Begins && Here() == &GamesUI);
     NamesCome = true; Tick(); Tick(); MUST_SHOW("> Garden Golf"); assert(!strcmp(ArtAsked, "art:Garden Golf.gb") && Kept == 5);
-    NamesError = ESP_FAIL; Tick(); MUST_SHOW("Could not read the SD card."); Press(kButton_A); assert(Job.Action == kRomActionOpen); Work(); MUST_SHOW("> Garden Golf");
+    NamesError = ESP_FAIL; Tick(); MUST_SHOW("Couldn't read the SD card."); Press(kButton_A); assert(Job.Action == kRomActionOpen); Work(); MUST_SHOW("> Garden Golf");
 }
 
 static void CheckTrouble(void)
 {
     static const struct { esp_err_t Error; const char *Text; } kErrors[] = {
-        {ESP_ERR_NOT_FOUND, "No SD card."}, {ESP_ERR_TIMEOUT, "The SD card does not answer."}, {ESP_ERR_NO_MEM, "Too many games here.\nSplit this folder up."}, {ESP_FAIL, "Could not read the SD card."}};
+        {ESP_ERR_NOT_FOUND, "No SD card."}, {ESP_ERR_TIMEOUT, "The SD card isn't responding."}, {ESP_ERR_NO_MEM, "Too many games here.\nSplit them into folders."}, {ESP_FAIL, "Couldn't read the SD card."}};
     for (unsigned I = 0; I < 4; ++I) {
         Games(); Answer(kErrors[I].Error); MUST_SHOW(kErrors[I].Text); MUST_SHOW("[A Try again]"); if (!I) Picture("no-card");
         Press(kButton_A); assert(Job.Waiting && Job.Action == kRomActionOpen); Work(); MUST_SHOW("> Game Boy");
     }
     BeginError = ESP_ERR_NO_MEM; Games(); Tick(); MUST_SHOW("Too many games here."); BeginError = ESP_OK;
     /* An error inside a folder: B goes up. */
-    Games(); Work(); Press(kButton_A); At = &GameBoy; Up[0] = &Root; Depth = 1; Answer(ESP_FAIL); MUST_SHOW("Could not read"); MUST_SHOW("[B Back]"); Press(kButton_B); assert(Job.Action == kRomActionParent); Work(); MUST_SHOW("= Games <>");
+    Games(); Work(); Press(kButton_A); At = &GameBoy; Up[0] = &Root; Depth = 1; Answer(ESP_FAIL); MUST_SHOW("Couldn't read"); MUST_SHOW("[B Back]"); Press(kButton_B); assert(Job.Action == kRomActionParent); Work(); MUST_SHOW("= Games <>");
     /* Going up fails as well: now at the systems, so B and Left and Right leave. */
     InGameBoy(); Press(kButton_B); At = &Root; Depth = 0; Answer(ESP_ERR_NOT_FOUND); MUST_SHOW("No SD card."); MUST_SHOW("[B Home]"); Press(kButton_Right); assert(Here() == &FavouritesUI); Press(kButton_Left); Answer(ESP_ERR_NOT_FOUND); Press(kButton_B); assert(Here() == &Home);
     /* Wi-Fi or USB transfers switched on meanwhile: the card is let go, and read again after. */
@@ -486,14 +486,14 @@ static void CheckFavourites(void)
     Press(kButton_Start); assert(Job.Action == kRomActionFavorite && Job.Index == 1);
     const unsigned Begins = Job.Begins; Press(kButton_A); Press(kButton_Start); Press(kButton_Right); assert(Job.Begins == Begins && Here() == &FavouritesUI);
     CountAsks = 0; Work(); Tick(); MUST_SHOW("> Comet Run"); MUST_SHOW("[St Star]"); MUST_SHOW("(picture)"); assert(CountAsks == 1); Picture("unstarred");
-    Press(kButton_Start); Work(); MUST_SHOW("> *Comet Run"); Press(kButton_Start); Answer(ESP_FAIL); MUST_SHOW("[Could not save the star]"); Press(kButton_Up); MUST_HIDE("Could not"); Press(kButton_Down);
+    Press(kButton_Start); Work(); MUST_SHOW("> *Comet Run"); Press(kButton_Start); Answer(ESP_FAIL); MUST_SHOW("[Couldn't save the star]"); Press(kButton_Up); MUST_HIDE("Couldn't"); Press(kButton_Down);
     Press(kButton_Start); Work();
     Press(kButton_A); assert(Here() == &LoadingUI && Job.Index == 1); Answer(ESP_FAIL); Press(kButton_B);
     Press(kButton_Left); assert(Here() == &GamesUI); Press(kButton_Right); Work(); MUST_HIDE("Comet Run"); MUST_SHOW("1 of 2");
     /* A job cut short by leaving does not count as read. */
-    Stars3 = 0; Reopen(); Press(kButton_Right); Press(kButton_Right); Work(); MUST_SHOW("No favourites yet."); MUST_SHOW("press Start"); MUST_HIDE("[A"); Picture("no-favourites");
+    Stars3 = 0; Reopen(); Press(kButton_Right); Press(kButton_Right); Work(); MUST_SHOW("No favourites yet."); MUST_SHOW("Press Start"); MUST_HIDE("[A"); Picture("no-favourites");
     Press(kButton_Start); Press(kButton_A); assert(!Job.Waiting); Press(kButton_B); assert(Here() == &Home);
-    Press(kButton_Left); Answer(ESP_ERR_NO_MEM); MUST_SHOW("Too many favourites to show."); MUST_SHOW("[A Try again]"); Press(kButton_A); assert(Job.Action == kRomActionOpenFavorites); Stars3 = 7;
+    Press(kButton_Left); Answer(ESP_ERR_NO_MEM); MUST_SHOW("Too many favourites."); MUST_SHOW("[A Try again]"); Press(kButton_A); assert(Job.Action == kRomActionOpenFavorites); Stars3 = 7;
 }
 
 /* Moves to a key and presses A. */
@@ -522,7 +522,7 @@ static void CheckFind(void)
     assert(Here() == &GamesUI); MUST_SHOW("= Most played"); MUST_SHOW("> *Castle Quest"); assert(!strcmp(ArtAsked, "art:Castle Quest.gb"));
     /* The star. */
     Press(kButton_Start); Press(kButton_Up); Press(kButton_Up); MUST_SHOW("> Favourite  On"); Press(kButton_A); assert(Job.Action == kRomActionFavorite); Press(kButton_A); Work(); MUST_SHOW("> Favourite  Off");
-    Press(kButton_Right); Work(); MUST_SHOW("> Favourite  On"); Press(kButton_A); Answer(ESP_FAIL); MUST_SHOW("Could not save the star");
+    Press(kButton_Right); Work(); MUST_SHOW("> Favourite  On"); Press(kButton_A); Answer(ESP_FAIL); MUST_SHOW("Couldn't save the star");
     /* Clear all closes Find. */
     Press(kButton_Down); MUST_SHOW("[A Clear]"); Press(kButton_A); assert(Here() == &GamesUI && AskedFilter == kRomFilterAll && AskedSort == kRomSortName && !AskedQuery[0]); Work(); MUST_SHOW("= Game Boy\n"); MUST_SHOW("> *Castle Quest");
 
@@ -545,7 +545,7 @@ static void CheckFind(void)
 
     /* One that can't be done: the whole folder again, and the text stays to try once more. */
     Press(kButton_Start); Press(kButton_A); Type("Q"); Answer(ESP_ERR_NO_MEM); assert(Job.Waiting && !AskedQuery[0]); MUST_SHOW("Q_"); Work(); MUST_SHOW("Not enough memory."); MUST_SHOW("Q_");
-    Type("U"); assert(!strcmp(AskedQuery, "QU")); Answer(ESP_FAIL); Work(); MUST_SHOW("That did not work."); Press(kButton_Start); MUST_SHOW("= Game Boy\n"); MUST_SHOW("1 of 9");
+    Type("U"); assert(!strcmp(AskedQuery, "QU")); Answer(ESP_FAIL); Work(); MUST_SHOW("Something went wrong."); Press(kButton_Start); MUST_SHOW("= Game Boy\n"); MUST_SHOW("1 of 9");
     Press(kButton_Start); MUST_SHOW("> Search  Type..."); Press(kButton_B);
     /* The same with Find closed before the answers. */
     Press(kButton_Start); Press(kButton_A); Type("Q"); Press(kButton_Start); assert(Here() == &GamesUI); Answer(ESP_FAIL); Work(); MUST_SHOW("= Game Boy\n"); assert(!Games_ViewActive());

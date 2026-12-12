@@ -2080,7 +2080,7 @@ static esp_err_t RunLoad(const char *pPath)
             printf("NES_ROM unsupported mapper=%u\n",(unsigned)Info.NesRom.Mapper);
             /* Name the board on the error screen instead of "ESP_ERR_NOT_SUPPORTED". */
             if (!NesRom_MapperSupported(Info.NesRom.Mapper))
-                (void)snprintf(LoadFailDetail,sizeof(LoadFailDetail),"NES mapper %u does not\nwork here yet.",
+                (void)snprintf(LoadFailDetail,sizeof(LoadFailDetail),"NES mapper %u isn't\nsupported yet.",
                                (unsigned)Info.NesRom.Mapper);
             else if (NesRom_ChrRamTooBig(Info.NesRom.Mapper,Info.NesRom.ChrRamBytes))
                 (void)snprintf(LoadFailDetail,sizeof(LoadFailDetail),"Needs %lu KB of CHR RAM.\nThe limit is %u KB.",

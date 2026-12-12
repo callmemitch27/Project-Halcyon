@@ -138,7 +138,7 @@ static void PollScan(void)
         if(!Current.Connected) (void)esp_wifi_disconnect();
         portENTER_CRITICAL(&Lock); ScanActive=true; portEXIT_CRITICAL(&Lock);
         ScanStarted=esp_timer_get_time();
-        if(esp_wifi_scan_start(NULL,false)!=ESP_OK) ScanError("Could not scan. Wait a moment and try again.");
+        if(esp_wifi_scan_start(NULL,false)!=ESP_OK) ScanError("Couldn't scan. Wait a moment and try again.");
         return;
     }
     if(Active && esp_timer_get_time()-ScanStarted>15000000)
@@ -150,7 +150,7 @@ static void PollScan(void)
     wifi_ap_record_t *Records=calloc(Count,sizeof(*Records));
     if(!Records) { ScanError("Not enough memory to scan. Try again."); return; }
     esp_err_t R=esp_wifi_scan_get_ap_records(&Count,Records);
-    if(R!=ESP_OK) { free(Records); ScanError("Could not read scan results. Try again."); return; }
+    if(R!=ESP_OK) { free(Records); ScanError("Couldn't read the networks. Try again."); return; }
     portENTER_CRITICAL(&Lock);
     Scan.Count=0;
     for(unsigned I=0; I<Count; ++I)

@@ -1708,8 +1708,8 @@ static esp_err_t RunBackup(void)
     {
         snprintf(ErrorDetail, sizeof(ErrorDetail), "%s",
                  Result == ESP_ERR_NOT_FOUND ? "No SD card." :
-                 Result == ESP_ERR_TIMEOUT ? "The SD card does not answer." :
-                 "Could not read the SD card.");
+                 Result == ESP_ERR_TIMEOUT ? "The SD card isn't responding." :
+                 "Couldn't read the SD card.");
         goto Cleanup;
     }
     Mounted = true;

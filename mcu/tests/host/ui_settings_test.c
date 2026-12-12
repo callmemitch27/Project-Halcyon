@@ -186,7 +186,7 @@ static void TestEverythingIsThere(void)
         assert(SettingPages[I].Count <= 5);
         for (unsigned J = 0; J < SettingPages[I].Count; ++J) {
             const SettingItem_t *Item = &SettingPages[I].Items[J];
-            assert(Item->Help && !!Item->Step != !!Item->Opens);
+            assert(Item->Help && !!Item->Step != !!Item->Opens && Item->Help[strlen(Item->Help) - 1] == '.');
             char Line[2][64] = {"", ""};
             sscanf(Item->Help, "%63[^\n]\n%63[^\n]", Line[0], Line[1]);
             assert(UiPaint_Width(Line[0], false) <= 144 && UiPaint_Width(Line[1], false) <= 144 && !strchr(Line[1], '\n'));

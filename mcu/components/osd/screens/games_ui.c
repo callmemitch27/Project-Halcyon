@@ -156,9 +156,9 @@ static const char *CardError(esp_err_t Error)
 {
     switch (Error) {
         case ESP_ERR_NOT_FOUND: return "No SD card.";
-        case ESP_ERR_TIMEOUT: return "The SD card does not answer.";
-        case ESP_ERR_NO_MEM: return G.Favourites ? "Too many favourites to show.\nRemove some stars in Games." : "Too many games here.\nSplit this folder up.";
-        default: return "Could not read the SD card.";
+        case ESP_ERR_TIMEOUT: return "The SD card isn't responding.";
+        case ESP_ERR_NO_MEM: return G.Favourites ? "Too many favourites.\nUnstar some in Games." : "Too many games here.\nSplit them into folders.";
+        default: return "Couldn't read the SD card.";
     }
 }
 static bool IsTop(void) { return G.Favourites || !Lib()->AtRoot || Lib()->AtRoot(); }
@@ -197,7 +197,7 @@ static void ViewResult(esp_err_t Error, size_t Count, size_t Selected)
     if (Error != ESP_OK && !G.Resetting) {
         /* The data source is back on the whole folder: fetch that. What was typed stays
          * in Find, so that the next key tries again. */
-        G.Note = Error == ESP_ERR_NO_MEM ? "Not enough memory." : "That did not work.";
+        G.Note = Error == ESP_ERR_NO_MEM ? "Not enough memory." : "Something went wrong.";
         G.Resetting = true;
         G.Shown.Filter = kRomFilterAll; G.Shown.Sort = kRomSortName; G.Shown.Query[0] = '\0';
         const esp_err_t Again = Worker()->BeginView(kRomFilterAll, kRomSortName, "", G.Selected);
@@ -223,7 +223,7 @@ void Games_ApplyView(void)
 static void StarResult(esp_err_t Error)
 {
     G.Saving = G.NamesAsked = false;
-    if (Error != ESP_OK) G.Note = "Could not save the star";
+    if (Error != ESP_OK) G.Note = "Couldn't save the star";
     LibraryCounts_Want();
 }
 void Games_ToggleStar(void)
@@ -381,7 +381,7 @@ static void GamesPaint(UiPaint_t *P)
     if (Blocked) UiPaint_Note(P, 30, Blocked);
     else if (G.State == kGamesError) UiPaint_Note(P, 30, G.Error);
     else if (G.State != kGamesList) { if (P->NowMs - G.ReadingMs >= kSayReadingMs) UiPaint_Note(P, 30, "Reading games..."); }
-    else if (!G.Count) UiPaint_Note(P, 30, G.Favourites ? "No favourites yet.\n\nTo add one, choose a game in\nGames, press Start and turn\nFavourite on." :
+    else if (!G.Count) UiPaint_Note(P, 30, G.Favourites ? "No favourites yet.\n\nPress Start on a game and\nturn Favourite on." :
                                            Games_ViewActive() ? "No games match." : G.Top ? "No games on the SD card." : "No games in this folder.");
     else if (ShowsCovers()) {
         PaintDetails(P);

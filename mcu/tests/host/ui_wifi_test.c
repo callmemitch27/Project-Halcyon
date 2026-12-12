@@ -89,17 +89,17 @@ static void CheckList(void)
     Status.Ready = true; Tick(); assert(Scans == 1); MUST_SHOW("Looking for networks..."); Picture("wifi-scanning");
     Found.Busy = false; Network("Harbour House", true, true); Network("Guest", false, true); Network("Office", true, false); Tick();
     MUST_SHOW("= Networks\n> Harbour House\n  Guest\n  (Office)\n  Other network...\n"); MUST_SHOW("[Se Scan]"); Picture("wifi-networks");
-    Press(kButton_Down); Press(kButton_Down); MUST_SHOW("Its security is not supported."); MUST_HIDE("[A Choose]"); Picture("wifi-unsupported"); Press(kButton_A); MUST_SHOW("= Networks");
+    Press(kButton_Down); Press(kButton_Down); MUST_SHOW("Security type not supported."); MUST_HIDE("[A Choose]"); Picture("wifi-unsupported"); Press(kButton_A); MUST_SHOW("= Networks");
     /* An open one joins at once. */
     Press(kButton_Up); Press(kButton_A); assert(Joins == 1 && !strcmp(JoinedName, "Guest") && !JoinedPassword[0]); MUST_SHOW("= Wi-Fi\nConnecting to\nGuest");
     /* Change network scans again; a full list scrolls. */
     Press(kButton_Down); Press(kButton_A); assert(Scans == 2); Found.Busy = false; while (Found.Count < WIFI_SCAN_MAX) Network("A rather long network name here 2", true, true); Tick();
     Press(kButton_Up); MUST_SHOW("> Other network..."); Picture("wifi-many"); Press(kButton_Select); assert(Scans == 3); Found.Busy = false;
     /* Failures, in the list's place. */
-    strcpy(Found.Error, "Could not scan. Wait a moment and try again."); Tick(); MUST_SHOW("Could not scan."); MUST_HIDE("Harbour"); Picture("wifi-scan-error"); Press(kButton_A); MUST_SHOW("= Networks"); Found.Error[0] = '\0';
-    ScanWorks = false; Press(kButton_Select); MUST_SHOW("Could not scan.\nTry again in a moment."); ScanWorks = true; Press(kButton_Select); Found.Busy = false; Tick(); MUST_SHOW("> Harbour House");
+    strcpy(Found.Error, "Couldn't scan. Wait a moment and try again."); Tick(); MUST_SHOW("Couldn't scan."); MUST_HIDE("Harbour"); Picture("wifi-scan-error"); Press(kButton_A); MUST_SHOW("= Networks"); Found.Error[0] = '\0';
+    ScanWorks = false; Press(kButton_Select); MUST_SHOW("Couldn't scan.\nTry again in a moment."); ScanWorks = true; Press(kButton_Select); Found.Busy = false; Tick(); MUST_SHOW("> Harbour House");
     /* Off while it is open. */
-    Status = (WifiFilesStatus){0}; strcpy(Status.Message, "It was not used for 10 minutes."); Tick(); MUST_SHOW("Wi-Fi is off.\nIt was not used for 10 minutes."); MUST_HIDE("Harbour"); Picture("wifi-idle");
+    Status = (WifiFilesStatus){0}; strcpy(Status.Message, "Idle for 10 minutes."); Tick(); MUST_SHOW("Wi-Fi is off.\nIdle for 10 minutes."); MUST_HIDE("Harbour"); Picture("wifi-idle");
     Press(kButton_B); MUST_SHOW("= Wi-Fi"); Press(kButton_B); assert(Here() == &Below);
 }
 
@@ -111,7 +111,7 @@ static void InPassword(void)
 static void CheckTyping(void)
 {
     InPassword(); Picture("wifi-password");
-    Press(kButton_Start); assert(!Joins); MUST_SHOW("8 or more"); Picture("wifi-short");
+    Press(kButton_Start); assert(!Joins); MUST_SHOW("at least 8"); Picture("wifi-short");
     TypeText("Ab3 "); MUST_SHOW("*** _"); TypeText("x"); MUST_SHOW("****x_"); Press(kButton_B); MUST_SHOW("*** _"); TypeText("~!zz"); Picture("wifi-typing");
     /* Still there after the menu was closed. */
     Open(&WifiUI); MUST_SHOW("= Password"); MUST_SHOW("*******z_"); MUST_SHOW("For Harbour House");
@@ -122,7 +122,7 @@ static void CheckTyping(void)
     InPassword(); TypeText("secret"); TurnWifi(false); Tick(); MUST_SHOW("= Wi-Fi\n"); for (unsigned I = 0; I < sizeof(W.Typed); ++I) assert(!W.Typed[I]);
     InPassword(); TypeText("secret"); Visible = false; Tick(); TurnWifi(false); Open(&WifiUI); MUST_SHOW("= Wi-Fi\n"); for (unsigned I = 0; I < sizeof(W.Typed); ++I) assert(!W.Typed[I]);
     /* 64 characters and no more; the last one shows at the end of the box. */
-    InPassword(); for (unsigned I = 0; I < 64; ++I) Press(kButton_A); MUST_HIDE("longest"); Press(kButton_A); MUST_SHOW("That is the longest it can be."); assert(strlen(W.Typed) == 64); Picture("wifi-longest");
+    InPassword(); for (unsigned I = 0; I < 64; ++I) Press(kButton_A); MUST_HIDE("maximum length"); Press(kButton_A); MUST_SHOW("That's the maximum length."); assert(strlen(W.Typed) == 64); Picture("wifi-longest");
     /* Every printable character can be typed, and Up and Down go round in each bank. */
     bool Can[127] = {0};
     for (unsigned B = 0; B < 3; ++B) for (unsigned I = 0; kBanks[B][I]; ++I) Can[(unsigned char)kBanks[B][I]] = true;
@@ -136,24 +136,24 @@ static void CheckTyping(void)
         Picture(B == 1 ? "wifi-capitals" : B == 2 ? "wifi-symbols" : "wifi-letters");
     }
     /* Another network: its name, then its password. */
-    InPassword(); Press(kButton_B); Press(kButton_Up); Press(kButton_A); MUST_SHOW("= Network name"); MUST_SHOW("[St Next]"); Press(kButton_Start); MUST_SHOW("Type the network's name first.");
+    InPassword(); Press(kButton_B); Press(kButton_Up); Press(kButton_A); MUST_SHOW("= Network name"); MUST_SHOW("[St Next]"); Press(kButton_Start); MUST_SHOW("Type the network name first.");
     TypeText("Attic"); MUST_SHOW("Attic_"); Picture("wifi-name"); Press(kButton_Start); MUST_SHOW("= Password"); MUST_SHOW("For Attic"); MUST_SHOW("[St Join]"); TypeText("12345678"); Press(kButton_Start); assert(Joins == 1 && !strcmp(JoinedName, "Attic"));
-    InPassword(); Press(kButton_B); Press(kButton_Up); Press(kButton_A); for (unsigned I = 0; I < 33; ++I) Press(kButton_A); assert(strlen(W.Typed) == 32); MUST_SHOW("longest");
+    InPassword(); Press(kButton_B); Press(kButton_Up); Press(kButton_A); for (unsigned I = 0; I < 33; ++I) Press(kButton_A); assert(strlen(W.Typed) == 32); MUST_SHOW("maximum length");
     TurnWifi(false); Tick(); Press(kButton_B);
 }
 
 static void CheckBackup(void)
 {
     B = (Backup_t){0}; Backups = 0; TurnWifi(false);
-    Open(&CartBackupUI); MUST_SHOW("= Cart backup\nCopies the cartridge's game\nand its save to the SD card.\n[A Start]\n[B Back]"); Picture("backup"); Press(kButton_B); assert(Here() == &Below && !Backups);
+    Open(&CartBackupUI); MUST_SHOW("= Cart backup\nCopies the cartridge's game\nand save to the SD card.\n[A Start]\n[B Back]"); Picture("backup"); Press(kButton_B); assert(Here() == &Below && !Backups);
     Open(&CartBackupUI); Press(kButton_A); assert(Backups == 1); MUST_SHOW("Starting\n0%"); MUST_SHOW("[Please wait]");
     CartBackupUI_SetProgress(40, "Reading the game"); Tick(); MUST_SHOW("Reading the game\n40%"); Picture("backup-busy");
     Press(kButton_B); Press(kButton_Left); Press(kButton_Right); Press(kButton_A); assert(Here() == &CartBackupUI && Backups == 1 && CartBackupUI_IsRunning());
     /* It goes on with the menu closed. */
     Open(&CartBackupUI); MUST_SHOW("40%");
     CartBackupUI_SetComplete("/sdcard/Cartridge/CASTLE QUEST WITH A LONG NAME (2).gb"); Tick(); MUST_SHOW("Saved to the SD card:\nCASTLE QUEST WITH A LONG NAME (2).gb"); MUST_SHOW("[A Back up again]"); Picture("backup-done");
-    Press(kButton_A); assert(Backups == 2); CartBackupUI_SetError("No SD card."); Tick(); MUST_SHOW("The backup did not work.\nNo SD card."); MUST_SHOW("[A Try again]"); Picture("backup-failed");
-    BackupResult = ESP_ERR_INVALID_STATE; Press(kButton_A); assert(Backups == 3); MUST_SHOW("did not work"); BackupResult = ESP_OK;
+    Press(kButton_A); assert(Backups == 2); CartBackupUI_SetError("No SD card."); Tick(); MUST_SHOW("Backup failed.\nNo SD card."); MUST_SHOW("[A Try again]"); Picture("backup-failed");
+    BackupResult = ESP_ERR_INVALID_STATE; Press(kButton_A); assert(Backups == 3); MUST_SHOW("Backup failed"); BackupResult = ESP_OK;
     Usb = true; Tick(); MUST_SHOW("USB transfers are on."); Press(kButton_A); assert(Backups == 3); Usb = false;
     TurnWifi(true); Tick(); MUST_SHOW("Wi-Fi is on.\nTurn it off to back up."); MUST_HIDE("[A"); Picture("backup-blocked"); Press(kButton_A); assert(Backups == 3); TurnWifi(false); Press(kButton_B); assert(Here() == &Below);
 }

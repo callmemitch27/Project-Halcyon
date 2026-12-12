@@ -24,10 +24,10 @@ static const char *CheatReason(esp_err_t Error)
     if (RomBrowserUI_Blocked()) return RomBrowserUI_Blocked();
     switch (Error) {
         case ESP_ERR_NOT_FOUND: return "No cheats for this game.";
-        case ESP_ERR_INVALID_STATE: return "These cheats clash.\nTurn another one off first.";
+        case ESP_ERR_INVALID_STATE: return "This clashes with another\ncheat. Turn that off first.";
         case ESP_ERR_INVALID_CRC: return "These cheats are for\nanother version of the game.";
         case ESP_ERR_INVALID_SIZE: return "Too many cheats are on, or\nthe cheat file is damaged.";
-        default: return "Could not read or save\nthe cheats.";
+        default: return "Couldn't read or save\nthe cheats.";
     }
 }
 static void AskCheats(RomBrowserAction_t Action, size_t Index)
@@ -103,7 +103,7 @@ static void CheatsPaint(UiPaint_t *P)
     else {
         char Text[64];
         for (unsigned I = 0; I < CHEAT_ROWS && K.View.First + I < K.View.Count; ++I) PaintCheat(P, I);
-        const int At = snprintf(Text, sizeof(Text), "%u on, from the next start\n", K.View.Enabled);
+        const int At = snprintf(Text, sizeof(Text), "%u on. Applies at next start.\n", K.View.Enabled);
         if (K.View.Selected) snprintf(Text + At, sizeof(Text) - (size_t)At, "Cheat %u of %u", K.View.Selected, K.View.Count - 1);
         else snprintf(Text + At, sizeof(Text) - (size_t)At, "%u cheats", K.View.Count - 1);
         UiPaint_Note(P, 107, Text);

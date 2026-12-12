@@ -13,13 +13,13 @@ bool StatesUI_Busy(const NativeStateView *V) { return V->Phase >= kStateUIWaitin
 const char *StatesUI_Blocked(const NativeStateView *V)
 {
     if (!V->Supported) return "No save states for this game.";
-    return V->Available ? NULL : "Save states can't be used\nright now.";
+    return V->Available ? NULL : "Save states aren't available\nright now.";
 }
 const char *StatesUI_Progress(const NativeStateView *V, char Text[64])
 {
     const char *Form = NULL;
     switch (V->Phase) {
-        case kStateUIWaiting: return "Waiting for the game's save" UI_ELLIPSIS;
+        case kStateUIWaiting: return "Waiting for the game to save" UI_ELLIPSIS;
         case kStateUISaving: Form = "Saving to %s" UI_ELLIPSIS; break;
         case kStateUILoading: Form = "Loading %s" UI_ELLIPSIS; break;
         case kStateUISaved: Form = "Saved to %s."; break;
@@ -62,10 +62,10 @@ static void Paint(UiPaint_t *P)
     const unsigned Slot = Slots.Selected + 1;
     const char *Blocked = StatesUI_Blocked(&V), *Progress = Busy || Acted ? StatesUI_Progress(&V, Text) : NULL;
     const char *Note = Progress ? Progress : Blocked ? Blocked
-        : !Load && Slot == kNativeStateAutoSlot ? "Saved by itself when you quit\nor change game."
-        : !Load ? (Holds(&V, Slot) ? "Replaces the state in this slot." : NULL)
+        : !Load && Slot == kNativeStateAutoSlot ? "Made when you quit or\nswitch game."
+        : !Load ? (Holds(&V, Slot) ? "Overwrites this slot." : NULL)
         : !Holds(&V, Slot) ? "This slot is empty."
-        : Slot == kNativeStateAutoSlot ? "Where you last quit. Newer game\nsaves will be kept separately." : "Newer game saves will be\nkept separately.";
+        : Slot == kNativeStateAutoSlot ? "Where you last quit. Your\ncurrent save is backed up." : "Your current save is\nbacked up first.";
     const UiHint_t Hints[] = {{"A", Load ? "Load" : "Save"}, {"B", "Back"}}, Wait[] = {{NULL, "Please wait"}};
     UiPaint_Title(P, Load ? "Load state" : "Save state", false);
     UiPaint_List(P, kGlassListY, kGlassRowH, kNativeStateSlots, kNativeStateSlots, Slots.Selected, Slots.SinceMs, GetSlot);

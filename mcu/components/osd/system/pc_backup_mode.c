@@ -80,7 +80,7 @@ const char *PCBackupMode_Blocked(void)
 {
     if (Unavailable && Unavailable()) return Unavailable();
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES
-    if (WifiFilesUI_IsBusy()) return "Turn Wi-Fi off to use\nUSB transfers";
+    if (WifiFilesUI_IsBusy()) return "Turn Wi-Fi off to use\nUSB transfers.";
 #endif
     return NULL;
 }

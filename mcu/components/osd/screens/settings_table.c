@@ -62,8 +62,8 @@ static unsigned BrightnessLevel(unsigned *Max)
     return Level;
 }
 static const char *BrightnessBlocked(void) { return Brightness_IsOverridden() ? "Power save mode is on.\nReplace the batteries." : NULL; }
-static const char *PaletteBlocked(void) { return Style_IsGBCMode() ? "Only for Game Boy games" : NULL; }
-static const char *TemperatureBlocked(void) { return Style_IsGBCMode() ? NULL : "Not for Game Boy games"; }
+static const char *PaletteBlocked(void) { return Style_IsGBCMode() ? "Only for Game Boy games." : NULL; }
+static const char *TemperatureBlocked(void) { return Style_IsGBCMode() ? NULL : "Not for Game Boy games."; }
 
 static bool ShortcutsOn(void)
 {
@@ -75,36 +75,36 @@ static const char *ShortcutsValue(void) { return ShortcutsOn() ? "On" : "Off"; }
 static void ShortcutsStep(int Direction) { (void)Direction; NativeStateUI_SetShortcuts(!ShortcutsOn()); }
 
 static const SettingItem_t Screen[] = {
-    {"Frame blend", "Mixes frames, as the slow\nscreen of a Game Boy did", FrameBlend_Value, FrameBlend_Step},
-    {"Streaming colour", "Colours of the picture\nsent over USB", ColorCorrectUSB_Value, ColorCorrectUSB_Step},
-    {"Transitions", "Opening and closing\nthe menu", ScreenTransitCtl_Value, ScreenTransitCtl_Step},
-    {"Lynx/SMS screen", "Original shape, or fill the\nwhole screen", LynxStretch_Value, LynxStretch_Step},
-    {"Low battery icon", "While playing, when the\nbattery is low", LowBattIconCtl_Value, LowBattIconCtl_Step},
+    {"Frame blend", "Blends frames, like an\noriginal Game Boy screen.", FrameBlend_Value, FrameBlend_Step},
+    {"Streaming colour", "Colours of the USB video.", ColorCorrectUSB_Value, ColorCorrectUSB_Step},
+    {"Transitions", "How the menu opens\nand closes.", ScreenTransitCtl_Value, ScreenTransitCtl_Step},
+    {"Lynx/SMS screen", "Original shape, or stretched\nto fill the screen.", LynxStretch_Value, LynxStretch_Step},
+    {"Low battery icon", "Shown during games when\nthe battery is low.", LowBattIconCtl_Value, LowBattIconCtl_Step},
 };
 static const SettingItem_t Sound[] = {
-    {"Brightness", "In a game: hold Menu and\npress Left or Right", NULL, Brightness_Step, BrightnessLevel, BrightnessBlocked},
-    {"Silent mode", "Turns the speaker off", SilentMode_Value, SilentMode_Step},
+    {"Brightness", "In a game, use\nMenu + Left/Right.", NULL, Brightness_Step, BrightnessLevel, BrightnessBlocked},
+    {"Silent mode", "Turns the speaker off.", SilentMode_Value, SilentMode_Step},
 };
 static const SettingItem_t Controls[] = {
-    {"Diagonals", "Ignore them if a game\nreads them by mistake", DPadCtl_Value, DPadCtl_Step},
-    {"Save state shortcuts", "Menu + Select saves,\nMenu + Start loads", ShortcutsValue, ShortcutsStep},
-    {"Button shortcuts", "What Menu does together\nwith other buttons", .Opens = &InfoUI_Shortcuts},
+    {"Diagonals", "Choose Ignore if a game picks\nup diagonals by accident.", DPadCtl_Value, DPadCtl_Step},
+    {"Save state shortcuts", "Menu + Select saves.\nMenu + Start loads.", ShortcutsValue, ShortcutsStep},
+    {"Button shortcuts", "All the Menu button shortcuts.", .Opens = &InfoUI_Shortcuts},
 };
 static const SettingItem_t Colours[] = {
-    {"Menu theme", "The colours of this menu", MenuThemeCtl_Value, MenuThemeCtl_Step},
-    {"Game Boy palette", "Colours for Game Boy games", PaletteUI_CurrentName, .Blocked = PaletteBlocked, .Opens = &PaletteUI},
-    {"Colour temperature", "A warmer picture in\ncolour games", GBCColorTemp_Value, GBCColorTemp_Step, .Blocked = TemperatureBlocked},
+    {"Menu theme", "Colours of the menu.", MenuThemeCtl_Value, MenuThemeCtl_Step},
+    {"Game Boy palette", "Colours for Game Boy games.", PaletteUI_CurrentName, .Blocked = PaletteBlocked, .Opens = &PaletteUI},
+    {"Colour temperature", "Makes colour games warmer.", GBCColorTemp_Value, GBCColorTemp_Step, .Blocked = TemperatureBlocked},
 };
 static const SettingItem_t Library[] = {
-    {"Game list", "Covers beside the list,\nor names only", GameList_Value, GameList_Step},
-    {"Start-up", "What turning on shows.\nA cartridge plays first.", StartUp_Value, StartUp_Step},
+    {"Game list", "Show covers, or just names.", GameList_Value, GameList_Step},
+    {"Start-up", "What opens at power-on. Home\nopens even with a cartridge.", StartUp_Value, StartUp_Step},
 };
 static const SettingItem_t Connections[] = {
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES
-    {"Wi-Fi", "Copy games from a browser", .Opens = &WifiUI},
+    {"Wi-Fi", "Manage the SD card from a\nbrowser or Halcyon Installer.", .Opens = &WifiUI},
 #endif
-    {"USB transfers", "Copy files with the\nChroMagician app", PCBackupMode_Value, PCBackupMode_Step, .Blocked = PCBackupMode_Blocked},
-    {"Player number", "Names the USB video, for\nstreaming several at once", PlayerNum_Value, PlayerNum_Step},
+    {"USB transfers", "Lets Halcyon Installer use\nthe SD card over USB.", PCBackupMode_Value, PCBackupMode_Step, .Blocked = PCBackupMode_Blocked},
+    {"Player number", "Names this Chromatic's USB\nvideo if you stream several.", PlayerNum_Value, PlayerNum_Step},
 };
 
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES

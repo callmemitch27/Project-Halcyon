@@ -32,7 +32,7 @@ static const char *Why(unsigned Row)
 {
     NativeStateView V;
     if (Row == kRowSpeed) return FastForwardUI_Available() ? NULL : "Only for Game Boy and\nGame Boy Color games.";
-    if (Row == kRowQuit) return RomBrowserUI_CanQuit() ? NULL : "Not on this system. Start\nanother game from Games.";
+    if (Row == kRowQuit) return RomBrowserUI_CanQuit() ? NULL : "Quit isn't available on this\nsystem. Use Games to switch.";
     if (Row != kRowSave && Row != kRowLoad) return NULL;
     NativeStateUI_ReadView(&V);
     return StatesUI_Blocked(&V);
@@ -41,10 +41,10 @@ static const char *Help(unsigned Row)
 {
     switch (Row) {
         case kRowSpeed:
-            if (NotKept) return "Could not be remembered.";
-            return FastForwardUI_Mode() == kSpeedOn ? "Until you quit the game." : FastForwardUI_Mode() == kSpeedAlways ? "On each time you play\nthis game." : NULL;
-        case kRowCheats: return "Changes apply the next time\nthe game starts.";
-        case kRowQuit: return AskQuit ? "Press A again to quit." : "Saves the game first.";
+            if (NotKept) return "Couldn't save this setting.";
+            return FastForwardUI_Mode() == kSpeedOn ? "On until you quit." : FastForwardUI_Mode() == kSpeedAlways ? "Always on for this game." : NULL;
+        case kRowCheats: return "Changes apply when the\ngame next starts.";
+        case kRowQuit: return AskQuit ? "Press A again to quit." : "Makes an auto save first.";
         default: return NULL;
     }
 }

@@ -60,11 +60,11 @@ int main(void){
  Wait=true;assert(Request(true,1));Step();assert(Loads==1 && View.Phase==kStateUILoaded);
  /* A save that could not reach the SD card is reported, but the state is usable. */
  Wait=false;SdFailed=true;assert(Request(false,1));Step();
- assert(Saves==2 && View.Phase==kStateUIError && View.Valid && strstr(View.Message,"not on"));
+ assert(Saves==2 && View.Phase==kStateUIError && View.Valid && strstr(View.Message,"not to"));
  SdFailed=false;
  /* A damaged SD file is named as such. */
  Result=ESP_ERR_INVALID_CRC;assert(Request(true,1));Step();assert(Loads==2 && strstr(View.Message,"damaged"));
- Result=ESP_ERR_NOT_FOUND;assert(Request(true,1));Step();assert(Loads==3 && !strcmp(View.Message,"No state available"));
+ Result=ESP_ERR_NOT_FOUND;assert(Request(true,1));Step();assert(Loads==3 && !strcmp(View.Message,"No save state here."));
  Result=ESP_OK;Saves=1;Loads=1;Wait=true;
  Result=ESP_ERR_TIMEOUT;assert(Request(true,1));Step();assert(View.Phase==kStateUIError && View.Valid);
  Result=ESP_OK;assert(Request(true,1));++Game;Step();assert(Loads==2); /* Previous timeout counted, stale session not executed. */
@@ -103,7 +103,7 @@ int main(void){
  assert(Request(true,2));Step();assert(LastSlot==2 && StoredSlot==2);
  Mask=1;Refresh();assert(!View.Valid && View.ValidMask==1); /* slot 2's file went missing */
  portENTER_CRITICAL(&Lock);ShortcutEvent=2;ShortcutSession=Session;portEXIT_CRITICAL(&Lock);
- L0=Loads;Step();assert(Loads==L0 && View.Phase==kStateUIError && !strcmp(View.Message,"Slot 2 is empty"));
+ L0=Loads;Step();assert(Loads==L0 && View.Phase==kStateUIError && !strcmp(View.Message,"Slot 2 is empty."));
  assert(NativeStateControl_Init()==ESP_OK && View.Slot==2);
  StoredSlot=9;assert(NativeStateControl_Init()==ESP_OK && View.Slot==1);
  HasStoredSlot=false;assert(NativeStateControl_Init()==ESP_OK && View.Slot==1);

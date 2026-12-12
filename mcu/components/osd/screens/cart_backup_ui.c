@@ -60,12 +60,12 @@ static void BackupPaint(UiPaint_t *P)
     const UiHint_t Hints[] = {{"A", Now.State == kBackupIdle ? "Start" : Now.State == kBackupDone ? "Back up again" : "Try again"}, Back};
     UiPaint_Title(P, "Cart backup", false);
     if (Why) UiPaint_Note(P, 30, Why);
-    else if (Now.State == kBackupIdle) UiPaint_Note(P, 30, "Copies the cartridge's game\nand its save to the SD card.");
+    else if (Now.State == kBackupIdle) UiPaint_Note(P, 30, "Copies the cartridge's game\nand save to the SD card.");
     else if (Now.State == kBackupRunning) {
         UiPaint_Note(P, 44, Now.Detail);
         UiPaint_Progress(P, 62, Now.Percent);
     } else {
-        UiPaint_Note(P, 30, Now.State == kBackupDone ? "Saved to the SD card:" : "The backup did not work.");
+        UiPaint_Note(P, 30, Now.State == kBackupDone ? "Saved to the SD card:" : "Backup failed.");
         if (Now.State == kBackupDone) UiPaint_Scroll(P, 8, 44, 144, Now.Detail, true, P->Text, P->OpenedMs);
         else UiPaint_Note(P, 44, Now.Detail);
     }

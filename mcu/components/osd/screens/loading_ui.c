@@ -45,10 +45,10 @@ void RomBrowserUI_SetError(esp_err_t Error)
 {
     char Text[64];
     switch (Error) {
-        case ESP_ERR_NOT_FOUND: RomBrowserUI_SetErrorText("This game is not\non the SD card."); break;
+        case ESP_ERR_NOT_FOUND: RomBrowserUI_SetErrorText("This game isn't on\nthe SD card."); break;
         case ESP_ERR_NO_MEM: RomBrowserUI_SetErrorText("Not enough memory."); break;
-        case ESP_ERR_TIMEOUT: RomBrowserUI_SetErrorText("The SD card does not answer."); break;
-        case ESP_ERR_NOT_SUPPORTED: RomBrowserUI_SetErrorText("This game does not work\non the Chromatic yet."); break;
+        case ESP_ERR_TIMEOUT: RomBrowserUI_SetErrorText("The SD card isn't responding."); break;
+        case ESP_ERR_NOT_SUPPORTED: RomBrowserUI_SetErrorText("This game isn't\nsupported yet."); break;
         default:
             snprintf(Text, sizeof(Text), "Something went wrong.\n%s", esp_err_to_name(Error));
             RomBrowserUI_SetErrorText(Text);
@@ -60,7 +60,7 @@ void RomBrowserUI_SetError(esp_err_t Error)
 static bool Quit(void) { return L.Action == kRomActionStop; }
 static void Failed(esp_err_t Error)
 {
-    if (Quit()) RomBrowserUI_SetErrorText("Could not close the game.");
+    if (Quit()) RomBrowserUI_SetErrorText("Couldn't close the game.");
     else if (Error == ESP_ERR_INVALID_STATE) RomBrowserUI_SetErrorText("Another game is still loading.\nTry again in a moment.");
     else RomBrowserUI_SetError(Error);
 }
@@ -104,7 +104,7 @@ static void LoadingPaint(UiPaint_t *P)
     const unsigned Progress = L.Progress;
     memcpy(Error, L.Error, sizeof(Error));
     portEXIT_CRITICAL(&Lock);
-    UiPaint_Title(P, Quit() ? "Quit game" : Failure ? "Could not load" : "Loading", false);
+    UiPaint_Title(P, Quit() ? "Quit game" : Failure ? "Couldn't load" : "Loading", false);
     UiPaint_Scroll(P, Failure || Quit() ? 8 : 12, Failure ? 26 : 44, 136, L.Title, true, P->Text, P->OpenedMs);
     if (Failure) UiPaint_Note(P, 42, Error);
     else if (Quit()) UiPaint_Note(P, 60, "Saving and closing...");

@@ -56,7 +56,7 @@ static void WifiTick(void)
     W.Status = Now();
     if (W.Page == kTyping && !W.Status.Busy) GoHome();
     if (W.Page != kList || !W.Status.Ready) return;
-    if (W.WantScan && RequestScan) { W.WantScan = false; if (!RequestScan()) W.Error = "Could not scan.\nTry again in a moment."; }
+    if (W.WantScan && RequestScan) { W.WantScan = false; if (!RequestScan()) W.Error = "Couldn't scan.\nTry again in a moment."; }
     if (GetScan) GetScan(&W.Scan);
     if (W.List.Selected > W.Scan.Count) UiList_Select(&W.List, 0);
 }
@@ -119,7 +119,7 @@ static void PaintList(UiPaint_t *P)
         if (Rest) UiPaint_Note(P, 41, Rest);
     } else {
         UiPaint_List(P, kUiListY, kUiRowH, kNetworks, W.Scan.Count + 1, W.List.Selected, W.List.SinceMs, GetNetwork);
-        if (!Usable()) UiPaint_Note(P, kNetworkNoteY, "Its security is not supported.");
+        if (!Usable()) UiPaint_Note(P, kNetworkNoteY, "Security type not supported.");
     }
     if (Usable()) H[N++] = (UiHint_t){"A", "Choose"};
     H[N++] = (UiHint_t){"B", "Back"};
@@ -142,7 +142,7 @@ static void PaintTyping(UiPaint_t *P)
         UiPaint_Key(P, kUiKeysX + (int)(I % kPerRow) * kUiKeyW, kUiKeysY + (int)(I / kPerRow) * kUiKeyH, kUiKeyW, Key[0] == ' ' ? "SP" : Key, I == W.Key, P->Text);
     }
     snprintf(Text, sizeof(Text), "For %s", W.Name);
-    UiPaint_Note(P, kKeysNoteY, W.Error ? W.Error : W.TypingName ? "The name, as the router has it" : Text);
+    UiPaint_Note(P, kKeysNoteY, W.Error ? W.Error : W.TypingName ? "Exactly as on your router." : Text);
     UiPaint_Hints(P, Hints, 4);
 }
 static void WifiPaint(UiPaint_t *P)
@@ -173,18 +173,18 @@ static void ListButtons(Button_t B)
         W.Secure = E->Secure;
         if (E->Secure) Type(false);
         else if (Join && Join(W.Name, "")) GoHome();
-        else W.Error = "Could not join.\nTry again.";
+        else W.Error = "Couldn't join.\nTry again.";
     }
 }
 static void Done(void)
 {
     if (W.TypingName) {
-        if (!W.Typed[0]) { W.Error = "Type the network's name first."; return; }
+        if (!W.Typed[0]) { W.Error = "Type the network name first."; return; }
         snprintf(W.Name, sizeof(W.Name), "%.*s", kNameMax, W.Typed);
         W.Secure = false;   /* unknown: no password may be right */
         Type(false);
     } else if ((W.Typed[0] || !W.Secure) && Join && Join(W.Name, W.Typed)) GoHome();
-    else W.Error = "8 or more characters, please.";
+    else W.Error = "Use at least 8 characters.";
 }
 static void TypingButtons(Button_t B)
 {
@@ -201,7 +201,7 @@ static void TypingButtons(Button_t B)
         case kButton_Start: Done(); break;
         case kButton_A:
             if (Length < (W.TypingName ? kNameMax : kPasswordMax)) W.Typed[Length] = kBanks[W.Bank][W.Key];
-            else W.Error = "That is the longest it can be.";
+            else W.Error = "That's the maximum length.";
             break;
         default: break;
     }

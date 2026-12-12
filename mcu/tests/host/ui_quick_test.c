@@ -95,24 +95,24 @@ static void TestMenu(void)
     Press(kButton_B); assert(Resumes == 2);
     Press(kButton_Right); assert(Here() == &Games); Press(kButton_Left); assert(Here() == &QuickMenuUI);
     Press(kButton_Left); assert(Here() == &Settings);
-    GoTo(kCheats); Says("next time"); Press(kButton_A); assert(CheatOpens == 1 && Here() == &Cheats); Press(kButton_B); assert(Here() == &QuickMenuUI);
+    GoTo(kCheats); Says("next starts"); Press(kButton_A); assert(CheatOpens == 1 && Here() == &Cheats); Press(kButton_B); assert(Here() == &QuickMenuUI);
     /* Speed: Off, On, Always and round again; nothing else in the menu changes it. */
     GoTo(kSpeed); assert(!strcmp(RowOf(&QuickMenuUI, kSpeed).Value, "Off"));
-    Press(kButton_A); assert(Speed == kSpeedOn && !strcmp(RowOf(&QuickMenuUI, kSpeed).Value, "On")); Says("Until you quit"); Picture("quick-speed");
-    Press(kButton_A); assert(Speed == kSpeedAlways && !strcmp(RowOf(&QuickMenuUI, kSpeed).Value, "Always")); Says("each time"); Picture("quick-speed-always");
+    Press(kButton_A); assert(Speed == kSpeedOn && !strcmp(RowOf(&QuickMenuUI, kSpeed).Value, "On")); Says("On until you quit"); Picture("quick-speed");
+    Press(kButton_A); assert(Speed == kSpeedAlways && !strcmp(RowOf(&QuickMenuUI, kSpeed).Value, "Always")); Says("Always on"); Picture("quick-speed-always");
     Press(kButton_Up); Press(kButton_A); Reopen(); Press(kButton_Right); Press(kButton_Left); Reopen(); Press(kButton_Left); GoTo(kSave); Press(kButton_A); assert(Speed == kSpeedAlways);
     GoTo(kSpeed); Press(kButton_A); assert(Speed == kSpeedOff);
-    KeepWorks = false; Press(kButton_A); Press(kButton_A); assert(!strcmp(RowOf(&QuickMenuUI, kSpeed).Value, "Off")); Says("Could not be remembered."); Picture("quick-speed-failed");
+    KeepWorks = false; Press(kButton_A); Press(kButton_A); assert(!strcmp(RowOf(&QuickMenuUI, kSpeed).Value, "Off")); Says("Couldn't save this setting."); Picture("quick-speed-failed");
     Press(kButton_Down); Press(kButton_Up); assert(!strstr(Note, "Could not")); KeepWorks = true; Speed = kSpeedOff;
     FastCore = false; GoTo(kSpeed); assert(RowOf(&QuickMenuUI, kSpeed).Disabled); Says("Game Boy"); Press(kButton_A); assert(Speed == kSpeedOff && Here() == &QuickMenuUI); FastCore = true;
     /* Quit asks once, and moving away forgets it. */
-    GoTo(kQuit); Says("Saves the game"); Press(kButton_A); assert(!Quits && !strcmp(RowOf(&QuickMenuUI, kQuit).Name, "Quit game?")); Says("again"); Picture("quick-quit");
+    GoTo(kQuit); Says("auto save first"); Press(kButton_A); assert(!Quits && !strcmp(RowOf(&QuickMenuUI, kQuit).Name, "Quit game?")); Says("again"); Picture("quick-quit");
     Press(kButton_Up); Press(kButton_Down); Press(kButton_A); assert(!Quits); Reopen();
     assert(!strcmp(RowOf(&QuickMenuUI, kQuit).Name, "Quit game"));
     Press(kButton_Up); Press(kButton_A); Press(kButton_A); assert(Quits == 1 && Here() == &LoadingStub);
     /* It could not be closed: back here, asking afresh. */
     Press(kButton_B); assert(Here() == &QuickMenuUI && !strcmp(RowOf(&QuickMenuUI, kQuit).Name, "Quit game"));
-    CanQuit = false; GoTo(kQuit); assert(RowOf(&QuickMenuUI, kQuit).Disabled); Says("another game"); Picture("quick-no-quit"); Press(kButton_A); Press(kButton_A); assert(Quits == 1); CanQuit = true;
+    CanQuit = false; GoTo(kQuit); assert(RowOf(&QuickMenuUI, kQuit).Disabled); Says("Use Games to switch"); Picture("quick-no-quit"); Press(kButton_A); Press(kButton_A); assert(Quits == 1); CanQuit = true;
     /* No save states here. */
     View.Supported = false; GoTo(kSave); assert(RowOf(&QuickMenuUI, kSave).Disabled && RowOf(&QuickMenuUI, kLoad).Disabled); Says("this game"); Press(kButton_A); assert(Here() == &QuickMenuUI);
     View.Supported = true; View.Available = false; GoTo(kLoad); Says("right now"); Press(kButton_A); assert(Here() == &QuickMenuUI); View.Available = true;
@@ -124,11 +124,11 @@ static void TestStates(void)
 {
     /* A, A saves to the slot used last. */
     View.Slot = 2; View.ValidMask = 1 << 1; GoTo(kSave); Press(kButton_A);
-    assert(Here() == &StatesUI_Save && IsGlass() && !strcmp(Title, "Save state")); Says("Replaces"); Picture("save");
+    assert(Here() == &StatesUI_Save && IsGlass() && !strcmp(Title, "Save state")); Says("Overwrites"); Picture("save");
     assert(!strcmp(RowOf(Here(), 0).Value, "Empty") && !strcmp(RowOf(Here(), 1).Value, "Saved"));
-    Press(kButton_Up); assert(!strstr(Note, "Replaces")); 
+    Press(kButton_Up); assert(!strstr(Note, "Overwrites")); 
     /* The automatic one is listed, but only quitting writes it. */
-    Press(kButton_Up); assert(!strcmp(RowOf(Here(), 2).Name, "Auto save") && RowOf(Here(), 2).Disabled); Says("by itself"); Picture("save-auto");
+    Press(kButton_Up); assert(!strcmp(RowOf(Here(), 2).Name, "Auto save") && RowOf(Here(), 2).Disabled); Says("Made when you quit"); Picture("save-auto");
     Asks = 0; Press(kButton_A); assert(!Asks); Press(kButton_Up);
     Asks = 0; Press(kButton_A); assert(Asks == 1 && Asked == 0 && AskedSlot == 2); Says("Saving to slot 2"); Picture("save-busy");
     /* Nothing is taken until it is done. */
@@ -142,8 +142,8 @@ static void TestStates(void)
     View.Phase = kStateUIWaiting; Tick(); Says("Waiting");
     View.Phase = kStateUISaved; Tick(); Says("Saved to slot 2"); Picture("save-done");
     Press(kButton_Up); assert(!strstr(Note, "Saved to"));
-    View.Phase = kStateUIError; strcpy(View.Message, "State file on SD\ncard is damaged");
-    Press(kButton_A); View.Phase = kStateUIError; Tick(); Says("State file on SD\ncard is damaged");
+    View.Phase = kStateUIError; strcpy(View.Message, "The save state\nis damaged.");
+    Press(kButton_A); View.Phase = kStateUIError; Tick(); Says("The save state\nis damaged.");
     Press(kButton_B); assert(Here() == &QuickMenuUI);
     /* The same holds in the quick menu, while the automatic one loads after Continue. */
     View.Phase = kStateUILoading; View.OpSlot = 3; Tick(); Says("Loading auto save");
@@ -152,7 +152,7 @@ static void TestStates(void)
     /* Load starts on the automatic one when it holds a state, else on the one used last. */
     View.ValidMask = 5; GoTo(kLoad); Press(kButton_A); assert(Here() == &StatesUI_Load && IsGlass()); Says("last quit"); Picture("load");
     assert(!strcmp(RowOf(Here(), 2).Name, "Auto save") && !RowOf(Here(), 2).Disabled); Asks = 0; Press(kButton_A); assert(Asks == 1 && Asked == 1 && AskedSlot == 3);
-    View.Phase = kStateUIIdle; View.ValidMask = 1; View.Slot = 1; GoTo(kLoad); Press(kButton_A); Says("kept separately");
+    View.Phase = kStateUIIdle; View.ValidMask = 1; View.Slot = 1; GoTo(kLoad); Press(kButton_A); Says("backed up");
     Press(kButton_Down); assert(RowOf(Here(), 1).Disabled); Says("empty"); Asks = 0; Press(kButton_A); assert(!Asks);
     Press(kButton_Up); Press(kButton_A); assert(Asks == 1 && AskedSlot == 1);
     View.Phase = kStateUILoaded; View.Closing = true; Tick(); Says("Loaded slot 1"); Picture("load-done");
@@ -175,8 +175,8 @@ static void TestShortcut(void)
     View.Phase = kStateUISaved; View.Closing = true; Tick(); Says("Saved to slot 1"); Picture("shortcut-done");
     Visible = false; Tick(); View.Closing = false; Visible = true; Tick(); assert(Here() == &QuickMenuUI);
     /* Something to read: it stays until B. */
-    Visible = false; Tick(); OpenRequest = true; View.Phase = kStateUIError; strcpy(View.Message, "Slot 2 is empty"); Visible = true; Tick();
-    assert(Here() == &StatesUI_Result); Says("Slot 2 is empty"); Picture("shortcut-error");
+    Visible = false; Tick(); OpenRequest = true; View.Phase = kStateUIError; strcpy(View.Message, "Slot 2 is empty."); Visible = true; Tick();
+    assert(Here() == &StatesUI_Result); Says("Slot 2 is empty."); Picture("shortcut-error");
     Press(kButton_Right); assert(Here() == &StatesUI_Result); Press(kButton_B); assert(Here() == &QuickMenuUI && !strstr(Note, "empty"));
     /* Also from another screen of the open menu. */
     Press(kButton_Right); assert(Here() == &Games); OpenRequest = true; View.Phase = kStateUILoading; Tick(); assert(Here() == &StatesUI_Result);
