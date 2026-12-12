@@ -57,3 +57,5 @@ void UiPaint_Image(UiPaint_t *P, int X, int Y, const lv_img_dsc_t *Image, uint32
  * left out. */
 void UiPaint_Sprite(UiPaint_t *P, int X, int Y, const lv_img_dsc_t *Image);
 int UiPaint_Width(const char *Text, bool Bold);
+/* Breaks Text at a space so that the first line fits in W. Returns the rest, or NULL. */
+const char *UiPaint_Break(const char *Text, int W, bool Bold, char *First, size_t Size);

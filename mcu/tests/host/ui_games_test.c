@@ -13,6 +13,7 @@
 #include "wifi_files_ui.h"
 
 #include "../../components/osd/screens/loading_ui.c"
+#include "../../components/osd/screens/cheats_ui.c"
 
 /* ---- The rest of the menu ---- */
 static bool Visible, Usb, Wifi, Playing, ListOnly;
@@ -61,6 +62,7 @@ static void Tick(void)
 static void Wait(unsigned Ms) { for (; Ms >= 20; Ms -= 20) Tick(); }
 static void Press(Button_t B) { assert(Nav.fnOnButton(B, kButtonState_Pressed, NULL) == kOSD_Result_Ok); Tick(); }
 static void Reopen(void) { Visible = false; Tick(); Visible = true; ++Opened; Tick(); }
+static void Hold(uint16_t Bits, unsigned Ms) { HeldBits = Bits; Wait(Ms); HeldBits = 0; Tick(); }
 static void Answer(esp_err_t Error) { assert(Job.Waiting); Job.Waiting = false; Result = (RomBrowserJobResult_t){.Action = Job.Action, .Error = Error}; Ready = true; Tick(); }
 static void Picture(const char *Name) { char All[64]; snprintf(All, sizeof(All), "%u-%s", MenuTheme_Get(), Name); HostPicture(All); }
 static const UiScreen_t *Here(void) { return UiNav_Current(); }
@@ -133,6 +135,79 @@ static void CheckQuit(void)
     Answer(ESP_OK); Tick(); assert(Here() == &Home);
 }
 
+/* A pack of 12 cheats plus "Disable all", as the real one answers. */
+static bool CheatOn[13];
+static void AnswerCheats(void)
+{
+    assert(Job.Waiting);
+    Job.Waiting = false; Ready = true;
+    Result = (RomBrowserJobResult_t){.Action = Job.Action};
+    size_t At = Job.Index;
+    if (Job.Action == kRomActionCheatsOpen || Job.Action == kRomActionActiveCheats) At = 0;
+    if (Job.Action == kRomActionCheatsToggle) CheatOn[At] = !CheatOn[At];
+    if (Job.Action == kRomActionCheatsDisableAll) memset(CheatOn, 0, sizeof(CheatOn));
+    CheatView_t *V = &Result.Cheats;
+    *V = (CheatView_t){.Count = 13, .Selected = (uint16_t)At, .First = (uint16_t)(At ? At - 1 : 0)};
+    if (V->First > 10) V->First = 10;
+    for (unsigned I = 0; I < 13; ++I) V->Enabled += CheatOn[I];
+    for (unsigned I = 0; I < CHEAT_ROWS; ++I) {
+        const unsigned J = V->First + I;
+        if (!J) strcpy(V->Rows[I].Name, "Disable all");
+        else snprintf(V->Rows[I].Name, CHEAT_NAME_SIZE, J == 2 ? "Start with every key in the castle and all of the doors open" : "Cheat %u", J);
+        V->Rows[I].Enabled = CheatOn[J];
+    }
+    Tick();
+}
+static void CheckCheats(void)
+{
+    memset(CheatOn, 0, sizeof(CheatOn));
+    Playing = false; Reopen();
+    CheatsUI_Open(5); Tick();
+    assert(Here() == &CheatsUI && Job.Action == kRomActionCheatsOpen && Job.Index == 5);
+    MUST_SHOW("= Cheats"); MUST_SHOW("Reading cheats...");
+    Press(kButton_B); assert(Here() == &CheatsUI);   /* not while the worker is at it */
+    AnswerCheats(); MUST_SHOW("Disable all"); MUST_SHOW("Cheat 1"); MUST_SHOW("0 on, from the next start"); MUST_SHOW("12 cheats");
+    Press(kButton_Down); assert(Job.Action == kRomActionCheatsView && Job.Index == 1); MUST_SHOW("Disable all");
+    AnswerCheats(); MUST_SHOW("Cheat 1 of 12");
+    Press(kButton_A); assert(Job.Action == kRomActionCheatsToggle && Job.Index == 1);
+    const unsigned Begins = Job.Begins;
+    Press(kButton_A); assert(Job.Begins == Begins);
+    AnswerCheats(); assert(CheatOn[1]); MUST_SHOW("1 on, from the next start"); MUST_SHOW("On\n"); Picture("cheats");
+    Press(kButton_Down); AnswerCheats(); MUST_SHOW("all of the doors open"); Picture("cheats-long");
+    /* A toggle that can't be done says why; B goes back to the list. */
+    Press(kButton_A); Answer(ESP_ERR_INVALID_STATE); MUST_SHOW("These cheats clash.\nTurn another one off first."); MUST_HIDE("[A");
+    Press(kButton_A); Press(kButton_B); assert(Here() == &CheatsUI); MUST_SHOW("1 on, from the next start");
+    /* Round, on a fresh press; a held button goes on once each step is read. */
+    Press(kButton_Up); AnswerCheats(); Press(kButton_Up); AnswerCheats(); Press(kButton_Up); assert(Job.Index == 12); AnswerCheats(); MUST_SHOW("Cheat 12 of 12");
+    Press(kButton_Down); assert(Job.Index == 0); AnswerCheats();
+    HeldBits = kButtonBits_Down; Press(kButton_Down); AnswerCheats(); Wait(600); assert(Job.Waiting && Job.Action == kRomActionCheatsView && Job.Index == 2);
+    AnswerCheats(); HeldBits = 0; Tick();
+    if (Job.Waiting) AnswerCheats();
+    while (!Shows("12 cheats")) { Press(kButton_Up); AnswerCheats(); }
+    Press(kButton_A); assert(Job.Action == kRomActionCheatsDisableAll); AnswerCheats(); MUST_SHOW("0 on, from the next start");
+    const unsigned Cancels = Job.Cancels;
+    Press(kButton_B); assert(Here() == &Home && Job.Cancels == Cancels);
+
+    static const struct { esp_err_t Error; const char *Text; } kErrors[] = {
+        {ESP_ERR_NOT_FOUND, "No cheats for this game."}, {ESP_ERR_INVALID_CRC, "These cheats are for\nanother version of the game."},
+        {ESP_ERR_INVALID_SIZE, "Too many cheats are on, or\nthe cheat file is damaged."}, {ESP_FAIL, "Could not read or save\nthe cheats."},
+    };
+    for (unsigned I = 0; I < sizeof(kErrors) / sizeof(kErrors[0]); ++I) {
+        CheatsUI_Open(5); Tick(); Answer(kErrors[I].Error); MUST_SHOW(kErrors[I].Text); if (!I) Picture("cheats-none");
+        Press(kButton_A); Press(kButton_Down); Tick(); assert(!Job.Waiting);
+        Press(kButton_B); assert(Here() == &Home);
+    }
+    Usb = true; CheatsUI_Open(5); Tick(); MUST_SHOW("USB transfers are on."); assert(!Job.Waiting); Usb = false; Press(kButton_B);
+
+    /* The running game's: B goes back to the quick menu, and what was open is let go. */
+    Playing = true; Reopen();
+    CheatsUI_OpenRunning(); Tick(); assert(Job.Action == kRomActionActiveCheats); AnswerCheats(); MUST_SHOW("12 cheats");
+    const unsigned Before = Job.Cancels;
+    Press(kButton_B); assert(Here() == &Quick && Job.Cancels == Before + 1);
+    CheatsUI_OpenRunning(); Tick(); Reopen(); assert(Here() == &Quick && Job.Cancels == Before + 2);
+    Playing = false;
+}
+
 int main(void)
 {
     Screen = HostScreen();
@@ -144,7 +219,7 @@ int main(void)
     Tick();
     for (unsigned T = 0; T < kNumMenuThemes; ++T) {
         MenuTheme_Set((MenuTheme_t)T);
-        CheckLoading(); CheckLoadErrors(); CheckQuit();
+        CheckLoading(); CheckLoadErrors(); CheckQuit(); CheckCheats();
     }
     printf("ui games: ok\n");
     return 0;

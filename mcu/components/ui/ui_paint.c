@@ -66,6 +66,18 @@ static int WidthIn(const lv_font_t *F, int Space, const char *Text)
 }
 int UiPaint_Width(const char *Text, bool Bold) { return WidthIn(Font(Bold), 0, Text); }
 
+const char *UiPaint_Break(const char *Text, int W, bool Bold, char *First, size_t Size)
+{
+    snprintf(First, Size, "%s", Text);
+    while (UiPaint_Width(First, Bold) > W) {
+        char *Space = strrchr(First, ' ');
+        if (!Space) { snprintf(First, Size, "%s", Text); return NULL; }
+        *Space = '\0';
+    }
+    const char *Rest = Text + strlen(First);
+    return *Rest ? Rest + 1 : NULL;
+}
+
 /* Draws one line from X, showing only what falls in Left to Left + W - 1. */
 static void Draw(UiPaint_t *P, const lv_font_t *F, int Space, int X, int Y, int Left, int W, const char *Text, lv_color_t Color)
 {

@@ -111,23 +111,11 @@ static void HomeClose(void)
     if (RomBrowserUI_GetAsync()->Cancel) RomBrowserUI_GetAsync()->Cancel();
 }
 
-/* Up to two lines, broken at a space. The second may still be too long. */
-static const char *Break(const char *Text, int W, bool Bold, char First[64])
-{
-    snprintf(First, 64, "%s", Text);
-    while (UiPaint_Width(First, Bold) > W) {
-        char *Space = strrchr(First, ' ');
-        if (!Space) { snprintf(First, 64, "%s", Text); return NULL; }
-        *Space = '\0';
-    }
-    const char *Rest = Text + strlen(First);
-    return *Rest ? Rest + 1 : NULL;
-}
 static void PaintCover(UiPaint_t *P)
 {
     if (H.Shown) { UiPaint_Image(P, kCoverX, kCoverY, &H.Image, H.Token); return; }
     char First[64];
-    const char *Rest = Break(HomeUI_SystemName(H.Platform), kCoverW - 8, false, First);
+    const char *Rest = UiPaint_Break(HomeUI_SystemName(H.Platform), kCoverW - 8, false, First, sizeof(First));
     UiPaint_Rect(P, kCoverX, kCoverY, kCoverW, kCoverH, MenuTheme_Grey(0x20));
     const int W = UiPaint_Width(First, false), Y = kCoverY + (Rest ? 14 : 20);
     UiPaint_Text(P, kCoverX + (kCoverW - W) / 2, Y, kCoverW, First, false, P->Muted);
@@ -139,7 +127,7 @@ static void PaintCard(UiPaint_t *P, bool Selected)
     PaintCover(P);
     const lv_color_t Ink = Selected ? P->Panel : P->Text, Small = Selected ? P->Panel : P->Accent;
     char First[64];
-    const char *Rest = Break(H.Title, kTextW, Selected, First);
+    const char *Rest = UiPaint_Break(H.Title, kTextW, Selected, First, sizeof(First));
     UiPaint_Text(P, kTextX, kCardY + 6, kTextW, "Continue", false, Small);
     if (Selected && !Rest) UiPaint_Scroll(P, kTextX, kCardY + 18, kTextW, First, true, Ink, H.List.SinceMs);
     else UiPaint_Text(P, kTextX, kCardY + 18, kTextW, First, Selected, Ink);

@@ -75,16 +75,16 @@ static void Start(void)
     const esp_err_t Error = A->Begin ? A->Begin(L.Action, L.Index) : ESP_ERR_NOT_SUPPORTED;
     if (Error != ESP_OK) Failed(Error);
 }
-static void Show(RomBrowserAction_t Action, size_t Index, const char *Title)
+static void PushLoading(RomBrowserAction_t Action, size_t Index, const char *Title)
 {
     L.Action = Action;
     L.Index = Index;
     snprintf(L.Title, sizeof(L.Title), "%s", Title);
     UiNav_Push(&LoadingUI);
 }
-void LoadingUI_Start(size_t Index, const char *Title) { Show(kRomActionStart, Index, Title); }
-void LoadingUI_Continue(bool Auto, const char *Title) { Show(Auto ? kRomActionContinueAuto : kRomActionContinue, 0, Title); }
-void LoadingUI_Quit(const char *Title) { Show(kRomActionStop, 0, Title); }
+void LoadingUI_Start(size_t Index, const char *Title) { PushLoading(kRomActionStart, Index, Title); }
+void LoadingUI_Continue(bool Auto, const char *Title) { PushLoading(Auto ? kRomActionContinueAuto : kRomActionContinue, 0, Title); }
+void LoadingUI_Quit(const char *Title) { PushLoading(kRomActionStop, 0, Title); }
 
 static void LoadingTick(void)
 {
