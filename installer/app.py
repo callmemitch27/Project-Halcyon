@@ -35,9 +35,9 @@ if tk:
     messagebox, filedialog = Modal(messagebox), Modal(filedialog)
 
 APP_NAME = 'Project Halcyon Installer'
-# The one place the version lives. It matches the MCU image version halcyon-0.2.1 (mcu/sdkconfig.wifi.defaults).
-# core.RELEASE is the MCU image it installs (installer/firmware/halcyon-0.2.1-mcu.bin).
-APP_VERSION = '0.2.1'
+# The one place the version lives. It matches the MCU image version halcyon-0.2.2 (mcu/sdkconfig.wifi.defaults).
+# core.RELEASE is the MCU image it installs (installer/firmware/halcyon-0.2.2-mcu.bin).
+APP_VERSION = '0.2.2'
 PRODUCT = 'Project Halcyon ' + APP_VERSION
 DOCS = 'https://github.com/callmemitch27/Project-Halcyon/blob/main/docs/recovery.md'
 ASSETS = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'assets'

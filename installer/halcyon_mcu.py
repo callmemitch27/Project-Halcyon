@@ -1,6 +1,6 @@
 """Install a Project Halcyon MCU app on a Chromatic that already runs Magic Trick 1.0 or Halcyon.
 
-    python3 halcyon_mcu.py ../mcu/build-wifi/halcyon-0.2.1-mcu.bin [--backup-dir DIR] [--no-backup] [--yes]
+    python3 halcyon_mcu.py ../mcu/build-wifi/halcyon-0.2.2-mcu.bin [--backup-dir DIR] [--no-backup] [--yes]
 
 App-only: it writes the MCU application at 0x260000 and nothing else. The FPGA cores and the
 partition table must already be Magic Trick's (install Magic Trick 1.0.0-beta.28 first). It uses

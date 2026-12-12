@@ -24,7 +24,7 @@ Use a fresh source directory for reproducible builds. A pre-existing `mcu/sdkcon
 
 ## Versions
 
-Builds are named `halcyon-MAJOR.MINOR.PATCH` (the ESP-IDF app version, shown on the Status screen as `vhalcyon-0.2.1` under firmware `Halcyon 0.2.1`). The three lines in `mcu/sdkconfig.wifi.defaults` change together; the firmware name keeps `(ChroMagic)` so ChroMagician still manages the SD card. `build_wifi.sh` also copies the app to `mcu/build-wifi/halcyon-<version>-mcu.bin`.
+Builds are named `halcyon-MAJOR.MINOR.PATCH` (the ESP-IDF app version, shown on the Status screen as `vhalcyon-0.2.2` under firmware `Halcyon 0.2.2`). The three lines in `mcu/sdkconfig.wifi.defaults` change together; the firmware name keeps `(ChroMagic)` so ChroMagician still manages the SD card. `build_wifi.sh` also copies the app to `mcu/build-wifi/halcyon-<version>-mcu.bin`.
 
 ## Install your build on a Chromatic (app only)
 
@@ -34,7 +34,7 @@ For a Chromatic that already runs Magic Trick 1.0.0-beta.28 (installed with its 
 bash mcu/tools/build_wifi.sh            # with ESP-IDF v5.3 activated
 python3 -m venv .venv-installer
 .venv-installer/bin/pip install esptool==4.13.0
-.venv-installer/bin/python installer/halcyon_mcu.py mcu/build-wifi/halcyon-0.2.1-mcu.bin
+.venv-installer/bin/python installer/halcyon_mcu.py mcu/build-wifi/halcyon-0.2.2-mcu.bin
 ```
 
 Switch the Chromatic on, stay in its menu (no game running) and connect USB. `halcyon_mcu.py` checks the image (a Halcyon `mcu_fw` app, or Magic Trick's, that fits the slot), checks that the Chromatic runs Magic Trick or Halcyon with Magic Trick's partition layout, saves and verifies a full 4 MiB MCU backup in `~/Documents/Halcyon-backup-<time>/mcu-backup.bin`, then writes and verifies the app and waits for the Chromatic to report its version. `--no-backup` skips the backup when you already have a recent one. It never runs the FPGA programmer and never writes the bootloader or partition table.
