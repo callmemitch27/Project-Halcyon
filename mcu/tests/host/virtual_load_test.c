@@ -49,6 +49,8 @@ static unsigned Plays; static esp_err_t PlayError;
 esp_err_t PlayCounts_Record(const char *Path) { assert(Path && Mounted && !strcmp(Path,ActiveRomPath)); ++Plays; return PlayError; }
 esp_err_t RecentGames_Remember(const char *Path) { assert(Path && Active && !Mounted && !Bulk); ++RecentRemembered; return RecentError; }
 esp_err_t LastGame_Remember(const char *Path) { assert(Path && Active && !Mounted && !Bulk); ++Remembered; return ESP_OK; }
+static bool SpeedAlways; bool SpeedMemory_Always(const char *Path) { assert(Path && Active && !Mounted && !Bulk); return SpeedAlways; }
+static bool OnGbCore(void) { return true; }
 static esp_err_t UnmountResult;
 static sdmmc_card_t Card;
 static unsigned SleepLocks;
@@ -170,18 +172,22 @@ int main(void) {
     for(unsigned I=0x134;I<=0x14c;++I) ROM[0x14d]=(uint8_t)(ROM[0x14d]-ROM[I]-1);
     uint16_t Sum=0; for(unsigned I=0;I<sizeof(ROM);++I) Sum+=ROM[I]; ROM[0x14e]=Sum>>8; ROM[0x14f]=Sum;
     FILE *File=fdopen(FD,"wb"); assert(File); assert(fwrite(ROM,1,sizeof(ROM),File)==sizeof(ROM)); assert(!fclose(File));
-    assert(RunLoad(Path)==ESP_OK);
+    FastForwardUI_Register(OnGbCore,NULL,NULL); SpeedAlways=true;
+    assert(RunLoad(Path)==ESP_OK && FastForwardUI_Mode()==kSpeedAlways);
     assert(Completed==1 && Closed==1 && Errors==0 && Active && Remembered==1 && RecentRemembered==1 && Plays==1);
     SetActive(false); ClearActiveSave(); Completed=Closed=Errors=0;
     UnmountResult=ESP_FAIL;
     assert(RunLoad(Path)==ESP_FAIL);
+    assert(FastForwardUI_Mode()==kSpeedOff); SpeedAlways=false;   /* the failed load took the old game down */
     assert(Completed==0 && Closed==0 && Errors==1 && !Active && Remembered==1 && RecentRemembered==1);
     assert(!Mounted && !Bulk && !Started);
     assert(!SleepLocks);
     UnmountResult=ESP_OK; UseCheats=true; assert(RunLoad(Path)==ESP_OK && SawPatch);
     File=fopen(Path,"rb"); assert(File && !fseek(File,0x200,SEEK_SET) && fgetc(File)==0); assert(!fclose(File));
-    unsigned OldRemembered=Remembered; FailCheats=true;
-    assert(RunLoad(Path)==ESP_ERR_INVALID_CRC && Active && Remembered==OldRemembered && RecentRemembered==OldRemembered);
+    /* No game runs any more: a load that fails early leaves normal speed as well. */
+    { const bool Was=Active; Active=false; FailCheats=true; FastForwardUI_SetMode(kSpeedOn); assert(RunLoad(Path)!=ESP_OK && FastForwardUI_Mode()==kSpeedOff); Active=Was; FailCheats=false; }
+    unsigned OldRemembered=Remembered; FailCheats=true; FastForwardUI_SetMode(kSpeedOn);
+    assert(RunLoad(Path)==ESP_ERR_INVALID_CRC && Active && FastForwardUI_Mode()==kSpeedOn && Remembered==OldRemembered && RecentRemembered==OldRemembered);
     SetActive(false); ClearActiveSave();
     FailCheats=false; RecentError=ESP_FAIL; PlayError=ESP_FAIL; unsigned OldCompleted=Completed, OldPlays=Plays;
     assert(RunLoad(Path)==ESP_OK && Active && Completed==OldCompleted+1); /* history failure must not fail a game */

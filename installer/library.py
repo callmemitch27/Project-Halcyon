@@ -255,7 +255,7 @@ class FolderTarget(Target):
 
 
 class WifiTarget(Target):
-    """The Chromatic's Wi-Fi Files server (Settings > Wi-Fi Files). Needs the address and WEB CODE it shows."""
+    """The Chromatic's Wi-Fi Files server (Settings > Wi-Fi & USB > Wi-Fi). Needs the address and WEB CODE it shows."""
     name = 'Wi-Fi'
     speed = WIFI_SPEED
     can_replace = False   # the server never overwrites (409); deleting needs MCU 1.0.0-beta.9 or later
@@ -290,8 +290,8 @@ class WifiTarget(Target):
             raise ConnectionError('The Chromatic stopped sending partway through. Try again. If it keeps happening, '
                                   'turn Wi-Fi off and on again on the Chromatic.') from None
         except (urllib.error.URLError, OSError) as exc:
-            raise ConnectionError('Couldn\'t reach the Chromatic at %s: %s. Check that Wi-Fi Files is open on '
-                                  'it and this computer is on the same network.' % (self.base, exc)) from None
+            raise ConnectionError('Couldn\'t reach the Chromatic at %s: %s. Check that Wi-Fi is on '
+                                  'there and this computer is on the same network.' % (self.base, exc)) from None
 
     def _list(self, rel):
         try:
@@ -360,7 +360,7 @@ class WifiError(Exception):
 
 
 class UsbTarget(Target):
-    """USB file transfers (menu: USB TRANSFERS, with Wi-Fi off). About 3 KB/s for writes."""
+    """USB file transfers (Settings > Wi-Fi & USB > USB transfers, with Wi-Fi off). About 3 KB/s for writes."""
     name = 'USB'
     speed = USB_SPEED
     BAUD = 2_000_000
@@ -391,8 +391,8 @@ class UsbTarget(Target):
             raise ValueError('The Chromatic didn\'t answer over USB. Switch it off and on, then try again.')
         if not on:
             port.close()
-            raise ValueError('USB TRANSFERS is off. On the Chromatic, press Menu and open the System tab: set WI-FI '
-                             'off and USB TRANSFERS on, then try again.')
+            raise ValueError('USB transfers is off. On the Chromatic, open Settings > Wi-Fi & USB: turn Wi-Fi '
+                             'off and USB transfers on, then try again.')
         self._timeout(30)
         port.write(b'\rpcsd\r'); port.flush()
         ready = self._record()

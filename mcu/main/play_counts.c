@@ -46,6 +46,24 @@ esp_err_t PlayCounts_Record(const char *Path)
     return Result;
 }
 
+uint32_t PlayCounts_Of(const char *Path)
+{
+    FILE *pFile = Path ? fopen(PLAY_COUNTS_FILE, "rb") : NULL;
+    if (!pFile) return 0;
+    const uint32_t Hash = RomView_Hash(Path, (size_t)-1);
+    uint8_t Chunk[kChunk * kRomPlayRecordSize];
+    uint32_t Count = 0;
+    bool Found = false;
+    for (size_t Records = 0, Read; !Found && Records < kRomPlaysMax && (Read = fread(Chunk, kRomPlayRecordSize, kChunk, pFile)) > 0; Records += Read)
+        for (size_t I = 0; I < Read && !Found; ++I) {
+            RomPlay_t Play;
+            RomView_DecodePlay(Chunk + I * kRomPlayRecordSize, &Play);
+            if ((Found = Play.Hash == Hash)) Count = Play.Count;
+        }
+    fclose(pFile);
+    return Count;
+}
+
 static int CompareKeys(const void *pLeft, const void *pRight)
 {
     const uint32_t A = ((const PlayKey_t *)pLeft)->Hash, B = ((const PlayKey_t *)pRight)->Hash;

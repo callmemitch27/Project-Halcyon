@@ -4,58 +4,13 @@
 
 #include "esp_log.h"
 #include "osd_shared.h"
-#include "tab_shared.h"
-
-LV_IMG_DECLARE(img_chromatic_eyebrow);
+#include "lvgl.h"
+#include "settings.h"
 
 enum {
-    kNumRows     = 8,
-    kNumCols     = 2,
-    kTblCol0W_px = 56,
-    kTblCol1W_px = 71,
-    kRowPadL_px  = 16,
-
-    // GBC incompatible positioning
-    kGBCTxtOffsetX_px = 77,
-    kGBCTxtOffsetY_px = 45,
-    kGBCTxtW_px       = 60,
-    kGBCImgOffsetX_px = 29,
-    kGBCImgOffsetY_px = 43,
-
-    // Color preview
-    kClrPrvOffsetX_px = 7,
-    kClrPrvOffsetY_px = 0,
-    kClrPrvW_px       = 5,
-    kClrPrvH_px       = 5,
-
-    // Current palette arrow indicator
-    kNdctrNumPts     = 3,
-    kNdctrW_px       = 3,
-    kNdctrH_px       = 6,
-    kNdctrBorderW_px = 2,  // Needs to be 2 for LVGL to render triangle properly
-
     kStyle_Clr3 = 48,
     kStyle_Clr2 = 32,
     kStyle_Clr1 = 16,
-};
-
-// Palette style preview colors
-static const uint32_t PaletteStyleColors[kNumPalettes] = {
-    [kPalette_Default]   = 0x999999,
-    [kPalette_Brown]     = 0xE8A974,
-    [kPalette_Blue]      = 0x52A1FF,
-    [kPalette_Pastel]    = 0xD6CAE9,
-    [kPalette_Green]     = 0x72933B,
-    [kPalette_Red]       = 0xBC524E,
-    [kPalette_DarkBlue]  = 0x134284,
-    [kPalette_Orange]    = 0xEF8228,
-    [kPalette_DarkGreen] = 0x29540D,
-    [kPalette_DarkBrown] = 0x723809,
-    [kPalette_Grayscale] = 0x939393,
-    [kPalette_Yellow]    = 0xFBE894,
-    [kPalette_Negative]  = 0xFFFFFF,
-    [kPalette_DMG1]      = 0xB8C1A0,
-    [kPalette_DMG2]      = 0x998E30
 };
 
 typedef struct PaletteCtl {
@@ -65,115 +20,13 @@ typedef struct PaletteCtl {
     fnOnUpdateCb_t fnOnUpdateCb;
     bool GBCMode;   // True if the current game is a GBC game
     bool Initialized;
-    bool TableCbAdded;
     bool HotKeyUsedAtBoot;
-    /* The table shows 16 palettes (8 rows x 2 columns); with custom palettes there are pages. */
-    const char *Names[kStyle_MaxPalettes];
-    lv_obj_t *pTable;
-    unsigned Page;
 } PaletteCtl_t;
-
-enum { kPerPage = kNumRows * kNumCols };
 
 static const char* TAG = "PaletteCtl";
 static PaletteCtl_t _Ctx;
 
 static void SaveToSettings(const StyleID_t ID );
-static void StyleOnEventDrawCb(lv_event_t * e);
-
-static const char *CellText(unsigned ID)
-{
-    if (ID >= Style_Count() || ID >= kStyle_MaxPalettes || _Ctx.Names[ID] == NULL) return "";
-    return (_Ctx.HotKeyUsedAtBoot && ID == 0) ? "HOTKEY" : _Ctx.Names[ID];
-}
-
-/* Fill the table with the page holding palette ID Page * 16 onwards. */
-static void ShowPage(unsigned Page)
-{
-    if (_Ctx.pTable == NULL || _Ctx.GBCMode) return;
-    _Ctx.Page = Page;
-    for (unsigned Cell = 0; Cell < kPerPage; ++Cell)
-        lv_table_set_cell_value(_Ctx.pTable, Cell % kNumRows, Cell / kNumRows, CellText(Page * kPerPage + Cell));
-    lv_obj_invalidate(_Ctx.pTable);
-}
-
-static void FollowSelection(void)
-{
-    if (_Ctx.pTable != NULL && _Ctx.CurrStyleID / kPerPage != _Ctx.Page) ShowPage(_Ctx.CurrStyleID / kPerPage);
-}
-
-OSD_Result_t Style_Draw(void* arg)
-{
-    if (arg == NULL)
-    {
-        return kOSD_Result_Err_NullDataPtr;
-    }
-
-    lv_obj_t* pTable = (lv_obj_t*)((TabTable_DrawCtx_t*)arg)->pTable;
-    TabItem_t* pItem = (TabItem_t*)((TabTable_DrawCtx_t*)arg)->pItem;
-    const StyleID_t CurrID = (uint16_t)((TabTable_DrawCtx_t*)arg)->CurrID;
-
-    if ( (pTable == NULL) || (pItem == NULL) || (pItem->DataObj == NULL) )
-    {
-        return kOSD_Result_Err_NullDataPtr;
-    }
-
-    // When in GBC mode, render eyebrow and text msg
-    if (_Ctx.GBCMode)
-    {
-        // Style_Draw is called kNumPalette times. When in GBC mode, we only want to draw the eyebrow and text once
-        if (CurrID == kPalette_Default)
-        {
-            lv_obj_t* pEyebrow = lv_img_create(pItem->DataObj);
-            lv_img_set_src(pEyebrow, &img_chromatic_eyebrow);
-            lv_obj_align(pEyebrow, LV_ALIGN_TOP_LEFT, kGBCImgOffsetX_px, kGBCImgOffsetY_px);
-
-            lv_obj_t* pText = lv_label_create(pItem->DataObj);
-            lv_label_set_text_static(pText, "YOUR GAME DOES\nNOT SUPPORT\nCOLOR PALETTES");
-            lv_obj_align(pText, LV_ALIGN_TOP_LEFT, kGBCTxtOffsetX_px, kGBCTxtOffsetY_px);
-            lv_obj_add_style(pText, OSD_GetStyleTextWhite(), LV_PART_MAIN);
-            lv_obj_set_width(pText, kGBCTxtW_px);
-        }
-    } else {
-        if ((unsigned)CurrID < kStyle_MaxPalettes) _Ctx.Names[CurrID] = pItem->Widget.Name;
-        if (_Ctx.pTable != pTable) { _Ctx.pTable = pTable; _Ctx.Page = _Ctx.CurrStyleID / kPerPage; }
-
-        /* Only the page holding the current palette is in the table. */
-        if ((unsigned)CurrID / kPerPage == _Ctx.Page)
-        {
-            const unsigned Cell = (unsigned)CurrID % kPerPage;
-            lv_table_set_cell_value(pTable, Cell % kNumRows, Cell / kNumRows, CellText(CurrID));
-        }
-
-        // Draw callback only needs to be added to table once
-        if (!_Ctx.TableCbAdded)
-        {
-            lv_table_set_col_width(pTable, 0, kTblCol0W_px);
-            lv_table_set_col_width(pTable, 1, kTblCol1W_px);
-            lv_table_set_row_cnt(pTable, kNumRows);  //Not required but avoids a lot of memory reallocation lv_table_set_set_value
-            lv_table_set_col_cnt(pTable, kNumCols);
-
-            lv_obj_set_style_pad_all(pTable, 0, LV_PART_ITEMS);
-            lv_obj_set_style_pad_gap(pTable, 0, LV_PART_ITEMS);
-            lv_obj_set_style_pad_left(pTable, kRowPadL_px, LV_PART_ITEMS);
-            lv_obj_set_style_pad_bottom(pTable, 0, LV_PART_ITEMS);
-
-            lv_obj_set_style_border_width(pTable, 0, LV_PART_MAIN);
-            lv_obj_set_style_border_width(pTable, 0, LV_PART_ITEMS);
-            lv_obj_set_style_bg_opa(pTable, LV_OPA_0, LV_PART_MAIN);
-            lv_obj_set_style_bg_opa(pTable, LV_OPA_0, LV_PART_ITEMS);
-            lv_obj_add_style(pTable, OSD_GetStyleTextWhite(), LV_PART_ITEMS);
-
-            // Palette color, saved indicator, and current palette indicator are
-            // directly drawn in the table cell WITHOUT creating objects for them
-            lv_obj_add_event_cb(pTable, StyleOnEventDrawCb, LV_EVENT_DRAW_PART_BEGIN, NULL);
-
-            _Ctx.TableCbAdded = true;
-        }
-    }
-
-    return kOSD_Result_Ok;
-}
 
 void Style_Update(const StyleID_t NewID)
 {
@@ -196,54 +49,10 @@ void Style_Update(const StyleID_t NewID)
     }
 }
 
-OSD_Result_t Style_OnButton(const Button_t Button, const ButtonState_t State, void *arg)
+void Style_Save(void)
 {
-    (void)arg;
-
-    if (!_Ctx.GBCMode)
-    {
-        switch (Button)
-        {
-            case kButton_A:
-                if (State == kButtonState_Pressed)
-                {
-                    _Ctx.SavedStyleID = _Ctx.CurrStyleID;
-                    SaveToSettings(_Ctx.SavedStyleID);
-                }
-                break;
-            case kButton_Down:
-                if (State == kButtonState_Pressed)
-                {
-                    const StyleID_t NewID = (_Ctx.CurrStyleID + 1) % Style_Count();
-                    Style_Update(NewID);
-                    FollowSelection();
-                }
-                break;
-            case kButton_Up:
-                if (State == kButtonState_Pressed)
-                {
-                    const StyleID_t NewID = _Ctx.CurrStyleID > 0 ? _Ctx.CurrStyleID - 1 : Style_Count() - 1;
-                    Style_Update(NewID);
-                    FollowSelection();
-                }
-                break;
-            default:
-                break;
-        }
-    }
-
-    return kOSD_Result_Ok;
-}
-
-OSD_Result_t Style_OnTransition(void* arg)
-{
-    (void)arg;
-
-    // Callback is removed when table is destroyed, so we need to clear flag to re-add the callback
-    _Ctx.TableCbAdded = false;
-    _Ctx.pTable = NULL;
-
-    return kOSD_Result_Ok;
+    _Ctx.SavedStyleID = _Ctx.CurrStyleID;
+    SaveToSettings(_Ctx.SavedStyleID);
 }
 
 StyleID_t Style_GetCurrID(void)
@@ -364,68 +173,3 @@ static void SaveToSettings(const StyleID_t ID)
     }
 }
 
-static void StyleOnEventDrawCb(lv_event_t * e)
-{
-    lv_obj_t* pTable = lv_event_get_target(e);
-    lv_obj_draw_part_dsc_t* pDsc = lv_event_get_draw_part_dsc(e);
-
-    if(pDsc->part == LV_PART_ITEMS)
-    {
-        // pDsc->id is incremented in row-major order
-        const uint32_t row = pDsc->id / lv_table_get_col_cnt(pTable);
-        const uint32_t col = pDsc->id - row * lv_table_get_col_cnt(pTable);
-        const StyleID_t ID = _Ctx.Page * kPerPage + row + (col * kNumRows);
-
-        if ((unsigned)ID < Style_Count())
-        {
-            lv_draw_rect_dsc_t rect_dsc;
-            lv_draw_rect_dsc_init(&rect_dsc);
-            if ((unsigned)ID < kNumPalettes) rect_dsc.bg_color = lv_color_hex(PaletteStyleColors[ID]);
-            else
-            {
-                /* Custom palette: preview its second-lightest background colour (BGR555). */
-                const uint16_t Clr = (uint16_t)((Pal_GetColor(ID, kPalette_Bg) >> kStyle_Clr1) & 0x7FFF);
-                rect_dsc.bg_color = lv_color_make((Clr & 0x1F) << 3, ((Clr >> 5) & 0x1F) << 3, ((Clr >> 10) & 0x1F) << 3);
-            }
-
-            // Color preview
-            lv_area_t sw_area;
-            sw_area.x1 = pDsc->draw_area->x1 + kClrPrvOffsetX_px;
-            sw_area.y1 = pDsc->draw_area->y1 + kClrPrvOffsetY_px;
-            sw_area.x2 = sw_area.x1 + kClrPrvW_px;
-            sw_area.y2 = sw_area.y1 + kClrPrvH_px;
-            lv_draw_rect(pDsc->draw_ctx, &rect_dsc, &sw_area);
-
-            // Saved palette indicator
-            if (ID == _Ctx.SavedStyleID)
-            {
-                rect_dsc.bg_opa = LV_OPA_0;
-                rect_dsc.border_width = 1;
-                rect_dsc.border_color = lv_color_black();
-
-                sw_area.x1 = sw_area.x1 + 1;
-                sw_area.y1 = sw_area.y1 + 1;
-                sw_area.x2 = sw_area.x2 - 1;
-                sw_area.y2 = sw_area.y2 - 1;
-                lv_draw_rect(pDsc->draw_ctx, &rect_dsc, &sw_area);
-            }
-
-            // Current palette indicator
-            if (ID == _Ctx.CurrStyleID)
-            {
-                lv_draw_rect_dsc_t triangle_dsc;
-                lv_draw_rect_dsc_init(&triangle_dsc);
-                triangle_dsc.border_color = lv_color_white();
-                triangle_dsc.border_width = kNdctrBorderW_px;
-
-                lv_point_t points[kNdctrNumPts] = {
-                    {pDsc->draw_area->x1, pDsc->draw_area->y1},                           // Top-left corner
-                    {pDsc->draw_area->x1, pDsc->draw_area->y1 + kNdctrH_px},              // Bottom-left corner
-                    {pDsc->draw_area->x1 + kNdctrW_px, pDsc->draw_area->y1 + kNdctrW_px}  // Middle point
-                };
-
-                lv_draw_triangle(pDsc->draw_ctx, &triangle_dsc, points);
-            }
-        }
-    }
-}

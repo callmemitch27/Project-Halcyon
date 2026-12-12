@@ -119,7 +119,7 @@ static void Step(void) {
             esp_err_t R=nvs_open("native_states",NVS_READWRITE,&N);
             if(R==ESP_OK){R=nvs_set_blob(N,"shortcuts",&Value,sizeof(Value));if(R==ESP_OK)R=nvs_commit(N);nvs_close(N);}
             if(R==ESP_OK){portENTER_CRITICAL(&Lock);View.Shortcuts=Value!=0;memset(&Keys,0,sizeof(Keys));portEXIT_CRITICAL(&Lock);}
-            else Error("Could not save setting");
+            else Error("Couldn't save this setting.");
         }
         if(Poll) {
             bool Supported=false,Uncertain=false;uint8_t Mask=0;uint32_t NewSession=0;
@@ -133,7 +133,7 @@ static void Step(void) {
             }
             else if(R!=ESP_ERR_NOT_FINISHED){View.Available=false;View.Valid=false;View.ValidMask=0;}
             if(!Available)View.Available=false;
-            if(Uncertain){View.Available=false;View.Phase=kStateUIError;snprintf(View.Message,sizeof(View.Message),"Power off to recover");}
+            if(Uncertain){View.Available=false;View.Phase=kStateUIError;snprintf(View.Message,sizeof(View.Message),"Turn the Chromatic\noff and on.");}
             bool Enabled=View.Shortcuts;portEXIT_CRITICAL(&Lock);
             if(Enabled)FPGA_Tx_RequestButtons();
         }
@@ -150,8 +150,8 @@ static void Step(void) {
             printf("NATIVE_SHORTCUT event=%u slot=%u menu_closed=%u t=%lu\n",Event,Slot,Closed?1u:0u,(unsigned long)Millis());
             if(!SameGame || !Request(Event==2,Slot)) {
                 portENTER_CRITICAL(&Lock);FromShortcut=false;portEXIT_CRITICAL(&Lock);
-                char Text[32];snprintf(Text,sizeof(Text),"Slot %u is empty",Slot);
-                Error(Event==2?Text:"State saving unavailable");
+                char Text[32];snprintf(Text,sizeof(Text),"Slot %u is empty.",Slot);
+                Error(Event==2?Text:"Save states aren't\navailable right now.");
             }
         }
         portENTER_CRITICAL(&Lock);unsigned Operation=Pending,OperationSlot=PendingSlot;uint32_t OperationSession=PendingSession;Pending=0;InFlight=Operation!=0;portEXIT_CRITICAL(&Lock);
@@ -161,13 +161,13 @@ static void Step(void) {
             if(R==ESP_OK){View.ValidMask|=1u<<(OperationSlot-1);View.Valid=SlotValid(View.Slot);}
             if(R==ESP_OK && Operation==1 && VirtualCart_LastStateSdFailed()){
                 View.Phase=kStateUIError;
-                snprintf(View.Message,sizeof(View.Message),"Saved, but not on\nthe SD card");
+                snprintf(View.Message,sizeof(View.Message),"Saved, but not to\nthe SD card.");
             }
             else if(R==ESP_OK){View.Phase=Operation==2?kStateUILoaded:kStateUISaved;}
             else {View.Phase=kStateUIError;snprintf(View.Message,sizeof(View.Message),"%s",
-                R==ESP_ERR_TIMEOUT?"Save busy - try again":
-                (R==ESP_ERR_INVALID_CRC || R==ESP_ERR_INVALID_VERSION || R==ESP_ERR_INVALID_SIZE)?"State file on SD\ncard is damaged":
-                R==ESP_ERR_NOT_FOUND?"No state available":"State action failed");}
+                R==ESP_ERR_TIMEOUT?"Still saving.\nTry again.":
+                (R==ESP_ERR_INVALID_CRC || R==ESP_ERR_INVALID_VERSION || R==ESP_ERR_INVALID_SIZE)?"The save state\nis damaged.":
+                R==ESP_ERR_NOT_FOUND?"No save state here.":"That didn't work.\nTry again.");}
             // A successful load closes the menu so play resumes; a shortcut
             // action closes it too. The result is shown large until then.
             if(AutoOp){if(R==ESP_OK)View.Phase=kStateUIIdle;AutoOp=false;}

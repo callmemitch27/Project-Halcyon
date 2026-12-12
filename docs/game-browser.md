@@ -1,35 +1,33 @@
 # Game browser (Project Halcyon)
 
-At the top of the library, the CONTINUE card shows the last game played:
+**Games** is the second of the four main menus: from Home, or from the quick menu while a game runs, press Right. It opens on your systems. **Home** shows the last game played: A continues it from its game save, and Start from the auto save, the state written when you last quit or switched game.
 
-| Button | Does |
-|---|---|
-| A | Play it from its game save (RESUME while it is running: back to the game) |
-| Start | Resume from slot A, the automatic save state written when you last quit or switched game (shown as START:RESUME when there is one) |
-| Down | The systems |
-
-Controls inside a game folder (for example GB, GBC, NES):
+Controls inside a game folder (for example Game Boy, NES):
 
 | Button | Does |
 |---|---|
 | Up / Down | Move through the list (hold to speed up) |
 | Left / Right | Jump to the previous / next letter |
-| A | Preview the game (cover view) or play it (list view) |
+| A | Play the game, or open the folder |
 | Select | Cheats for the selected game |
-| **Start** | **Find & Filter panel** |
-| B | Back up one folder; at the top, Left / Right switch menu tabs |
+| **Start** | **Find** |
+| B | Back up one folder, then to the systems |
 
-## Find & Filter (Start)
+The selected game's cover is above the list, and its gameplay clip plays there after a moment. Beside it: the game's place in the list, how often you played it, and whether it has a save file or cheats. Settings → Game library → Game list turns covers off for a longer list.
 
-| Row | A / Left / Right |
+On the systems, Left and Right change main menu.
+
+## Find (Start)
+
+| Row | A, Left or Right |
 |---|---|
-| SEARCH | Opens an on-screen keyboard (A to Z, 0 to 9, `_` space, `<` delete, `OK`). The D-pad moves around it, A types the key, B deletes a letter (on an empty search, B goes back), Start or OK finishes. The list filters as you type. Each word can appear anywhere in the title, in any order: `ZELDA` finds *Legend of Zelda, The - Link's Awakening*, and `ZEL LINK` narrows it. |
-| SHOW | ALL, FAVOURITES, HAS SAVES (a `.sav` or save state beside the game), HAS CHEATS (a cheat pack on the card), TRANSLATED, UNLICENSED (see below) |
-| SORT | NAME (the default), LAST PLAYED, MOST PLAYED (see below) |
-| FAVOURITE | Stars or unstars the selected game |
-| CLEAR ALL | Back to the full folder, sorted by name |
+| Search | Opens an on-screen keyboard (A to Z, 0 to 9, `_` space, `<` delete, OK). The D-pad moves around it, A types, B deletes a letter (on an empty search, B goes back), Start or OK finishes. The list filters as you type. Each word can appear anywhere in the title, in any order: `ZELDA` finds *Legend of Zelda, The - Link's Awakening*, and `ZEL LINK` narrows it. |
+| Show | All, Favourites, Has saves (a `.sav` or save state beside the game), Has cheats (a cheat pack on the card), Translated, Unlicensed (see below) |
+| Sort by | Name (the default), Last played, Most played (see below) |
+| Favourite | Stars or unstars the selected game |
+| Clear all | Back to the full folder, sorted by name |
 
-While a search, filter or played sort is on, folders are hidden and the hint line names it (`FIND: ZEL`, `SHOW: FAVOURITES`, `SORT: MOST PLAYED`; a search is named before a filter, a filter before a sort). If nothing matches, the screen says NO MATCHES: Start changes the search, B clears it. Opening another folder starts unfiltered and sorted by name.
+While a search, filter or played sort is on, folders are hidden and the title names it. If nothing matches, Start changes the search and B clears it. Opening another folder starts unfiltered and sorted by name.
 
 ## Translated and Unlicensed
 
@@ -49,8 +47,8 @@ Only folder names and tags in `()` or `[]` count, so a title such as *Lost in Tr
 
 Every time a game starts from the SD card, the Chromatic adds one to that game's count in `CHROMAGIC/PLAYS.BIN` and marks it as the latest. The file holds up to 256 games (12 bytes each, about 3 KB); when it is full, the game started longest ago makes room. Games started from a cartridge are not counted.
 
-- **LAST PLAYED**: the most recently started game first.
-- **MOST PLAYED**: the most often started game first.
+- **Last played**: the most recently started game first.
+- **Most played**: the most often started game first.
 - Games never started (since this firmware) follow, by name. Ties are by name.
 
 Like a search, a played sort covers the folder and its subfolders. Counting started with this firmware: games played before it are not in the file yet (the Recent folder still shows the last 20). Deleting `PLAYS.BIN` on a computer resets the counts. A missing or damaged file never stops a folder from opening: the list is then by name.
@@ -59,8 +57,9 @@ Memory: sorting reads the file into a table sized to it (8 bytes a game, at most
 
 ## Favourites
 
-- Starred games show a `*` before their name.
-- Each system folder gets a **Favourites** folder at the top listing that system's starred games from any subfolder.
+- Starred games show a star before their name.
+- The **Favourites** main menu lists every starred game from all systems. Start unstars the selected one; it stays in the list until you leave, so a slip is easy to undo.
+- Each system folder also has a **Favourites** folder at the top, with that system's starred games from any subfolder.
 - They are kept in `CHROMAGIC/FAVORITES.TXT` on the SD card: one full path per line, so you can edit or back it up on a computer. Renaming or moving a game drops it from favourites.
 - This is separate from any `_Favourites` folder you made yourself on the card; both work.
 
@@ -87,7 +86,7 @@ T<TAB>Pocket (Japan) [T+Eng]<TAB>Fan Translations/Pocket (Japan) [T+Eng].gb
 
 ### How the Chromatic uses it
 
-Folders of up to 600 games are read from the card as before. For a bigger system folder (GB, GBC and so on) the browser uses its index and shows one list: the folders first, then every game. Left / Right jump between letters, and search, SHOW, SORT and favourites work as in a small folder, subfolders included.
+Folders of up to 600 games are read from the card as before. For a bigger system folder (GB, GBC and so on) the browser uses its index and shows one list: the folders first, then every game. Left / Right jump between letters, and search, Show, Sort by and favourites work as in a small folder, subfolders included.
 
 The index is only used when it matches the card exactly. Opening the folder compares the number of games and a checksum of their names (the folder and two levels of subfolders) with the index. If games were added, removed or renamed by hand, or the index is missing or from another version, the folder opens as letter ranges (A-F, G-L, ...) as it does without an index. `--library index` brings the single list back.
 

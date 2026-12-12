@@ -35,9 +35,9 @@ if tk:
     messagebox, filedialog = Modal(messagebox), Modal(filedialog)
 
 APP_NAME = 'Project Halcyon Installer'
-# The one place the version lives. It matches the MCU image version halcyon-0.3.0 (mcu/sdkconfig.wifi.defaults).
-# core.RELEASE is the MCU image it installs (installer/firmware/halcyon-0.3.0-mcu.bin).
-APP_VERSION = '0.3.0'
+# The one place the version lives. It matches the MCU image version halcyon-1.0.0 (mcu/sdkconfig.wifi.defaults).
+# core.RELEASE is the MCU image it installs (installer/firmware/halcyon-1.0.0-mcu.bin).
+APP_VERSION = '1.0.0'
 PRODUCT = 'Project Halcyon ' + APP_VERSION
 DOCS = 'https://github.com/callmemitch27/Project-Halcyon/blob/main/docs/recovery.md'
 ASSETS = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'assets'
@@ -163,7 +163,7 @@ TITLES = {'install': 'Installing', 'uninstall': 'Uninstalling', 'restore': 'Rest
 LIBRARY = ('games', 'covers', 'cheats', 'previews', 'remove')
 # How the library reaches the SD card: key, label, speed note.
 ROUTES = [('folder', 'Card reader', 'Fastest. Take the SD card out of the Chromatic and put it in this computer.'),
-          ('wifi', 'Wi-Fi', 'No cable needed. On the Chromatic, open Settings, then Wi-Fi Files.'),
+          ('wifi', 'Wi-Fi', 'No cable needed. On the Chromatic, open Settings > Wi-Fi & USB > Wi-Fi.'),
           ('usb', 'USB (slow)', 'Very slow. Fine for a few covers, but not for games or clips.')]
 # The Cartridge tab stays hidden until cartridge support is announced.
 CARTRIDGE = os.environ.get('MAGIC_TRICK_CARTRIDGE') != '0'   # the Cartridge tab (0 hides it)
@@ -863,7 +863,7 @@ class App:
                 ('covers', 'Get box art', 'Finds box art for every game on the card that has none yet. ' +
                  library.ART_CREDIT, [('Start', None)]),
                 ('cheats', 'Get cheats', 'Adds Game Genie, GameShark and Action Replay cheats for every Game Boy, '
-                 'Game Boy Color, Game Gear and NES game on the card that has some. Then press SELECT on a game. '
+                 'Game Boy Color, Game Gear and NES game on the card that has some. Then press Select on a game. '
                  'New games get theirs when you add them.', [('Start', None)]),
                 ('previews', 'Add gameplay clips', 'Pick video clips, 10 seconds or longer, or a folder of them. '
                  'Each clip needs the same name as its game, for example Tetris.mp4.',
@@ -1097,7 +1097,7 @@ class App:
                                              parent=self.root)
             if not address:
                 return None, None
-            code = self.ask_text('Wi-Fi: step 2 of 2', 'On the Chromatic, press A to see the WEB CODE.'
+            code = self.ask_text('Wi-Fi: step 2 of 2', 'On the Chromatic, find the code on the Wi-Fi\nscreen (0.3.0 and earlier: press A to see it).'
                                           '\n\nType its 6 numbers:', parent=self.root)
             if not code:
                 return None, None
@@ -1113,7 +1113,7 @@ class App:
         if not messagebox.askyesno('USB is very slow', 'Copying over USB takes a long time:\n\n• one box art: '
                                    'about 8 seconds\n• one game: about 5 minutes\n• one gameplay clip: about 12 '
                                    'minutes\n\nFor more than a few files, use a card reader or Wi-Fi.\n\nBefore you '
-                                   'go on, on the Chromatic:\n1. Turn Wi-Fi off.\n2. Turn USB TRANSFERS on.\n\n'
+                                   'go on, on the Chromatic:\n1. Open Settings > Wi-Fi & USB.\n2. Turn Wi-Fi off.\n3. Turn USB transfers on.\n\n'
                                    'Continue over USB?'):
             return None, None
         port = ports[0]
@@ -1346,11 +1346,11 @@ class App:
         self.stats = self.label(right, '', self.f_body_strong, T.mid); self.stats.pack(anchor='w')
         self.note_label = self.label(right, '', self.f_body, T.flag, wrap=470); self.note_label.pack(anchor='w', pady=(14, 0))
         reminder = {'folder': 'Leave the SD card in the reader until it says Done.',
-                    'wifi': 'Keep the Chromatic on Wi-Fi Files until it says Done.'}.get(
+                    'wifi': 'Keep Wi-Fi on and the Chromatic switched on until it says Done.'}.get(
             getattr(self, 'route', None) if self.operation in LIBRARY else None,
             'Keep the Chromatic switched on and the USB cable plugged in until it says Done.')
         if self.operation in CART_OPS:
-            reminder = ('Keep Wi-Fi Files open on the Chromatic until this finishes.'
+            reminder = ('Keep Wi-Fi on and the Chromatic switched on until this finishes.'
                         if getattr(self, 'cart_route', 'usb') == 'wifi' else
                         'Keep the Chromatic switched on and the USB cable plugged in until this finishes.')
         self.notice(right, reminder, wrap=500).master.pack_configure(pady=(18, 0))
@@ -1582,9 +1582,9 @@ class App:
     def draw_cart_routes(self):
         for key, tile in self.cart_route_rows.items():
             tile.set(key == self.cart_route)
-        last = ('3. Open Settings > Wi-Fi Files (USB TRANSFERS off). It shows an address and, after you press A, a '
-                'WEB CODE: you\'ll type both here.' if self.cart_route == 'wifi' else
-                '3. Press Menu and open the System tab: set WI-FI off and USB TRANSFERS on. Plug it into this '
+        last = ('3. Open Settings > Wi-Fi & USB > Wi-Fi (USB transfers off) and turn it on. It shows an address and a code (0.3.0 and '
+                'earlier: press A for the code). You\'ll type both here.' if self.cart_route == 'wifi' else
+                '3. Press Menu and open Settings > Wi-Fi & USB: turn Wi-Fi off and USB transfers on. Plug it into this '
                 'computer with a USB cable.')
         self.cart_steps.configure(text='1. Put the cart in and switch the Chromatic on.\n2. Let it start the cart\'s '
                                   'Game Boy game or open the menu. Only the Game Boy side reaches the cart: if the '
@@ -1598,11 +1598,11 @@ class App:
             if getattr(self, 'cart_wifi', None):
                 return ('wifi', None)
             address = self.ask_text('Wi-Fi: step 1 of 2', 'On the Chromatic, in a Game Boy game, open '
-                                             'Settings, then Wi-Fi Files.\n\nType the address it shows.\nIt looks '
+                                             'Settings > Wi-Fi & USB > Wi-Fi\nand turn it on.\n\nType the address it shows.\nIt looks '
                                              'like 192.168.1.23', parent=self.root)
             if not address:
                 return None
-            code = self.ask_text('Wi-Fi: step 2 of 2', 'On the Chromatic, press A to see the WEB CODE.'
+            code = self.ask_text('Wi-Fi: step 2 of 2', 'On the Chromatic, find the code on the Wi-Fi\nscreen (0.3.0 and earlier: press A to see it).'
                                           '\n\nType its 6 numbers:', parent=self.root)
             return ('wifi', (address, code)) if code else None
         try:
@@ -1612,7 +1612,7 @@ class App:
         if len(ports) != 1:
             messagebox.showinfo('Connect your Chromatic', 'Plug your Chromatic into this computer with a USB cable, '
                                 'switch it on (hold B as it starts if the cart starts a game for another system), then press '
-                                'Menu and open the System tab: set WI-FI off and USB TRANSFERS on. Then try again.')
+                                'Menu and open Settings > Wi-Fi & USB: turn Wi-Fi off and USB transfers on. Then try again.')
             return None
         return ('usb', ports[0])
 
@@ -1770,9 +1770,9 @@ class App:
         if error is None:
             word, role = 'Done', 'up'
             lines = self.cart_result
-            extra = ('On the Chromatic, press B to leave Wi-Fi Files, then open Games > Cartridge.'
+            extra = ('On the Chromatic, turn Wi-Fi off, then open Games > Cartridge.'
                      if getattr(self, 'cart_route', 'usb') == 'wifi' else
-                     'On the Chromatic, press Menu, turn off USB TRANSFERS in the System tab, then open Games > Cartridge.')
+                     'On the Chromatic, turn off USB transfers in Settings > Wi-Fi & USB, then open Games > Cartridge.')
         else:
             word, role = 'Stopped', 'down'
             phase = STEPS[self.current][0].lower() if self.current in STEPS else 'starting'
@@ -2543,9 +2543,9 @@ class App:
             word, role = ('Done', 'up') if error is None else ('Stopped', 'down')
             if error is None:
                 lines = self.library_result
-                extra = {'folder': 'Next: eject the SD card, put it back in the Chromatic and open BACKUPS.',
-                         'wifi': 'Next: press B on the Chromatic to close Wi-Fi Files, then open BACKUPS.',
-                         'usb': 'Next: turn USB TRANSFERS off on the Chromatic, then open BACKUPS.'}[self.route]
+                extra = {'folder': 'Next: eject the SD card, put it back in the Chromatic and open Games.',
+                         'wifi': 'Next: turn Wi-Fi off on the Chromatic, then open Games.',
+                         'usb': 'Next: turn USB transfers off on the Chromatic, then open Games.'}[self.route]
             else:
                 lines = 'It stopped before finishing: ' + error
                 extra = ('Nothing is lost: everything copied before it stopped is complete. Press Back to library '

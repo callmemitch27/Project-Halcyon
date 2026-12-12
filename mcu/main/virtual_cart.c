@@ -1,6 +1,7 @@
 #include "gg_cheats.h"
 #include "lynx_step.h"
 #include "core_switch.h"
+#include "boot_resume.h"
 #include "virtual_cart.h"
 #include "native_state_control.h"
 #include "gg_rom.h"
@@ -34,6 +35,7 @@
 #include "rom_browser.h"
 #include "rom_browser_ui.h"
 #include "fast_forward_ui.h"
+#include "speed_memory.h"
 #include "sd_card.h"
 #ifdef ESP_PLATFORM
 #include "mbedtls/base64.h"
@@ -248,7 +250,8 @@ static bool SetRunning(bool Value)
     return Changed;
 }
 
-// Distinguish a short background save from Stop, a ROM load, or another snapshot.
+// Short work that others may wait for (the background save, the state check),
+// as opposed to Stop, a ROM load, or another snapshot.
 static bool BeginAutosave(void)
 {
     portENTER_CRITICAL(&StateLock);
@@ -406,7 +409,7 @@ static esp_err_t ResolvePath(const char *pInput, char Output[kPathSize])
 
 /* Plain-language reason for the last load failure, shown instead of the error
  * name when set (cleared at the start of each load). */
-static char LoadFailDetail[40];
+static char LoadFailDetail[56];
 
 static esp_err_t DecodeRomSize(uint8_t Code, uint32_t *pSize)
 {
@@ -437,7 +440,7 @@ static esp_err_t ResolveGeometry(const CartMapperInfo_t *pMapper,
         /* Bigger than the 4 MiB PSRAM ROM window (8 MiB in all, shared with
          * saves and states): say so on the error screen. */
         (void)snprintf(LoadFailDetail, sizeof(LoadFailDetail),
-                       "GAME IS %lu MB\nSD LIMIT IS %u MB",
+                       "This game is %lu MB.\nThe limit is %u MB.",
                        (unsigned long)(RomSize >> 20),
                        (unsigned)(kMaximumRomSize >> 20));
         return ESP_ERR_NOT_SUPPORTED;
@@ -2077,10 +2080,10 @@ static esp_err_t RunLoad(const char *pPath)
             printf("NES_ROM unsupported mapper=%u\n",(unsigned)Info.NesRom.Mapper);
             /* Name the board on the error screen instead of "ESP_ERR_NOT_SUPPORTED". */
             if (!NesRom_MapperSupported(Info.NesRom.Mapper))
-                (void)snprintf(LoadFailDetail,sizeof(LoadFailDetail),"NES MAPPER %u\nNOT SUPPORTED YET",
+                (void)snprintf(LoadFailDetail,sizeof(LoadFailDetail),"NES mapper %u isn't\nsupported yet.",
                                (unsigned)Info.NesRom.Mapper);
             else if (NesRom_ChrRamTooBig(Info.NesRom.Mapper,Info.NesRom.ChrRamBytes))
-                (void)snprintf(LoadFailDetail,sizeof(LoadFailDetail),"NEEDS %lu KB CHR RAM\nLIMIT IS %u KB",
+                (void)snprintf(LoadFailDetail,sizeof(LoadFailDetail),"Needs %lu KB of CHR RAM.\nThe limit is %u KB.",
                                (unsigned long)(Info.NesRom.ChrRamBytes>>10),(unsigned)(kNesChrRamLimit>>10));
         }
         if (Result==ESP_OK) Result=Cheats_Prepare(pPath,pRom,&Cheats);
@@ -2289,6 +2292,7 @@ Cleanup:
      * cleanup succeeds, so an unmount failure is still reported to the UI. */
     if (Result == ESP_OK)
     {
+        FastForwardUI_Started(SpeedMemory_Always(pPath));
         printf("VIRTUAL_CART=PASS title=\"%s\"\n", Info.Title);
 #ifdef ESP_PLATFORM
         if (Info.Lynx) { DiagLog_Append("lynx load PASS %s", Info.Title); LynxDiagMaybeStart(); }
@@ -2323,6 +2327,7 @@ Cleanup:
             SetActive(false);
             ClearActiveSave();
         }
+        if (!Active) FastForwardUI_Off();
         printf("VIRTUAL_CART=FAIL error=%s\n", esp_err_to_name(Result));
 #ifdef ESP_PLATFORM
         if (Info.Lynx || CoreSwitch_IsCore(kCoreSystem_Lynx)) DiagLog_Append("lynx load FAIL %s %s", esp_err_to_name(Result), pPath);
@@ -2339,7 +2344,9 @@ static void LoadTask(void *pArg)
     (void)pArg;
     PwrMgr_InhibitSleep();
     while (!BeginRequestedLoad()) vTaskDelay(1);
+    FastForwardUI_Hold();
     (void)RunLoad(PendingPath);
+    FastForwardUI_Release();
     PwrMgr_AllowSleep();
     (void)SetRunning(false);
     (void)SetLoadRequested(false);
@@ -2348,7 +2355,6 @@ static void LoadTask(void *pArg)
 
 esp_err_t VirtualCart_Start(const char *pPath)
 {
-    FastForwardUI_Off();   /* Halcyon: a new game starts at normal speed */
     if (PCBackup_IsEnabled() || CartBackup_IsPCModeActive())
     {
         return ESP_ERR_INVALID_STATE;
@@ -2374,17 +2380,17 @@ esp_err_t VirtualCart_Start(const char *pPath)
     return ESP_OK;
 }
 
-esp_err_t VirtualCart_Stop(void)
+static esp_err_t StopGame(void)
 {
-    FastForwardUI_Off();
     /* Halcyon: a game that writes its save often keeps the background save
      * busy; wait for it (up to 5 s) instead of failing the quit. */
     bool Acquired = false;
     for (unsigned Wait = 0; Wait < 500 && !(Acquired = SetRunning(true)); ++Wait)
     {
         portENTER_CRITICAL(&StateLock);
-        /* Only the background save is waited for: never a load or a state action. */
-        const bool Blocked = LoadRequested || StateUncertain || NativeRequested || !AutosaveRunning;
+        /* Only short work is waited for (the background save, the menu's state check),
+         * never a load or a state action. It may just have ended: then try again. */
+        const bool Blocked = LoadRequested || StateUncertain || NativeRequested || (Running && !AutosaveRunning);
         portEXIT_CRITICAL(&StateLock);
         if (Blocked) break;
         vTaskDelay(pdMS_TO_TICKS(10));
@@ -2423,6 +2429,7 @@ esp_err_t VirtualCart_Stop(void)
     {
         SetActive(false);
         ClearActiveSave();
+        FastForwardUI_Off();
         /* A physical cart played next must not inherit the SD game's GameShark codes. */
         if (CoreSwitch_IsCore(kCoreSystem_GB)) (void)GBCheats_Install(NULL);
     }
@@ -2440,6 +2447,15 @@ Cleanup:
     }
     (void)SetRunning(false);
     printf("VIRTUAL_CART_STOP result=%s\n", esp_err_to_name(Result));
+    return Result;
+}
+
+/* Halcyon: at normal speed; a game that could not be stopped gets its speed back. */
+esp_err_t VirtualCart_Stop(void)
+{
+    FastForwardUI_Hold();
+    const esp_err_t Result = StopGame();
+    FastForwardUI_Release();
     return Result;
 }
 
@@ -2752,7 +2768,9 @@ esp_err_t VirtualCart_NativeSlotInfo(bool *Supported,uint8_t *ValidMask,bool *Un
 {
     *Supported=false;*ValidMask=0;*Session=0;
     portENTER_CRITICAL(&StateLock);*Uncertain=StateUncertain;portEXIT_CRITICAL(&StateLock);
-    if(!SetRunning(true))return ESP_ERR_NOT_FINISHED;
+    /* Short, like the background save: asked 25 times a second while a game runs, so
+     * a quit or a state action that meets it waits (it failed the quit until 1.0.0). */
+    if(!BeginAutosave())return ESP_ERR_NOT_FINISHED;
     *Session=NativeSession;
     *Supported=Active && NativeMapperSupported(&ActiveInfo);
     uint32_t status=0;esp_err_t result=ESP_OK;
@@ -2951,9 +2969,8 @@ cleanup:
     return result;
 }
 
-esp_err_t VirtualCart_StateCaptureSlot(bool load,unsigned slot,uint32_t Session)
+static esp_err_t StateCapture(bool load,unsigned slot,uint32_t Session)
 {
-    if(load)FastForwardUI_Off();   /* Halcyon: a loaded state runs at normal speed */
     if(slot<1 || slot>kStateSlots) return ESP_ERR_INVALID_ARG;
     const uint8_t bit=1u<<(slot-1);
     const esp_err_t acquire = BeginNativeOperation();
@@ -3056,6 +3073,15 @@ cleanup:
         if(result==ESP_OK) result=unmount;
     }
     (void)SetRunning(false);
+    return result;
+}
+
+/* Halcyon: at normal speed, and then as it was. */
+esp_err_t VirtualCart_StateCaptureSlot(bool load,unsigned slot,uint32_t Session)
+{
+    FastForwardUI_Hold();
+    const esp_err_t result=StateCapture(load,slot,Session);
+    FastForwardUI_Release();
     return result;
 }
 
@@ -3387,6 +3413,7 @@ static int LoadCommand(int argc, char **argv)
         return 1;
     }
     const esp_err_t Result = VirtualCart_Start(argv[1]);
+    if (Result == ESP_OK) BootResume_GameStarted();
     printf("VIRTUAL_CART_LAUNCH=%s error=%s\n",
            Result == ESP_OK ? "PASS" : "FAIL", esp_err_to_name(Result));
     return Result == ESP_OK ? 0 : 1;

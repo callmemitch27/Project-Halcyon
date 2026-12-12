@@ -16,8 +16,6 @@ typedef enum StartUpMode
     kNumStartUpModes,
 } StartUpMode_t;
 
-OSD_Result_t StartUp_Draw(void *arg);
 OSD_Result_t StartUp_OnButton(const Button_t Button, const ButtonState_t State, void *arg);
-OSD_Result_t StartUp_OnTransition(void *arg);
 StartUpMode_t StartUp_GetMode(void);
 OSD_Result_t StartUp_ApplySetting(SettingValue_t const *const pValue);

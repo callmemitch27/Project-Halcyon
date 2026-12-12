@@ -1,0 +1,126 @@
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+#include "settings_table.h"
+
+#include "brightness.h"
+#include "color_correct_usb.h"
+#include "dpad_ctl.h"
+#include "frameblend.h"
+#include "game_list_mode.h"
+#include "gbc_color_temp.h"
+#include "info_ui.h"
+#include "cart_backup_ui.h"
+#include "low_batt_icon_ctl.h"
+#include "lynx_stretch.h"
+#include "menu_theme.h"
+#include "menu_theme_ctl.h"
+#include "native_state_ui.h"
+#include "palette_ui.h"
+#include "pc_backup_mode.h"
+#include "player_num.h"
+#include "screen_transit_ctl.h"
+#include "silent.h"
+#include "startup_mode.h"
+#include "style.h"
+#include "wifi_files_ui.h"
+
+#include <stddef.h>
+
+#define COUNT(Array) (sizeof(Array) / sizeof((Array)[0]))
+
+/* The setting files take A for the next value and B for the previous one, and save it. */
+#define STEP(Module) \
+    static void Module##_Step(int Direction) { (void)Module##_OnButton(Direction < 0 ? kButton_B : kButton_A, kButtonState_Pressed, NULL); }
+#define CHOICE(Module, Get, ...) \
+    STEP(Module) \
+    static const char *Module##_Value(void) { static const char *const Names[] = {__VA_ARGS__}; return Names[(unsigned)(Get) % COUNT(Names)]; }
+
+CHOICE(FrameBlend, FrameBlend_GetState(), "Off", "On")
+CHOICE(ColorCorrectUSB, ColorCorrectUSB_GetState(), "Raw", "Corrected")
+CHOICE(ScreenTransitCtl, ScreenTransitCtl_GetState(), "Classic", "Smooth")
+CHOICE(LynxStretch, LynxStretch_GetState(), "Original", "Stretch")
+CHOICE(LowBattIconCtl, LowBattIconCtl_GetState(), "Always", "Blink", "Hide")
+CHOICE(SilentMode, SilentMode_GetState(), "Off", "On")
+CHOICE(DPadCtl, DPadCtl_GetState(), "Allow", "Ignore")
+CHOICE(MenuThemeCtl, MenuTheme_Get(), "Classic", "Soft Tabs", "Kingfisher", "Mono", "Amber", "Pocket LCD", "Grape")
+CHOICE(GBCColorTemp, GBCColorTemp_GetLevel(), "Neutral", "Warm 1", "Warm 2", "Warm 3", "Warm 4", "Warm 5")
+CHOICE(GameList, GameList_IsListOnly(), "Covers", "List only")
+CHOICE(StartUp, StartUp_GetMode(), "Last game", "Home")
+CHOICE(PCBackupMode, PCBackupMode_GetState(), "Off", "On")
+CHOICE(PlayerNum, PlayerNum_GetNum(), "", "1", "2", "3", "4", "5", "6", "7", "8")
+STEP(Brightness)
+
+/* Rows leave out the fields they do not use. */
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+
+static unsigned BrightnessLevel(unsigned *Max)
+{
+    uint8_t Most;
+    const unsigned Level = Brightness_GetChosen(&Most);
+    *Max = Most;
+    return Level;
+}
+static const char *BrightnessBlocked(void) { return Brightness_IsOverridden() ? "Power save mode is on.\nReplace the batteries." : NULL; }
+static const char *PaletteBlocked(void) { return Style_IsGBCMode() ? "Only for Game Boy games." : NULL; }
+static const char *TemperatureBlocked(void) { return Style_IsGBCMode() ? NULL : "Not for Game Boy games."; }
+
+static bool ShortcutsOn(void)
+{
+    NativeStateView View;
+    NativeStateUI_ReadView(&View);
+    return View.Shortcuts;
+}
+static const char *ShortcutsValue(void) { return ShortcutsOn() ? "On" : "Off"; }
+static void ShortcutsStep(int Direction) { (void)Direction; NativeStateUI_SetShortcuts(!ShortcutsOn()); }
+
+static const SettingItem_t Screen[] = {
+    {"Frame blend", "Blends frames, like an\noriginal Game Boy screen.", FrameBlend_Value, FrameBlend_Step},
+    {"Streaming colour", "Colours of the USB video.", ColorCorrectUSB_Value, ColorCorrectUSB_Step},
+    {"Transitions", "How the menu opens\nand closes.", ScreenTransitCtl_Value, ScreenTransitCtl_Step},
+    {"Lynx/SMS screen", "Original shape, or stretched\nto fill the screen.", LynxStretch_Value, LynxStretch_Step},
+    {"Low battery icon", "Shown during games when\nthe battery is low.", LowBattIconCtl_Value, LowBattIconCtl_Step},
+};
+static const SettingItem_t Sound[] = {
+    {"Brightness", "In a game, use\nMenu + Left/Right.", NULL, Brightness_Step, BrightnessLevel, BrightnessBlocked},
+    {"Silent mode", "Turns the speaker off.", SilentMode_Value, SilentMode_Step},
+};
+static const SettingItem_t Controls[] = {
+    {"Diagonals", "Choose Ignore if a game picks\nup diagonals by accident.", DPadCtl_Value, DPadCtl_Step},
+    {"Save state shortcuts", "Menu + Select saves.\nMenu + Start loads.", ShortcutsValue, ShortcutsStep},
+    {"Button shortcuts", "All the Menu button shortcuts.", .Opens = &InfoUI_Shortcuts},
+};
+static const SettingItem_t Colours[] = {
+    {"Menu theme", "Colours of the menu.", MenuThemeCtl_Value, MenuThemeCtl_Step},
+    {"Game Boy palette", "Colours for Game Boy games.", PaletteUI_CurrentName, .Blocked = PaletteBlocked, .Opens = &PaletteUI},
+    {"Colour temperature", "Makes colour games warmer.", GBCColorTemp_Value, GBCColorTemp_Step, .Blocked = TemperatureBlocked},
+};
+static const SettingItem_t Library[] = {
+    {"Game list", "Show covers, or just names.", GameList_Value, GameList_Step},
+    {"Start-up", "What opens at power-on. Home\nopens even with a cartridge.", StartUp_Value, StartUp_Step},
+};
+static const SettingItem_t Connections[] = {
+#ifdef CONFIG_CHROMAGIC_WIFI_FILES
+    {"Wi-Fi", "Manage the SD card from a\nbrowser or Halcyon Installer.", .Opens = &WifiUI},
+#endif
+    {"USB transfers", "Lets Halcyon Installer use\nthe SD card over USB.", PCBackupMode_Value, PCBackupMode_Step, .Blocked = PCBackupMode_Blocked},
+    {"Player number", "Names this Chromatic's USB\nvideo if you stream several.", PlayerNum_Value, PlayerNum_Step},
+};
+
+#ifdef CONFIG_CHROMAGIC_WIFI_FILES
+static const char *WifiValue(void) { return WifiFilesUI_IsBusy() ? "Wi-Fi on" : ""; }
+#else
+#define WifiValue NULL
+#endif
+
+const SettingPage_t SettingPages[] = {
+    {"Screen", kMenuAccent_Display, Screen, COUNT(Screen)},
+    {"Brightness & sound", kMenuAccent_Status, Sound, COUNT(Sound), .Title = "Brightness"},
+    {"Controls", kMenuAccent_Controls, Controls, COUNT(Controls)},
+    {"Colours & theme", kMenuAccent_Palette, Colours, COUNT(Colours), MenuThemeCtl_Value, .Glass = true, .Title = "Colours"},
+    {"Game library", kMenuAccent_Display, Library, COUNT(Library)},
+    {"Wi-Fi & USB", kMenuAccent_System, Connections, COUNT(Connections), WifiValue},
+    {"Cartridge backup", kMenuAccent_System, .Opens = &CartBackupUI},
+    {"About", kMenuAccent_System, .Opens = &InfoUI_About},
+};
+const unsigned SettingPageCount = COUNT(SettingPages);

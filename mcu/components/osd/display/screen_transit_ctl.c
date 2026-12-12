@@ -6,21 +6,7 @@
 #include "mutex.h"
 #include "settings.h"
 
-LV_IMG_DECLARE(img_option_dis);
-LV_IMG_DECLARE(img_option_en);
-
-enum {
-    kToggleOptX_px = 77,
-
-    kToggleOptTop_Y_px = 52,
-    kToggleOptBtm_Y_px = 76,
-};
-
 typedef struct ScreenTransitCtl {
-    lv_obj_t* pImgOptionTopObj;
-    lv_obj_t* pImgOptionBtmObj;
-    lv_obj_t* pOptionTopTextObj;
-    lv_obj_t* pOptionBtmTextObj;
     ScreenTransitCtlState_t eCurrentState;
     fnOnUpdateCb_t fnOnUpdateCb;
 } ScreenTransitCtl_t;
@@ -30,68 +16,12 @@ static ScreenTransitCtl_t _Ctx;
 
 static void SaveToSettings(const ScreenTransitCtlState_t eNewState);
 
-OSD_Result_t ScreenTransitCtl_Draw(void* arg)
-{
-    if (arg == NULL)
-    {
-        return kOSD_Result_Err_NullDataPtr;
-    }
-
-    lv_obj_t *const pScreen = (lv_obj_t *const) arg;
-
-    const bool IsDisabled = (_Ctx.eCurrentState == kScreenTransitCtlState_Off);
-
-    if (_Ctx.pImgOptionTopObj == NULL)
-    {
-        _Ctx.pImgOptionTopObj = lv_img_create(pScreen);
-
-        lv_obj_t* pOff = _Ctx.pImgOptionTopObj;
-        lv_obj_align(pOff, LV_ALIGN_TOP_LEFT, kToggleOptX_px, IsDisabled ? kToggleOptBtm_Y_px : kToggleOptTop_Y_px);
-        lv_img_set_src(pOff, &img_option_dis);
-    }
-
-    if (_Ctx.pImgOptionBtmObj == NULL)
-    {
-        _Ctx.pImgOptionBtmObj = lv_img_create(pScreen);
-
-        lv_obj_t* pOn = _Ctx.pImgOptionBtmObj;
-        lv_obj_align(pOn, LV_ALIGN_TOP_LEFT, kToggleOptX_px, IsDisabled ? kToggleOptTop_Y_px : kToggleOptBtm_Y_px);
-        lv_img_set_src(pOn, &img_option_en);
-    }
-
-    if (_Ctx.pOptionTopTextObj == NULL)
-    {
-        _Ctx.pOptionTopTextObj = lv_label_create(IsDisabled ? _Ctx.pImgOptionBtmObj : _Ctx.pImgOptionTopObj);
-        lv_obj_align(_Ctx.pOptionTopTextObj, LV_ALIGN_CENTER, 1, 0);
-        lv_label_set_long_mode(_Ctx.pOptionTopTextObj, LV_LABEL_LONG_WRAP);
-        lv_obj_set_style_text_align(_Ctx.pOptionTopTextObj, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_width(_Ctx.pOptionTopTextObj, img_option_en.header.w * 0.60);
-        lv_obj_add_style(_Ctx.pOptionTopTextObj, OSD_GetStyleTextBlack(), 0);
-        lv_label_set_text(_Ctx.pOptionTopTextObj, "CLASSIC");
-    }
-
-    if (_Ctx.pOptionBtmTextObj == NULL)
-    {
-        _Ctx.pOptionBtmTextObj = lv_label_create(IsDisabled ? _Ctx.pImgOptionTopObj : _Ctx.pImgOptionBtmObj);
-        lv_obj_align(_Ctx.pOptionBtmTextObj, LV_ALIGN_CENTER, 1, 0);
-        lv_label_set_long_mode(_Ctx.pOptionBtmTextObj, LV_LABEL_LONG_WRAP);
-        lv_obj_set_style_text_align(_Ctx.pOptionBtmTextObj, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_width(_Ctx.pOptionBtmTextObj, img_option_en.header.w * 0.80);
-        lv_obj_add_style(_Ctx.pOptionBtmTextObj, OSD_GetStyleTextBlack(), 0);
-        lv_label_set_text(_Ctx.pOptionBtmTextObj, "SMOOTH");
-    }
-
-    return kOSD_Result_Ok;
-}
-
 void ScreenTransitCtl_Update(const ScreenTransitCtlState_t eNewState)
 {
     if ((unsigned)eNewState >= kNumScreenTransitCtlState)
     {
         return;
     }
-
-    ScreenTransitCtl_OnTransition(NULL);
 
     if (Mutex_Take(kMutexKey_ScreenTransitCtl) == kMutexResult_Ok)
     {
@@ -148,29 +78,6 @@ OSD_Result_t ScreenTransitCtl_OnButton(const Button_t Button, const ButtonState_
         default:
             break;
     }
-    return kOSD_Result_Ok;
-}
-
-OSD_Result_t ScreenTransitCtl_OnTransition(void* arg)
-{
-    (void)arg;
-
-    lv_obj_t** ToDelete[] = {
-        &_Ctx.pOptionTopTextObj,
-        &_Ctx.pOptionBtmTextObj,
-        &_Ctx.pImgOptionTopObj,
-        &_Ctx.pImgOptionBtmObj,
-    };
-
-    for (size_t i = 0; i < ARRAY_SIZE(ToDelete); i++)
-    {
-        if (*ToDelete[i] != NULL)
-        {
-            lv_obj_del(*ToDelete[i]);
-            *(ToDelete[i]) = NULL;
-        }
-    }
-
     return kOSD_Result_Ok;
 }
 

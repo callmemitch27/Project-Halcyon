@@ -59,6 +59,7 @@
 #include "pwrmgr.h"
 #include "rom_browser.h"
 #include "rom_browser_worker.h"
+#include "speed_memory.h"
 #include "virtual_cart.h"
 #include "diag_log.h"
 #include "boot_resume.h"
@@ -323,6 +324,14 @@ static void FastForwardToFpga(bool On)
     const esp_err_t Result = FPGA_Tx_Turbo(On);
     printf("FAST_FORWARD %s result=%s\n", On ? "on" : "off", esp_err_to_name(Result));
 }
+/* UI task: the quick menu's Always, for the running game. */
+static bool KeepSpeed(bool Always)
+{
+    char Path[LAST_GAME_PATH_SIZE];
+    const esp_err_t Result = VirtualCart_ActiveRomPath(Path, sizeof(Path)) ? SpeedMemory_Keep(Path, Always) : ESP_ERR_INVALID_STATE;
+    if (Result != ESP_OK) printf("SPEED keep_error=%s\n", esp_err_to_name(Result));
+    return Result == ESP_OK;
+}
 
 void app_main(void)
 {
@@ -504,7 +513,7 @@ void app_main(void)
     ESP_ERROR_CHECK(CartStore_RegisterConsoleCommands());
     ESP_ERROR_CHECK(VirtualCart_RegisterConsoleCommands());
     ESP_ERROR_CHECK(NativeStateControl_Init());
-    FastForwardUI_Register(FastForwardOnGbCore, FastForwardToFpga);
+    FastForwardUI_Register(FastForwardOnGbCore, FastForwardToFpga, KeepSpeed);
     ESP_ERROR_CHECK(PCBackup_RegisterConsoleCommand());
     ESP_ERROR_CHECK(PCConnect_RegisterConsoleCommands());
     DiagLog_RegisterConsoleCommand();

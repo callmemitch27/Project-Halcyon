@@ -31,7 +31,7 @@ Every run of the installer saves a full MCU backup in a new folder: `Magic-Trick
 | Linux: "This user can't open the Chromatic's serial port" or "USB programmer isn't accessible" | Nothing was written. Add the udev rule from [Linux: USB permissions](../installer/README.md#linux-usb-permissions), replug the Chromatic, then run the same operation again. |
 | "The Chromatic did not enter its programming mode" | Nothing was written. Turn the Chromatic off and on, stay in its menu without starting a game, wait a minute, then run the same operation again. Seen once, within a minute after the firmware resumed a game on the other game system at power-on. The installer already waits and retries twice before showing this. |
 | The installer refuses with "partition table checksum" or "unsupported layout" | Use **Restore backup**. |
-| The Chromatic starts but Status shows the wrong versions | Run **Back up & install / update** again, or **Uninstall**. |
+| The Chromatic starts but Settings → About shows the wrong versions | Run **Back up & install / update** again, or **Uninstall**. |
 | You want Halcyon gone | **Uninstall**, then ModRetro's updater if you want full stock. |
 | Uninstall refuses ("no earlier application") | Use **Restore backup**. |
 | ModRetro's updater or ChroMagician fails on the FPGA | Expected while Halcyon is installed. **Uninstall** (or **Restore backup**) first. |

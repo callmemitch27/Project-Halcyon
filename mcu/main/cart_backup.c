@@ -568,7 +568,7 @@ static esp_err_t DumpRom(const CartInfo_t *pInfo, RomWriter_t *pWriter)
             StepStart_us = esp_timer_get_time();
             CartBackupUI_SetProgress((uint8_t)((Bank * kBankSize + Offset) *
                                                80u / pInfo->RomSize),
-                                     "READING ROM");
+                                     "Reading the game");
             Ui_us += esp_timer_get_time() - StepStart_us;
         }
         StepStart_us = esp_timer_get_time();
@@ -659,7 +659,7 @@ static esp_err_t ReadRam(const CartInfo_t *pInfo, DataSinkFn_t Sink,
         {
             CartBackupUI_SetProgress(
                 (uint8_t)(80u + Linear * 20u / pInfo->RamSize),
-                "READING SAVE");
+                "Reading the save");
         }
         if ((Offset + sizeof(CartIoBuffer) >= kRamBankSize) ||
             (Linear + Chunk >= pInfo->RamSize))
@@ -1702,14 +1702,14 @@ static esp_err_t RunBackup(void)
     char SaveOld[kPathSize] = {0};
     char ErrorDetail[32] = {0};
 
-    CartBackupUI_SetProgress(0, "CHECKING SD");
+    CartBackupUI_SetProgress(0, "Checking the SD card");
     Result = SDCard_MountPhysical(&pCard);
     if (Result != ESP_OK)
     {
         snprintf(ErrorDetail, sizeof(ErrorDetail), "%s",
-                 Result == ESP_ERR_NOT_FOUND ? "NO SD CARD INSTALLED" :
-                 Result == ESP_ERR_TIMEOUT ? "SD CARD NOT RESPONDING" :
-                 "COULD NOT READ SD CARD");
+                 Result == ESP_ERR_NOT_FOUND ? "No SD card." :
+                 Result == ESP_ERR_TIMEOUT ? "The SD card isn't responding." :
+                 "Couldn't read the SD card.");
         goto Cleanup;
     }
     Mounted = true;
@@ -1725,7 +1725,7 @@ static esp_err_t RunBackup(void)
         goto Cleanup;
     }
 
-    CartBackupUI_SetProgress(0, "CHECKING CART");
+    CartBackupUI_SetProgress(0, "Checking the cartridge");
     Result = CartBulk_Begin();
     if (Result != ESP_OK)
     {
@@ -1754,7 +1754,7 @@ static esp_err_t RunBackup(void)
             const char *pTypeName = CartMapper_TypeName(Info.Raw[0x47]);
             printf("CARTBACKUP_UNSUPPORTED type=0x%02x mapper=\"%s\" rom_code=0x%02x ram_code=0x%02x\n",
                    Info.Raw[0x47], pTypeName, Info.Raw[0x48], Info.Raw[0x49]);
-            snprintf(ErrorDetail, sizeof(ErrorDetail), "TYPE %02X\n%.20s",
+            snprintf(ErrorDetail, sizeof(ErrorDetail), "Type %02X\n%.20s",
                      Info.Raw[0x47], pTypeName);
         }
         goto Cleanup;

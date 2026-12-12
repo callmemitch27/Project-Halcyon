@@ -81,6 +81,7 @@ int main(void) {
     RomTitle_Make("  _Pokemon_Crystal.gbc",false,title,sizeof(title));
     assert(!strcmp(title,"POKEMON CRYSTAL"));
     assert(!strcmp(RomTitle_Group(title,false,letter),"P"));
+    RomTitle_Show("  _Pokemon_Crystal (USA).gbc",false,title,sizeof(title)); assert(!strcmp(title,"Pokemon Crystal (USA)"));
     RomTitle_Make("Japan.v1",true,title,sizeof(title)); assert(!strcmp(title,"JAPAN.V1"));
     assert(!strcmp(RomTitle_Group(title,true,letter),"DIR"));
     assert(!strcmp(RomTitle_Group("1999",false,letter),"0-9"));

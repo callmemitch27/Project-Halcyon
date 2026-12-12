@@ -2,11 +2,11 @@
 
 The desktop app for Project Halcyon: it installs firmware on a ModRetro Chromatic, updates or uninstalls it, restores a backup, manages the games on your SD card and writes game carts.
 
-> **Version 0.3.0.** The installer is Project Halcyon 0.3.0 and installs the MCU firmware `halcyon-0.3.0` (built from `mcu/` with `mcu/tools/build_wifi.sh`) with four FPGA cores: Magic Trick's, unchanged except the GB/GBC core, which adds fast forward. It started as Magic Trick's installer `1.0.0-beta.28`, rebranded and restyled; its install, backup and recovery logic is unchanged.
+> **Version 1.0.0.** The installer is Project Halcyon 1.0.0 and installs the MCU firmware `halcyon-1.0.0` (built from `mcu/` with `mcu/tools/build_wifi.sh`) with four FPGA cores: Magic Trick's, unchanged except the GB/GBC core, which adds fast forward. It started as Magic Trick's installer `1.0.0-beta.28`, rebranded and restyled; its install, backup and recovery logic is unchanged.
 
 > **Beta firmware, installed at your own risk.** Project Halcyon and Magic Trick are independent community projects, not made, endorsed or supported by ModRetro. The installer rewrites your Chromatic's MCU and FPGA firmware and may void your warranty. Read the [recovery guide](../docs/recovery.md) before you install.
 
-One app installs Project Halcyon 0.3.0 on a ModRetro Chromatic, updates an earlier install, or uninstalls it. Python, esptool, openFPGALoader and all firmware are bundled. No internet connection is needed.
+One app installs Project Halcyon 1.0.0 on a ModRetro Chromatic, updates an earlier install, or uninstalls it. Python, esptool, openFPGALoader and all firmware are bundled. No internet connection is needed.
 
 **What you get:** Game Boy, Game Boy Color, Game Gear, Master System, NES and Atari Lynx on one device, switching cores automatically. Cover art and gameplay previews, Game Genie cheats, Recent games, last-game startup, native save states for all six systems (three slots per game, kept on the SD card), Game Gear in-game saves on the SD card, Wi-Fi file transfers, game carts that play without an SD card, and the Magic Trick boot animation.
 
@@ -49,7 +49,7 @@ The installer:
 5. Switches the MCU partition table to the new layout, last.
 6. Restarts the Chromatic and checks the running versions.
 
-It never writes the SD card or the bootloader, and never erases the whole flash. When it says it's done, turn the Chromatic off and on once. Status shows **Halcyon 0.3.0** and MCU **vhalcyon-0.3.0**.
+It never writes the SD card or the bootloader, and never erases the whole flash. When it says it's done, turn the Chromatic off and on once. Settings > About shows MCU **vhalcyon-1.0.0**.
 
 ## Lost in-game progress after loading a state
 
@@ -74,8 +74,8 @@ Choose **Restore backup…** and pick `mcu-backup.bin` from your **first** insta
 | | Speed | What to do |
 |---|---|---|
 | **Card reader** | Fastest | Take the SD card out of the Chromatic, put it in your computer and choose it. |
-| **Wi-Fi** | About 40 KB/s | On the Chromatic open **Settings > Wi-Fi Files**. Type the address it shows, then press A and type the 6-number WEB CODE. |
-| **USB** | Very slow, about 3 KB/s | On the Chromatic turn Wi-Fi off and **USB TRANSFERS** on. One box art takes about 8 s, one game about 5 min and one clip about 12 min, so use it for a few files only. |
+| **Wi-Fi** | About 40 KB/s | On the Chromatic open **Settings > Wi-Fi & USB > Wi-Fi** and turn it on. Type the address it shows, then the 6-number code (on 0.3.0 and earlier, press A to see it). |
+| **USB** | Very slow, about 3 KB/s | On the Chromatic turn Wi-Fi off and **USB transfers** on (Settings > Wi-Fi & USB). One box art takes about 8 s, one game about 5 min and one clip about 12 min, so use it for a few files only. |
 
 **2. Choose what to do**
 
@@ -105,7 +105,7 @@ From the command line: `app.py --library games|covers|previews TARGET [FILES…]
 
 **CARTRIDGE** turns a rewritable Game Boy cart into a multi-game cart for the Chromatic. ModRetro carts (MR.TETRIS has 2 MB) and most flash carts with AMD-style flash chips work; the 4 MB Codex cart should work but hasn't been tested yet. The Chromatic lists the cart's games under **Games > Cartridge**, with their box art, and plays them **without an SD card**. The only limit on how many games fit is the cart's size.
 
-**Connect.** Put the cart in and switch the Chromatic on. It reaches the cart only from its Game Boy side: the cart's own Game Boy game or the menu. If the cart starts a Game Gear or Lynx game by itself (a Magic Trick cart with one game), switch off and on holding **B** to stay in the menu. Then either turn Wi-Fi off and **USB TRANSFERS** on (System tab) and plug in a USB cable, or open **Settings > Wi-Fi Files** for Wi-Fi (faster: a 2 MB cart reads in about 80 s instead of about 110 s). The installer picks USB when a Chromatic is plugged in.
+**Connect.** Put the cart in and switch the Chromatic on. It reaches the cart only from its Game Boy side: the cart's own Game Boy game or the menu. If the cart starts a Game Gear or Lynx game by itself (a Magic Trick cart with one game), switch off and on holding **B** to stay in the menu. Then either turn Wi-Fi off and **USB transfers** on (Settings > Wi-Fi & USB) and plug in a USB cable, or open **Settings > Wi-Fi & USB > Wi-Fi** for Wi-Fi (faster: a 2 MB cart reads in about 80 s instead of about 110 s). The installer picks USB when a Chromatic is plugged in.
 
 **1. READ CART.** The whole cart, and its save memory, are copied to your computer first (`Documents/Magic Trick/Cartridge backups`, a `.bin` and a `.sav`; the folder keeps Magic Trick's name so backups made with its installer still show up). **RESTORE A CART BACKUP** (or **RESTORE BACKUP…** once a cart is read) puts one back exactly, save included. **BACKUP FOLDER** opens the folder; the files are for the installer, not to be opened.
 
@@ -131,7 +131,7 @@ To update a build, select its row and choose **REPLACE ROM**. The cart entry kee
 
 - Switching off within a few seconds of an in-game save can lose that save, as with SD games: the power switch cuts the power at once.
 - Saves and states made with and without an SD card are kept apart; a game finds the ones from where it's playing now.
-- Lynx games can't use Wi-Fi Files or USB TRANSFERS while loaded: start the cart's Game Boy game or open the menu first.
+- Lynx games can't use Wi-Fi or USB transfers while loaded: start the cart's Game Boy game or open the menu first.
 
 ## If something goes wrong
 
