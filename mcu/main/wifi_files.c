@@ -654,12 +654,12 @@ static void TransferTask(void *Arg)
 {
     (void)Arg;
     sdmmc_card_t *Card = NULL;
-    bool Lease = false, Wifi = false;
-    const char *Failure = "COULD NOT START";
+    bool Lease = false, Wifi = false, Idle = false;
+    const char *Failure = "Wi-Fi could not start.";
     esp_err_t Result = PCBackup_BeginWireless();
     LYNX_STEP("wifi lease %s", esp_err_to_name(Result));
     LYNX_HEAP("lease");
-    if (Result != ESP_OK) { Failure = "BUSY: STOP USB TRANSFERS"; goto Cleanup; }
+    if (Result != ESP_OK) { Failure = "Turn USB transfers off first."; goto Cleanup; }
     Lease = true;
     if (Stopping()) goto Cleanup;
     printf("WIFI_FILES before_sd heap8=%u largest_dma=%u\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
@@ -705,19 +705,19 @@ static void TransferTask(void *Arg)
                    (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
                    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
         Result = WifiNetwork_Poll();
-        if(Result != ESP_OK) { Failure="NETWORK MODE FAILED"; break; }
+        if(Result != ESP_OK) { Failure="The Wi-Fi radio stopped."; break; }
         /* A cartridge session (installer) holds the cartridge itself meanwhile. */
         Result = CartStore_FlashIsOpen() ? ESP_OK : CartBackup_SetPCMode(true);
-        if (Result != ESP_OK) { Failure = "TRANSFER MODE LOST"; break; }
+        if (Result != ESP_OK) { Failure = "File transfers stopped."; break; }
         portENTER_CRITICAL(&Lock);
-        bool Idle = esp_timer_get_time() - LastActivity > 10LL * 60 * 1000000;
+        Idle = esp_timer_get_time() - LastActivity > 10LL * 60 * 1000000;
         portEXIT_CRITICAL(&Lock);
-        if (Idle) { Failure = "IDLE: WI-FI STOPPED"; break; }
+        if (Idle) break;
     }
 Cleanup:
     portENTER_CRITICAL(&Lock); StopRequested = true; Status.Ready = false; portEXIT_CRITICAL(&Lock);
-    if (Result == ESP_ERR_NO_MEM) Failure = "NOT ENOUGH MEMORY";
-    Message("STOPPING WI-FI");
+    if (Result == ESP_ERR_NO_MEM) Failure = "Not enough memory.";
+    Message("Turning Wi-Fi off...");
     if (Server) { httpd_stop(Server); Server = NULL; }
     if (CartStore_FlashIsOpen()) (void)CartStore_FlashEnd(Card != NULL);
     if (Wifi) WifiNetwork_Stop();
@@ -725,17 +725,17 @@ Cleanup:
     if (Card)
     {
         esp_err_t Unmount = SDCard_Unmount(Card);
-        if (Unmount != ESP_OK) { Result = Unmount; Failure = "SD UNMOUNT FAILED"; }
+        if (Unmount != ESP_OK) { Result = Unmount; Failure = "The SD card did not close."; }
     }
     if (Lease)
     {
         esp_err_t Release = PCBackup_EndWireless();
-        if (Release != ESP_OK) { Result = Release; Failure = "MODE EXIT FAILED"; }
+        if (Release != ESP_OK) { Result = Release; Failure = "File transfers did not close."; }
     }
     printf("WIFI_FILES stopped error=%s heap8=%u\n", esp_err_to_name(Result), (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
     portENTER_CRITICAL(&Lock);
     memset(&Status, 0, sizeof(Status));
-    snprintf(Status.Message, sizeof(Status.Message), "%s", Result == ESP_OK && strcmp(Failure, "IDLE: WI-FI STOPPED") ? "WI-FI OFF" : Failure);
+    snprintf(Status.Message, sizeof(Status.Message), "%s", Result != ESP_OK ? Failure : Idle ? "It was not used for 10 minutes." : "");
     portEXIT_CRITICAL(&Lock);
     vTaskDelete(NULL);
 }
@@ -748,7 +748,7 @@ static void Start(void)
     if (CoreSwitch_HasCartStub())
     {
         LYNX_STEP("wifi refused: Lynx/NES core");
-        Message("PLAY A GB GAME FIRST");
+        Message("Start a Game Boy game first.");
         return;
     }
     portENTER_CRITICAL(&Lock);
@@ -758,13 +758,13 @@ static void Start(void)
         return;
     }
     Status.Busy=true; StopRequested=false;
-    snprintf(Status.Message,sizeof(Status.Message),"SAVING / STARTING...");
+    snprintf(Status.Message,sizeof(Status.Message),"Saving and starting...");
     portEXIT_CRITICAL(&Lock);
     LYNX_STEP("wifi start");
     if (xTaskCreate(TransferTask, "wifi_files", 6144, NULL, 3, NULL) != pdPASS)
     {
         portENTER_CRITICAL(&Lock); Status.Busy = false; portEXIT_CRITICAL(&Lock);
-        Message("NOT ENOUGH MEMORY");
+        Message("Not enough memory.");
     }
 }
 static void Toggle(bool Enable)

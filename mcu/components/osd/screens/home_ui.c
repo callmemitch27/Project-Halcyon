@@ -1,7 +1,7 @@
 #include "home_ui.h"
 
 #include "cover.h"
-#include "legacy_ui.h"
+#include "cart_backup_ui.h"
 #include "library_counts.h"
 #include "loading_ui.h"
 #include "menu_theme.h"
@@ -158,7 +158,7 @@ static bool CartButton(Button_t B)
     if (UiList_Move(&H.List, B, kCartRows)) return true;
     if (B != kButton_A) return false;
     if (H.List.Selected == kCartResume) RomBrowserUI_Resume();
-    else if (H.List.Selected == kCartBackup) UiNav_Push(&LegacyUI_CartBackup);
+    else if (H.List.Selected == kCartBackup) UiNav_Push(&CartBackupUI);
     else if (H.HasLast) LoadingUI_Continue(false, H.Title);
     return true;
 }

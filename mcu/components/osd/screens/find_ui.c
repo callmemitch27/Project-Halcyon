@@ -8,7 +8,7 @@
 
 enum { kFindSearch, kFindShow, kFindSort, kFindStar, kFindClear, kFindRows };
 /* "_" types a space, "<" deletes, and "OK", two keys wide, is done. */
-enum { kKeyRows = 4, kKeyCols = 10, kKeyX = 5, kKeyY = 42, kKeyW = 15, kKeyH = 16 };
+enum { kKeyRows = 4, kKeyCols = 10 };
 static const char *const kKeys[kKeyRows][kKeyCols] = {
     {"A","B","C","D","E","F","G","H","I","J"},
     {"K","L","M","N","O","P","Q","R","S","T"},
@@ -61,21 +61,14 @@ static void GetFindRow(unsigned Index, UiRow_t *Row)
 }
 static void PaintKeys(UiPaint_t *P)
 {
-    char Line[kRomQuerySize + 1];
-    snprintf(Line, sizeof(Line), "%s_", G.Want.Query);
-    const char *End = Line;   /* a long text shows its end */
-    while (UiPaint_Width(End, true) > kUiListW - 8) ++End;
-    UiPaint_Rect(P, kUiListX, 18, kUiListW, 17, MenuTheme_Grey(0x20));
-    UiPaint_Text(P, kUiListX + 4, 23, kUiListW - 8, End, true, P->Text);
+    UiPaint_Typed(P, G.Want.Query);
     for (unsigned R = 0; R < kKeyRows; ++R)
         for (unsigned C = 0; C < kKeyCols; ++C) {
             const char *Key = kKeys[R][C];
             if (C && !strcmp(Key, kKeys[R][C - 1])) continue;
             const bool Wide = C + 1 < kKeyCols && !strcmp(Key, kKeys[R][C + 1]), On = R == F.KeyRow && C == F.KeyCol;
-            const int X = kKeyX + (int)C * kKeyW, Y = kKeyY + (int)R * kKeyH, W = Wide ? 2 * kKeyW : kKeyW;
-            if (On) UiPaint_Bar(P, X, Y, W, kKeyH - 1, P->Selected);
-            const int TextW = UiPaint_Width(Key, On);
-            UiPaint_Text(P, X + (W - TextW + 1) / 2, Y + 4, TextW + 1, Key, On, On ? P->Panel : Key[0] == '_' || Key[0] == '<' || Wide ? P->Accent : P->Text);
+            UiPaint_Key(P, kUiKeysX + (int)C * kUiKeyW, kUiKeysY + (int)R * kUiKeyH, Wide ? 2 * kUiKeyW : kUiKeyW, Key, On,
+                        Key[0] == '_' || Key[0] == '<' || Wide ? P->Accent : P->Text);
         }
 }
 static void FindPaint(UiPaint_t *P)

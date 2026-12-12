@@ -292,3 +292,18 @@ void UiPaint_Sprite(UiPaint_t *P, int X, int Y, const lv_img_dsc_t *Image)
             if (Color.full != lv_color_hex(0xFF00FF).full) UiPaint_Rect(P, X + I, Y + J, End - I, 1, Color);
         }
 }
+
+void UiPaint_Key(UiPaint_t *P, int X, int Y, int W, const char *Key, bool On, lv_color_t Color)
+{
+    if (On) UiPaint_Bar(P, X, Y, W, kUiKeyH - 1, P->Selected);
+    const int TextW = UiPaint_Width(Key, On);
+    UiPaint_Text(P, X + (W - TextW + 1) / 2, Y + 4, TextW + 1, Key, On, On ? P->Panel : Color);
+}
+void UiPaint_Typed(UiPaint_t *P, const char *Text)
+{
+    enum { kCursorW = 6 };
+    while (*Text && UiPaint_Width(Text, true) > kUiListW - 9 - kCursorW) ++Text;
+    UiPaint_Rect(P, kUiListX, 18, kUiListW, 17, MenuTheme_Grey(0x20));
+    UiPaint_Text(P, kUiListX + 4, 23, kUiListW - 8, Text, true, P->Text);
+    UiPaint_Rect(P, kUiListX + 5 + UiPaint_Width(Text, true), 31, kCursorW - 1, 1, P->Accent);
+}

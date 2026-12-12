@@ -10,7 +10,7 @@
 #include "game_list_mode.h"
 #include "gbc_color_temp.h"
 #include "info_ui.h"
-#include "legacy_ui.h"
+#include "cart_backup_ui.h"
 #include "low_batt_icon_ctl.h"
 #include "lynx_stretch.h"
 #include "menu_theme.h"
@@ -101,7 +101,7 @@ static const SettingItem_t Library[] = {
 };
 static const SettingItem_t Connections[] = {
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES
-    {"Wi-Fi", "Copy games from a browser", .Opens = &LegacyUI_Wifi},
+    {"Wi-Fi", "Copy games from a browser", .Opens = &WifiUI},
 #endif
     {"USB transfers", "Copy files with the\nChroMagician app", PCBackupMode_Value, PCBackupMode_Step, .Blocked = PCBackupMode_Blocked},
     {"Player number", "Names the USB video, for\nstreaming several at once", PlayerNum_Value, PlayerNum_Step},
@@ -120,7 +120,7 @@ const SettingPage_t SettingPages[] = {
     {"Colours & theme", kMenuAccent_Palette, Colours, COUNT(Colours), MenuThemeCtl_Value, .Glass = true, .Title = "Colours"},
     {"Game library", kMenuAccent_Display, Library, COUNT(Library)},
     {"Wi-Fi & USB", kMenuAccent_System, Connections, COUNT(Connections), WifiValue},
-    {"Cartridge backup", kMenuAccent_System, .Opens = &LegacyUI_CartBackup},
+    {"Cartridge backup", kMenuAccent_System, .Opens = &CartBackupUI},
     {"About", kMenuAccent_System, .Opens = &InfoUI_About},
 };
 const unsigned SettingPageCount = COUNT(SettingPages);

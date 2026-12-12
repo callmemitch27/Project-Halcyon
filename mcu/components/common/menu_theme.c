@@ -29,7 +29,6 @@ static const struct { uint32_t Stock, Soft; } SoftAccents[] = {
 };
 
 static MenuTheme_t eCurrent;
-static lv_color_t TabAccent;
 
 void MenuTheme_Set(MenuTheme_t eTheme)
 {
@@ -72,5 +71,3 @@ lv_color_t MenuTheme_Grey(uint8_t Level)
     return lv_color_make((Text >> 16 & 0xFF) * Level / 255, (Text >> 8 & 0xFF) * Level / 255, (Text & 0xFF) * Level / 255);
 }
 
-void MenuTheme_SetTabAccent(lv_color_t Accent) { TabAccent = Accent; }
-lv_color_t MenuTheme_TabAccent(void) { return TabAccent; }

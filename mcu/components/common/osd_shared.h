@@ -73,10 +73,3 @@ typedef struct OSD_Widget {
     const char* Name;
 } OSD_Widget_t;
 
-OSD_Result_t OSD_Common_Init(void);
-/* Puts the current theme's text colours into the shared styles below. */
-void OSD_ApplyTheme(void);
-lv_style_t* OSD_GetStyleTextWhite(void);
-lv_style_t* OSD_GetStyleTextGrey(void);
-lv_style_t* OSD_GetStyleTextBlack(void);
-lv_style_t* OSD_GetStyleTextWhite_L(void);

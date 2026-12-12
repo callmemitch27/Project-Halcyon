@@ -3,9 +3,7 @@
 #include "osd_shared.h"
 #include "settings.h"
 
-OSD_Result_t Brightness_Draw(void* arg);
 void Brightness_Update(const uint8_t Brightness);
-OSD_Result_t Brightness_OnTransition(void* arg);
 OSD_Result_t Brightness_OnButton(const Button_t Button, const ButtonState_t State, void *arg);
 uint8_t Brightness_GetLevel(void);
 /* The level the user chose, 1 to Max, whatever the low battery limit shows. */

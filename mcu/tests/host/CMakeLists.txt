@@ -15,55 +15,17 @@ add_library(lvgl_host STATIC ${LV_SOURCES} "${FW_ROOT}/components/common/menu_th
 # pointers (about 1.5x here), so the host pool is scaled to match.
 target_compile_definitions(lvgl_host PUBLIC LV_CONF_SKIP LV_COLOR_DEPTH=16 LV_FONT_MONTSERRAT_28=1 LV_MEM_SIZE=49152 LV_LVGL_H_INCLUDE_SIMPLE "CONFIG_CHROMATIC_FW_VER_STR=\"1.0.0 (4.2)\"")
 target_include_directories(lvgl_host PUBLIC "${LV_ROOT}" "stubs")
-set(FW_INCLUDES main components/common components/dlist components/button components/battery components/settings components/mutex components/osd components/osd/system components/osd/status components/osd/display components/osd/controls components/osd/palette components/menu_mgr components/tab components/ui components/osd/screens)
+set(FW_INCLUDES main components/common components/dlist components/button components/battery components/settings components/mutex components/osd components/osd/system components/osd/status components/osd/display components/osd/controls components/osd/palette components/ui components/osd/screens)
 foreach(DIR ${FW_INCLUDES})
   target_include_directories(lvgl_host PUBLIC "${FW_ROOT}/${DIR}")
 endforeach()
-add_executable(osd_test osd_test.c
-  "${FW_ROOT}/components/tab/tab_list/tab_list.c"
-  "${FW_ROOT}/components/tab/tab_shared.c"
-  "${FW_ROOT}/components/battery/battery.c"
-  "${FW_ROOT}/components/images/icon_bat_large_g.c"
-  "${FW_ROOT}/components/images/icon_bat_large_y.c"
-  "${FW_ROOT}/components/images/icon_bat_large_r.c"
-  "${FW_ROOT}/components/images/icon_charging.c"
-  "${FW_ROOT}/components/osd/system/rom_browser_ui.c"
-  "${FW_ROOT}/components/osd/system/rom_browser_scroll.c"
-  "${FW_ROOT}/components/osd/system/banner_font.c"
-  "${FW_ROOT}/components/osd/system/progress_font.c"
-  "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c"
-  "${FW_ROOT}/components/osd/system/cart_backup_ui.c"
-  "${FW_ROOT}/components/osd/system/native_state_ui.c"
-  "${FW_ROOT}/components/osd/system/quick_sheet_ui.c"
-  "${FW_ROOT}/components/osd/system/fast_forward_ui.c"
-  "${FW_ROOT}/components/osd/status/fw.c"
-  "${FW_ROOT}/components/osd/display/menu_theme_ctl.c"
-  "${FW_ROOT}/components/menu_mgr/menu_mgr.c"
-  "${FW_ROOT}/components/menu_mgr/menu_theme_images.c"
-  "${FW_ROOT}/components/common/osd_shared.c"
-  "${FW_ROOT}/components/fonts/fingfai.c"
-  "${FW_ROOT}/components/fonts/jf_dot_k14.c"
-  "${FW_ROOT}/components/images/menu_system.c"
-  "${FW_ROOT}/components/images/menu_backups_accent.c"
-  "${FW_ROOT}/components/images/menu_status.c"
-  "${FW_ROOT}/components/images/menu_display.c"
-  "${FW_ROOT}/components/images/menu_controls.c"
-  "${FW_ROOT}/components/images/menu_palette.c"
-  "${FW_ROOT}/components/images/menu_palette_gbc.c"
-  "${FW_ROOT}/components/images/img_option_en.c"
-  "${FW_ROOT}/components/images/img_option_dis.c"
-  "${FW_ROOT}/components/images/img_toggle_on.c"
-  "${FW_ROOT}/components/images/img_toggle_off.c"
-  "${FW_ROOT}/components/images/img_halcyon_emblem.c")
-target_link_libraries(osd_test PRIVATE lvgl_host m)
 add_executable(pc_mode_test pc_mode_test.c "${FW_ROOT}/components/osd/system/pc_backup_mode.c")
 target_compile_options(pc_mode_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(pc_mode_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(pc_mode_test PRIVATE lvgl_host m)
 enable_testing()
 set(UI_PARTS "${FW_ROOT}/components/ui/ui_font.c" "${FW_ROOT}/components/ui/ui_font_bold.c" "${FW_ROOT}/components/ui/ui_paint.c" "${FW_ROOT}/components/ui/ui_nav.c"
-  "${FW_ROOT}/components/osd/system/banner_font.c" "${FW_ROOT}/components/fonts/fingfai.c" "${FW_ROOT}/components/battery/battery.c"
-  "${FW_ROOT}/components/images/icon_bat_large_g.c" "${FW_ROOT}/components/images/icon_bat_large_y.c" "${FW_ROOT}/components/images/icon_bat_large_r.c" "${FW_ROOT}/components/images/icon_charging.c")
+  "${FW_ROOT}/components/osd/system/banner_font.c" "${FW_ROOT}/components/fonts/fingfai.c" "${FW_ROOT}/components/battery/battery.c")
 add_executable(ui_test ui_test.c ${UI_PARTS})
 target_link_libraries(ui_test PRIVATE lvgl_host m)
 add_test(NAME ui_screens COMMAND ui_test)
@@ -93,13 +55,11 @@ add_executable(ui_games_test ui_games_test.c ${UI_PARTS} "${OSD}/system/rom_brow
 target_compile_definitions(ui_games_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
 target_link_libraries(ui_games_test PRIVATE lvgl_host m)
 add_test(NAME ui_games COMMAND ui_games_test)
-set(LEGACY_PARTS "${OSD}/screens/legacy_ui.c" "${OSD}/system/progress_font.c" "${OSD}/system/wifi_files_ui.c" "${OSD}/system/cart_backup_ui.c"
-  "${FW_ROOT}/components/common/osd_shared.c" "${FW_ROOT}/components/fonts/jf_dot_k14.c")
-add_executable(ui_legacy_test ui_legacy_test.c ${UI_PARTS} ${LEGACY_PARTS})
-target_compile_definitions(ui_legacy_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
-target_link_libraries(ui_legacy_test PRIVATE lvgl_host m)
-add_test(NAME ui_legacy COMMAND ui_legacy_test)
-add_executable(ui_menu_test ui_menu_test.c ${UI_PARTS} ${SETTINGS_PARTS} ${LEGACY_PARTS}
+add_executable(ui_wifi_test ui_wifi_test.c ${UI_PARTS})
+target_compile_definitions(ui_wifi_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
+target_link_libraries(ui_wifi_test PRIVATE lvgl_host m)
+add_test(NAME ui_wifi COMMAND ui_wifi_test)
+add_executable(ui_menu_test ui_menu_test.c ${UI_PARTS} ${SETTINGS_PARTS} "${OSD}/screens/wifi_files_ui.c" "${OSD}/screens/cart_backup_ui.c"
   "${OSD}/osd.c" "${OSD}/osd_default.c" "${FW_ROOT}/components/button/button.c"
   "${OSD}/screens/home_ui.c" "${OSD}/screens/games_ui.c" "${OSD}/screens/find_ui.c" "${OSD}/screens/cheats_ui.c" "${OSD}/screens/loading_ui.c" "${OSD}/screens/cover.c" "${OSD}/screens/library_counts.c"
   "${OSD}/system/rom_browser_link.c" "${OSD}/system/rom_browser_scroll.c" "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c" "${OSD}/screens/quick_menu_ui.c" "${OSD}/screens/states_ui.c" "${OSD}/system/native_state_ui.c" "${OSD}/system/fast_forward_ui.c")
@@ -111,7 +71,6 @@ add_test(NAME ui_menu COMMAND ui_menu_test)
 add_executable(gfx_start_test gfx_start_test.c "${FW_ROOT}/main/gfx.c" "${FW_ROOT}/components/osd/system/banner_font.c")
 target_link_libraries(gfx_start_test PRIVATE lvgl_host m)
 add_test(NAME menu_startup_ready COMMAND gfx_start_test)
-add_test(NAME backups_menu COMMAND osd_test)
 add_executable(rom_browser_test rom_browser_test.c "${FW_ROOT}/main/rom_browser.c" "${FW_ROOT}/main/game_index.c" "${FW_ROOT}/main/play_counts.c" "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c")
 target_compile_definitions(rom_browser_test PRIVATE ROM_BROWSER_ROOT="${CMAKE_CURRENT_BINARY_DIR}/rom-browser-fixture" ROM_BROWSER_FAVORITES="${CMAKE_CURRENT_BINARY_DIR}/rom-browser-favorites.txt" ROM_BROWSER_CHEATS="${CMAKE_CURRENT_BINARY_DIR}/rom-browser-cheats" PLAY_COUNTS_FILE="${CMAKE_CURRENT_BINARY_DIR}/rom-browser-plays.bin" ROM_BROWSER_INDEX="${CMAKE_CURRENT_BINARY_DIR}/rom-browser-index")
 target_link_libraries(rom_browser_test PRIVATE lvgl_host m)
@@ -202,10 +161,6 @@ target_link_options(button_input_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(button_input_test PRIVATE lvgl_host m)
 add_test(NAME physical_select_button COMMAND button_input_test)
 
-target_sources(osd_test PRIVATE "${FW_ROOT}/components/button/button.c")
-target_compile_options(osd_test PRIVATE -ffunction-sections -fdata-sections)
-target_link_options(osd_test PRIVATE ${DEAD_STRIP})
-
 add_executable(recent_games_test recent_games_test.c "${FW_ROOT}/main/recent_games.c")
 target_link_libraries(recent_games_test PRIVATE lvgl_host m)
 add_test(NAME recent_game_history COMMAND recent_games_test)
@@ -222,9 +177,7 @@ target_compile_options(wifi_http_test PRIVATE -ffunction-sections -fdata-section
 target_link_options(wifi_http_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(wifi_http_test PRIVATE lvgl_host m)
 add_test(NAME wifi_http COMMAND wifi_http_test)
-target_sources(osd_test PRIVATE "${FW_ROOT}/components/osd/system/wifi_files_ui.c")
 
-target_compile_definitions(osd_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
 add_executable(wifi_credentials_test wifi_credentials_test.c)
 target_link_libraries(wifi_credentials_test PRIVATE lvgl_host m)
 add_test(NAME wifi_credentials COMMAND wifi_credentials_test)

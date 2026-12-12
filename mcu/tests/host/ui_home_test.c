@@ -5,7 +5,7 @@
 #include "battery.h"
 #include "button.h"
 #include "home_ui.h"
-#include "legacy_ui.h"
+#include "cart_backup_ui.h"
 #include "mutex.h"
 #include "osd.h"
 #include "pc_backup_mode.h"
@@ -70,7 +70,7 @@ void LoadingUI_Continue(bool Auto, const char *Title) { assert(!strcmp(Title, La
 
 static void PaintStub(UiPaint_t *P) { UiPaint_Title(P, "Old", false); }
 static const UiScreen_t Games = {.Paint = PaintStub}, Favourites = {.Paint = PaintStub}, Settings = {.Paint = PaintStub}, Quick = {.Paint = PaintStub};
-const UiScreen_t LegacyUI_CartBackup = {.Paint = PaintStub};
+const UiScreen_t CartBackupUI = {.Paint = PaintStub};
 static const UiScreen_t *PickFirst(void) { return Playing ? &Quick : HomeUI_Pick(); }
 static const UiScreen_t *PickGames(void) { return &Games; }
 static const UiScreen_t *PickFavourites(void) { return &Favourites; }
@@ -172,7 +172,7 @@ static void TestCartridge(void)
     Picture("cartridge");
     Press(kButton_A); assert(Resumes == 1 && Continue == -1);   /* one press never replaces the cartridge's game */
     Press(kButton_Down); Press(kButton_A); assert(Continue == 0 && Here() == &Loading); Press(kButton_B); assert(Here() == &CartridgeUI);
-    Continue = -1; Reopen(); Press(kButton_Up); Press(kButton_A); assert(Here() == &LegacyUI_CartBackup);
+    Continue = -1; Reopen(); Press(kButton_Up); Press(kButton_A); assert(Here() == &CartBackupUI);
     Press(kButton_B); assert(Here() == &CartridgeUI && HostPixel(5, 25 + 2 * 17) == Bar());
     HasLast = false; Reopen(); Picture("cartridge-no-last"); Press(kButton_Down); Press(kButton_A);
     assert(Continue == -1 && Here() == &CartridgeUI); HasLast = true;

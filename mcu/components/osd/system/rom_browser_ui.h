@@ -103,13 +103,9 @@ typedef struct {
     bool (*Poll)(RomBrowserJobResult_t *Result);
     void (*Cancel)(void);
     void (*RequestArt)(const char *Path, uint32_t Token);
-    bool (*CopyArt)(uint32_t Token, uint8_t *Pixels, bool *Valid);
-    /* The same request's picture at 64x46, instead of CopyArt. */
+    /* The cover asked for, at 64x46. */
     bool (*CopyArtHalf)(uint32_t Token, uint16_t *Pixels, bool *Valid);
     void (*RequestVideo)(const char *Path, uint32_t Token);
-    bool (*CopyVideo)(uint32_t Token, uint8_t *Pixels, bool *Valid);
-    void (*RequestBadge)(const char *RomPath, uint32_t Token);
-    bool (*CopyBadge)(uint32_t Token, CheatBadge_t *Badge);
     /* Halcyon: apply a filter, sort and search query on the worker (may read the SD card). */
     esp_err_t (*BeginView)(RomFilter_t Filter, RomSort_t Sort, const char *Query, size_t Selected);
     /* Halcyon: run the data source's LoadNames on the worker. */
@@ -117,7 +113,7 @@ typedef struct {
     /* Read after the same moment's cover; NULL drops an earlier request. */
     void (*RequestDetails)(const char *RomPath, uint32_t Token);
     bool (*CopyDetails)(uint32_t Token, RomDetails_t *Out);
-    /* The clip's newest picture at 64x46, instead of CopyVideo. */
+    /* The clip's newest picture at 64x46. */
     bool (*CopyVideoHalf)(uint32_t Token, uint16_t *Pixels, bool *Valid);
     /* Once nothing else is waiting; Begin drops the request. */
     void (*RequestCounts)(void);
@@ -127,14 +123,6 @@ void RomBrowserUI_RegisterAsync(const RomBrowserAsync_t *Backend);
 /* What was registered, for the menu's other screens. Never NULL; members may be. */
 const RomBrowserDataSource_t *RomBrowserUI_GetSource(void);
 const RomBrowserAsync_t *RomBrowserUI_GetAsync(void);
-/* Horizontal input belongs to the system picker while it has focus. */
-bool RomBrowserUI_HandleHorizontal(Button_t Button, ButtonState_t State);
-
-OSD_Result_t RomBrowserUI_Draw(void *pArg);
-OSD_Result_t RomBrowserUI_OnButton(Button_t Button, ButtonState_t State,
-                                   void *pArg);
-OSD_Result_t RomBrowserUI_OnTransition(void *pArg);
-
 void RomBrowserUI_RegisterDataSource(const RomBrowserDataSource_t *pSource);
 void RomBrowserUI_SetProgress(uint32_t Completed, uint32_t Total);
 bool RomBrowserUI_SetComplete(void);
@@ -143,22 +131,6 @@ void RomBrowserUI_SetError(esp_err_t Error);
  * of the error name. */
 void RomBrowserUI_SetErrorText(const char *pDetail);
 
-bool RomBrowserUI_HasPickerFocus(void);
-/* Nothing in the library for B to go back to (or files are in use): B leaves it. */
-bool RomBrowserUI_AtTop(void);
-/* The running game is being saved and closed. */
-bool RomBrowserUI_IsStopping(void);
-/* The running game's cheats are open (RomBrowserUI_RequestActiveCheats). */
-bool RomBrowserUI_CheatsFromGame(void);
-/* Halcyon quick sheet: the Games tab, when it next draws, closes the running
- * game (saving it) or opens the running game's cheat list. */
-void RomBrowserUI_RequestQuit(void);
-void RomBrowserUI_RequestActiveCheats(void);
-/* The library opens on the systems, not the Continue card (quick sheet's All games). */
-void RomBrowserUI_RequestBrowse(void);
-/* The last game starts when this screen next draws, from its game save or (Auto)
- * from slot A. Dropped while files are in use. */
-void RomBrowserUI_RequestContinue(bool Auto);
 /* Close the menu and return to the running game (no-op without a data source hook). */
 void RomBrowserUI_Resume(void);
 /* True with the title when an SD game is running (the quick sheet's cue). */

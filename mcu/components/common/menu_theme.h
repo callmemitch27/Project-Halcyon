@@ -41,6 +41,3 @@ lv_color_t MenuTheme_Text(void);            /* white in Classic */
 /* A grey (or white) of the stock menu, in the theme's text tint. */
 lv_color_t MenuTheme_Grey(uint8_t Level);
 
-/* The open tab's colour, for the frame and button images (menu_theme_images.c). */
-void MenuTheme_SetTabAccent(lv_color_t Accent);
-lv_color_t MenuTheme_TabAccent(void);

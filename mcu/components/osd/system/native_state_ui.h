@@ -24,12 +24,6 @@ typedef void (*NativeStateRead)(NativeStateView *);
 typedef bool (*NativeStateRequest)(bool Load, unsigned Slot);
 typedef void (*NativeStateShortcuts)(bool Enabled);
 void NativeStateUI_Register(NativeStateRead Read, NativeStateRequest Request, NativeStateShortcuts Shortcuts);
-OSD_Result_t NativeStateUI_Draw(void *Screen);
-OSD_Result_t NativeStateUI_OnButton(Button_t Button, ButtonState_t State, void *Arg);
-OSD_Result_t NativeStateUI_OnTransition(void *Arg);
-bool NativeStateUI_HandlesButton(Button_t Button);
-bool NativeStateUI_IsOpen(void);
-void NativeStateUI_Open(void);
 
 void NativeStateUI_RequestOpen(void);
 /* Halcyon quick sheet: the controller's view, and a save (Load false) or load

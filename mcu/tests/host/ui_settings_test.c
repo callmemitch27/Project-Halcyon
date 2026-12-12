@@ -12,7 +12,7 @@
 #include "custom_palettes.h"
 #include "gbc_color_temp.h"
 #include "info_ui.h"
-#include "legacy_ui.h"
+#include "cart_backup_ui.h"
 #include "native_state_ui.h"
 #include "palette_ui.h"
 #include "pc_backup_mode.h"
@@ -36,7 +36,7 @@ void NativeStateUI_ReadView(NativeStateView *View) { *View = (NativeStateView){.
 void NativeStateUI_SetShortcuts(bool On) { ShortcutsOn = On; }
 static const UiScreen_t OldStub = {.StockAccent = kMenuAccent_System};
 static void PaintStub(UiPaint_t *P) { UiPaint_Title(P, "Old", false); }
-const UiScreen_t LegacyUI_Wifi = {.StockAccent = kMenuAccent_System, .Paint = PaintStub}, LegacyUI_CartBackup = {.StockAccent = kMenuAccent_System, .Paint = PaintStub};
+const UiScreen_t WifiUI = {.StockAccent = kMenuAccent_System, .Paint = PaintStub}, CartBackupUI = {.StockAccent = kMenuAccent_System, .Paint = PaintStub};
 static bool Running(void) { return Playing; }
 static const char *NoUsbText(void) { return NoUsb; }
 
@@ -134,9 +134,9 @@ static void TestBlocked(void)
     WifiOn = false; NoUsb = "No USB transfers while\na Lynx game is loaded"; PCBackupMode_RegisterUnavailable(NoUsbText);
     assert(!strcmp(Item->Blocked(), NoUsb)); Press(kButton_A); assert(SavedKey == -1);
     NoUsb = NULL; assert(!Item->Blocked()); Press(kButton_A); assert(SavedKey == kSettingKey_PCBackupMode); Press(kButton_A);
-    Press(kButton_Up); Press(kButton_A); assert(UiNav_Current() == &LegacyUI_Wifi);
+    Press(kButton_Up); Press(kButton_A); assert(UiNav_Current() == &WifiUI);
     Press(kButton_B); Press(kButton_B);
-    (void)OpenPage("Cartridge backup"); assert(UiNav_Current() == &LegacyUI_CartBackup);
+    (void)OpenPage("Cartridge backup"); assert(UiNav_Current() == &CartBackupUI);
 
     const SettingItem_t *Keys = GoTo(OpenPage("Controls"), "Save state shortcuts");
     assert(!strcmp(Keys->Value(), "On")); Press(kButton_A); assert(!ShortcutsOn && !strcmp(Keys->Value(), "Off")); Press(kButton_A);

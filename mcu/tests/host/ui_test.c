@@ -233,7 +233,7 @@ static lv_obj_t *NavScreen;
 static unsigned Opened[6], Closed[6], Painted[6];
 static bool UseSides;
 static UiList_t Picked;
-static lv_obj_t *OwnObject;
+static void *Own;
 #define STUB(I) \
     static void Open##I(void) { ++Opened[I]; } \
     static void Close##I(void) { ++Closed[I]; } \
@@ -250,9 +250,9 @@ static void Open4(void) { ++Opened[4]; Picked = (UiList_t){0}; }
 static void Close4(void) { ++Closed[4]; }
 static void Paint4(UiPaint_t *P) { UiRow_t R; (void)R; RowCount = 5; UiPaint_List(P, 16, 14, 8, 5, Picked.Selected, Picked.SinceMs, GetRow); }
 static const UiScreen_t ListStub = {.StockAccent = kMenuAccent_System, .Open = Open4, .Paint = Paint4, .Button = ListButton, .Close = Close4};
-static void Draw5(lv_obj_t *Screen) { if (!OwnObject) OwnObject = lv_obj_create(Screen); }
-static void Close5(void) { ++Closed[5]; if (OwnObject) lv_obj_del(OwnObject); OwnObject = NULL; }
-static const UiScreen_t OwnStub = {.StockAccent = kMenuAccent_System, .Draw = Draw5, .Close = Close5};
+static void Open5(void) { Own = lv_mem_alloc(64); }
+static void Close5(void) { ++Closed[5]; lv_mem_free(Own); Own = NULL; }
+static const UiScreen_t OwnStub = {.StockAccent = kMenuAccent_System, .Open = Open5, .Paint = Paint0, .Close = Close5};
 static const UiScreen_t *PickFirst(void) { return Playing ? &ListStub : &Stub0; }
 static const UiScreen_t *Wanted;
 static const UiScreen_t *TakeWanted(void) { const UiScreen_t *W = Wanted; Wanted = NULL; return W; }
@@ -305,10 +305,10 @@ static void TestLevels(void)
     /* Hidden, then shown, two levels down. */
     Visible = true; Tick(20); Press(kButton_Right);
     UiNav_Push(&ListStub); UiNav_Push(&OwnStub); Tick(20);
-    assert(OwnObject);
-    const unsigned Own = Closed[5], List = Closed[4], Games = Closed[1];
+    assert(Own);
+    const unsigned Last = Closed[5], List = Closed[4], Games = Closed[1];
     Reopen();
-    assert(!OwnObject && Closed[5] == Own + 1 && Closed[4] == List + 1 && Closed[1] == Games + 1);
+    assert(!Own && Closed[5] == Last + 1 && Closed[4] == List + 1 && Closed[1] == Games + 1);
     assert(UiNav_Current() == &Stub0);
     for (unsigned I = 0; I < 9; ++I) UiNav_Push(&ListStub);        /* never past its depth */
     Tick(20); Reopen();

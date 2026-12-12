@@ -1,7 +1,6 @@
 #include "battery.h"
 
 #include "osd_shared.h"
-#include "line.h"
 #include "lvgl.h"
 #include "mutex.h"
 #include "esp_log.h"
@@ -25,22 +24,7 @@ typedef uint32_t TickType_t;
 #endif
 
 // #define BATT_DISP_TEST
-// #define BATT_DISP_VOLTAGE
 // #define FILTER_BATT_DATA
-
-enum {
-    kBorderImgGreen,
-    kBorderImgYellow,
-    kBorderImgRed,
-    kNumBorderImages
-};
-
-enum {
-    kFillTop,
-    kFillMid,
-    kFillBtm,
-    kNumFill,
-};
 
 // All values are expected in Volts
 typedef struct Threshold {
@@ -81,42 +65,16 @@ const Thresholds_t _Thresholds[kNumBatteryKind] = {
 };
 
 enum {
-    kWidget_XPos_px = 53u,
-    kWidget_YPos_px = 117u,
-
-    kWidget_W_px = 106u,
-    kWidget_H_px = 136u,
-
-    kFill_XStart_px = 57u,
-    kFill_XEnd_px = 99u,
-
-    kColor_Border = 0x000000,
-
-    // Three shades of red
-    kColor_LightRed = 0xFF7660,
     kColor_Red = 0xFF0000,
-    kColor_DarkRed = 0xCC0000,
-
-    // Three shades of yellow
-    kColor_LightYellow = 0xFFFF33,
     kColor_Yellow = 0xFFCC00,
-    kColor_DarkYellow = 0xFF9900,
-
-    // Three shades of green
-    kColor_LightGreen = 0xC6FF00,
-    kColor_Green = 0x80FF00,
-    kColor_DarkGreen = 0x66CB01,
 
     kBattVSettleTime_ms = 7000,
 };
 
 typedef struct Battery {
     float battLevel_V;
-    float battRawLevel_V;
     BatteryKind_t eBattKind;
     LipoChargeStatus_t LiPoIsCharging;
-    bool firstDraw;
-    lv_obj_t * battBorderImage;
     TickType_t BootTime_ticks;
 
     #ifdef FILTER_BATT_DATA
@@ -127,15 +85,8 @@ typedef struct Battery {
     uint8_t TestMode;
     #endif
 
-    #ifdef BATT_DISP_VOLTAGE
-    lv_obj_t* pBattVoltageText;
-    lv_obj_t* pBattRawVoltageText;
-    #endif
-
-    lv_obj_t* pIconChargingObj;
-    bool Compact, TitleBar;
     lv_color_t Ink;
-    lv_obj_t *pCompact, *pCompactBody, *pCompactFill, *pCompactTerminal, *pCompactCharge;
+    lv_obj_t *pIcon, *pBody, *pFill, *pTerminal, *pCharge;
 
 } Battery_t;
 
@@ -143,26 +94,7 @@ static Battery_t _ctx;
 
 const char* TAG = "battery";
 
-static Line_t _fill[kNumFill] = {
-    [kFillTop] = { .points = { {kFill_XStart_px, 120}, {kFill_XEnd_px, 120} }, .width = 2, /* color is set by level*/ },
-    [kFillMid] = { .points = { {kFill_XStart_px, 122}, {kFill_XEnd_px, 122} }, .width = 5, /* color is set by level*/ },
-    [kFillBtm] = { .points = { {kFill_XStart_px, 127}, {kFill_XEnd_px, 127} }, .width = 6, /* color is set by level*/ },
-};
-
-LV_IMG_DECLARE(icon_bat_large_g);
-LV_IMG_DECLARE(icon_bat_large_y);
-LV_IMG_DECLARE(icon_bat_large_r);
-LV_IMG_DECLARE(icon_charging);
-
-const void * _batt_borders[kNumBorderImages] = {
-    &icon_bat_large_g,
-    &icon_bat_large_y,
-    &icon_bat_large_r
-};
-
 static OSD_Result_t Battery_Draw(void* arg);
-static void set_fill_color(const float batt_V, const BatteryKind_t eKind);
-static void set_fill_level(const uint32_t i, Line_t *const pFill, const float batt_V, const BatteryKind_t eKind);
 #if defined(ESP_PLATFORM)
 static bool hasPowerUpSettlingElapsed(void);
 #endif
@@ -183,8 +115,6 @@ OSD_Result_t Battery_Init(OSD_Widget_t *const pWidget)
     _ctx.BootTime_ticks = xTaskGetTickCount();
 #endif
 
-    _ctx.firstDraw = true;
-
     // Assume no charge and AA chemistry until we get enough data from the FPGA
     _ctx.eBattKind   = kBatteryKind_AA;
     _ctx.battLevel_V = kLevel_MinValid_V;
@@ -204,7 +134,6 @@ OSD_Result_t Battery_Init(OSD_Widget_t *const pWidget)
 
 void Battery_UpdateVoltage(const float batt_V, const BatteryKind_t eKind)
 {
-    _ctx.battRawLevel_V = batt_V;
 
     if ((unsigned) eKind >= kNumBatteryKind)
     {
@@ -295,8 +224,7 @@ static bool hasPowerUpSettlingElapsed(void)
 }
 #endif
 
-void Battery_SetCompact(bool Compact) { _ctx.Compact = Compact; }
-void Battery_SetTitleBar(bool On, lv_color_t Ink) { _ctx.TitleBar = On; _ctx.Ink = Ink; }
+void Battery_SetInk(lv_color_t Ink) { _ctx.Ink = Ink; }
 
 static void HideBatteryObject(lv_obj_t *Object, bool Hidden)
 {
@@ -315,44 +243,38 @@ static lv_obj_t *BatteryBox(lv_obj_t *Parent, int X, int Y, int Width, int Heigh
     return Box;
 }
 
-static void DrawCompactBattery(lv_obj_t *Screen, float Voltage)
+static void DrawIcon(lv_obj_t *Screen, float Voltage)
 {
-    if (_ctx.pCompact == NULL)
+    if (_ctx.pIcon == NULL)
     {
-        _ctx.pCompact = BatteryBox(Screen, 127, 11, 14, 7);
-        _ctx.pCompactBody = BatteryBox(_ctx.pCompact, 0, 0, 12, 7);
-        lv_obj_set_style_bg_color(_ctx.pCompactBody, lv_color_black(), 0);
-        lv_obj_set_style_bg_opa(_ctx.pCompactBody, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_width(_ctx.pCompactBody, 1, 0);
-        _ctx.pCompactTerminal = BatteryBox(_ctx.pCompact, 12, 2, 2, 3);
-        _ctx.pCompactFill = BatteryBox(_ctx.pCompact, 2, 2, 8, 3);
-        lv_obj_set_style_bg_opa(_ctx.pCompactTerminal, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_opa(_ctx.pCompactFill, LV_OPA_COVER, 0);
+        _ctx.pIcon = BatteryBox(Screen, 141, 3, 14, 7);
+        _ctx.pBody = BatteryBox(_ctx.pIcon, 0, 0, 12, 7);
+        lv_obj_set_style_border_width(_ctx.pBody, 1, 0);
+        _ctx.pTerminal = BatteryBox(_ctx.pIcon, 12, 2, 2, 3);
+        _ctx.pFill = BatteryBox(_ctx.pIcon, 2, 2, 8, 3);
+        lv_obj_set_style_bg_opa(_ctx.pTerminal, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_opa(_ctx.pFill, LV_OPA_COVER, 0);
         static const lv_point_t Bolt[] = {{7, 1}, {4, 4}, {7, 4}, {5, 6}};
-        _ctx.pCompactCharge = lv_line_create(_ctx.pCompact);
-        lv_line_set_points(_ctx.pCompactCharge, Bolt, ARRAY_SIZE(Bolt));
-        lv_obj_set_style_line_width(_ctx.pCompactCharge, 1, 0);
-        lv_obj_set_style_line_color(_ctx.pCompactCharge, lv_color_white(), 0);
+        _ctx.pCharge = lv_line_create(_ctx.pIcon);
+        lv_line_set_points(_ctx.pCharge, Bolt, ARRAY_SIZE(Bolt));
+        lv_obj_set_style_line_width(_ctx.pCharge, 1, 0);
+        lv_obj_set_style_line_color(_ctx.pCharge, lv_color_white(), 0);
     }
     const Thresholds_t *T = &_Thresholds[_ctx.eBattKind];
-    const lv_color_t Color = lv_color_hex(Voltage > T->Level_Mid ? kColor_Green :
-                                         Voltage > T->Level_Low ? kColor_Yellow : kColor_Red);
+    const lv_color_t Color = lv_color_hex(Voltage > T->Level_Low ? kColor_Yellow : kColor_Red);
     float Fraction = (Voltage - T->Level_Depleted) / (T->Level_High - T->Level_Depleted);
     if (Fraction < 0) Fraction = 0;
     if (Fraction > .95f) Fraction = 1;
     unsigned Width = (unsigned)(Fraction * 8);
-    lv_obj_set_width(_ctx.pCompactFill, Width ? Width : 1);
-    const bool Bar = _ctx.TitleBar, Low = Voltage <= T->Level_Mid;
-    const lv_color_t Edge = Bar ? _ctx.Ink : Color;
-    lv_obj_set_pos(_ctx.pCompact, Bar ? 141 : 127, Bar ? 3 : 11);
-    lv_obj_set_style_border_color(_ctx.pCompactBody, Edge, 0);
-    lv_obj_set_style_bg_color(_ctx.pCompactBody, Bar ? Edge : lv_color_black(), 0);
-    lv_obj_set_style_bg_opa(_ctx.pCompactBody, Bar && !Low ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(_ctx.pCompactTerminal, Edge, 0);
-    lv_obj_set_style_bg_color(_ctx.pCompactFill, Bar && !Low ? Edge : Color, 0);
-    HideBatteryObject(_ctx.pCompactCharge, _ctx.LiPoIsCharging != kLipoChargeStatus_Enabled);
-    HideBatteryObject(_ctx.pCompact, false);
-    lv_obj_move_foreground(_ctx.pCompact);
+    lv_obj_set_width(_ctx.pFill, Width ? Width : 1);
+    const bool Low = Voltage <= T->Level_Mid;
+    lv_obj_set_style_border_color(_ctx.pBody, _ctx.Ink, 0);
+    lv_obj_set_style_bg_color(_ctx.pBody, _ctx.Ink, 0);
+    lv_obj_set_style_bg_opa(_ctx.pBody, Low ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_color(_ctx.pTerminal, _ctx.Ink, 0);
+    lv_obj_set_style_bg_color(_ctx.pFill, Low ? Color : _ctx.Ink, 0);
+    HideBatteryObject(_ctx.pCharge, _ctx.LiPoIsCharging != kLipoChargeStatus_Enabled);
+    lv_obj_move_foreground(_ctx.pIcon);
 }
 
 static OSD_Result_t Battery_Draw(void* arg)
@@ -371,41 +293,6 @@ static OSD_Result_t Battery_Draw(void* arg)
         (void) Mutex_Give(kMutexKey_Battery);
     }
 
-
-    #ifdef BATT_DISP_VOLTAGE
-    if (_ctx.pBattVoltageText == NULL)
-    {
-        _ctx.pBattVoltageText = lv_label_create(pScreen);
-
-        lv_obj_add_style(_ctx.pBattVoltageText, OSD_GetStyleTextWhite(), 0);
-        lv_obj_align(_ctx.pBattVoltageText, LV_ALIGN_TOP_LEFT,
-            kWidget_XPos_px - (kWidget_W_px - kWidget_XPos_px) / 2,
-            kWidget_YPos_px + (kWidget_H_px - kWidget_YPos_px) / 2
-            );
-    }
-    else
-    {
-        lv_label_set_text_fmt(_ctx.pBattVoltageText, "F = %1.3fV\nC = %d", BatteryLevel_V, _ctx.LiPoIsCharging);
-        lv_obj_move_foreground(_ctx.pBattVoltageText);
-    }
-
-    if (_ctx.pBattRawVoltageText == NULL)
-    {
-        _ctx.pBattRawVoltageText = lv_label_create(pScreen);
-
-        lv_obj_add_style(_ctx.pBattRawVoltageText, OSD_GetStyleTextWhite(), 0);
-        lv_obj_align(_ctx.pBattRawVoltageText, LV_ALIGN_TOP_LEFT,
-            kWidget_XPos_px + 2 * (kWidget_W_px - kWidget_XPos_px) / 2,
-            kWidget_YPos_px + (kWidget_H_px - kWidget_YPos_px) / 2
-            );
-    }
-    else
-    {
-        lv_label_set_text_fmt(_ctx.pBattRawVoltageText, "R = %1.3fV\nK = %d", _ctx.battRawLevel_V, _ctx.eBattKind);
-        lv_obj_move_foreground(_ctx.pBattRawVoltageText);
-    }
-    #endif
-
 #if defined(ESP_PLATFORM)
     // Wait a bit before displaying the battery widget to ensure the FPGA battery voltage sensing stabilizes.
     if ( (BatteryLevel_V <= kLevel_MinValid_V) && (hasPowerUpSettlingElapsed() == false))
@@ -414,133 +301,8 @@ static OSD_Result_t Battery_Draw(void* arg)
     }
 #endif
 
-    const bool Small = _ctx.Compact || _ctx.TitleBar;
-    HideBatteryObject(_ctx.battBorderImage, Small);
-    HideBatteryObject(_ctx.pIconChargingObj, Small);
-    for (size_t I = 0; I < ARRAY_SIZE(_fill); ++I) HideBatteryObject(_fill[I].pObj, Small);
-    if (Small)
-    {
-        DrawCompactBattery(pScreen, BatteryLevel_V);
-        return kOSD_Result_Ok;
-    }
-    HideBatteryObject(_ctx.pCompact, true);
-
-    if (_ctx.firstDraw)
-    {
-        _ctx.firstDraw = false;
-        _ctx.battBorderImage = lv_img_create(pScreen);
-        lv_obj_align(_ctx.battBorderImage, LV_ALIGN_CENTER, -1, 52);
-    }
-
-    // Draw battery meter
-    set_fill_color(BatteryLevel_V, _ctx.eBattKind);
-
-    for (size_t i=0; i<ARRAY_SIZE(_fill); i++)
-    {
-        if (_fill[i].pObj == NULL)
-        {
-            // Cache the line object the very first time. The line needs to persist for the duration of the draw event
-            _fill[i].pObj = lv_line_create(pScreen);
-            lv_obj_set_style_line_width(_fill[i].pObj, _fill[i].width, LV_PART_MAIN);
-        }
-
-        set_fill_level(i, &_fill[i], BatteryLevel_V, _ctx.eBattKind);
-
-        lv_line_set_points(_fill[i].pObj, _fill[i].points, kLineConst_NumPoints);
-        lv_obj_set_style_line_color(_fill[i].pObj, lv_color_hex(_fill[i].color), LV_PART_MAIN);
-    }
-
-    if (_ctx.pIconChargingObj == NULL)
-    {
-        _ctx.pIconChargingObj = lv_img_create(pScreen);
-    }
-
-    if (_ctx.LiPoIsCharging == kLipoChargeStatus_Enabled)
-    {
-        lv_img_set_src(_ctx.pIconChargingObj, &icon_charging);
-        lv_obj_align(_ctx.pIconChargingObj, LV_ALIGN_CENTER, -1, 52);
-    }
-    else
-    {
-        if (_ctx.pIconChargingObj != NULL)
-        {
-            lv_obj_del(_ctx.pIconChargingObj);
-            _ctx.pIconChargingObj = NULL;
-        }
-    }
-
+    DrawIcon(pScreen, BatteryLevel_V);
     return kOSD_Result_Ok;
-}
-
-static void set_fill_color(const float batt_V, const BatteryKind_t eKind)
-{
-    if (batt_V > _Thresholds[eKind].Level_Mid)
-    {
-        _fill[kFillTop].color = kColor_LightGreen;
-        _fill[kFillMid].color = kColor_Green;
-        _fill[kFillBtm].color = kColor_DarkGreen;
-        lv_img_set_src(_ctx.battBorderImage, _batt_borders[kBorderImgGreen]);
-    }
-    else if (batt_V > _Thresholds[eKind].Level_Low)
-    {
-        _fill[kFillTop].color = kColor_LightYellow;
-        _fill[kFillMid].color = kColor_Yellow;
-        _fill[kFillBtm].color = kColor_DarkYellow;
-        lv_img_set_src(_ctx.battBorderImage, _batt_borders[kBorderImgYellow]);
-    }
-    else
-    {
-        _fill[kFillTop].color = kColor_LightRed;
-        _fill[kFillMid].color = kColor_Red;
-        _fill[kFillBtm].color = kColor_DarkRed;
-        lv_img_set_src(_ctx.battBorderImage, _batt_borders[kBorderImgRed]);
-    }
-}
-
-static void set_fill_level(const uint32_t i, Line_t *const pFill, const float batt_V, const BatteryKind_t eKind)
-{
-    if (pFill == NULL)
-    {
-        ESP_LOGW(TAG, "battery fill null data ptr");
-        return;
-    }
-
-    static float prevFillBattLevels[kNumFill] = {0.0f};
-
-    // Only update the fill level when the battery charge changes
-    if (prevFillBattLevels[i] != batt_V)
-    {
-        prevFillBattLevels[i] = batt_V;
-    }
-    else
-    {
-        return;
-    }
-
-    lv_point_t const *const pStartPoint = &pFill->points[kLineConst_PointStartIdx];
-    lv_point_t *const pEndPoint = &pFill->points[kLineConst_PointEndIdx];
-
-    const float Depleted_V = _Thresholds[eKind].Level_Depleted;
-    const float High_V = _Thresholds[eKind].Level_High;
-
-    float percent_filled = (batt_V - Depleted_V) / (High_V - Depleted_V);
-
-    if (percent_filled >= 0.95f)
-    {
-        percent_filled = 1.0f;
-    }
-    else if (percent_filled < 0.03f)
-    {
-        percent_filled = 0.03f;
-    }
-
-    pEndPoint->x = pStartPoint->x + (uint32_t)(percent_filled * (kFill_XEnd_px - kFill_XStart_px));
-
-    if (pEndPoint->x < pStartPoint->x)
-    {
-        ESP_LOGW(TAG, "fill end pos cannot be less than start pos");
-    }
-
 }
 
 #ifdef FILTER_BATT_DATA

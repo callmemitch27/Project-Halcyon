@@ -30,7 +30,7 @@ typedef void (*UiRowFn_t)(unsigned Index, UiRow_t *Out);
 
 enum {
     kUiWidth = 160, kUiHeight = 144, kUiTitleH = 13, kUiHintY = 132,
-    kUiListX = 4, kUiListW = 152, kUiListY = 16, kUiRowH = 14, kUiRows = 8,
+    kUiListX = 4, kUiListW = 152, kUiListY = 16, kUiRowH = 14, kUiRows = 8, kUiKeyW = 15, kUiKeyH = 16, kUiKeysX = 5, kUiKeysY = 42,
 };
 
 /* Also fills the background. StockAccent: kMenuAccent_... of the screen. */
@@ -51,6 +51,10 @@ void UiPaint_List(UiPaint_t *P, int Y, int RowH, unsigned Shown, unsigned Count,
 void UiPaint_Note(UiPaint_t *P, int Y, const char *Text);
 /* A 136 px bar in the middle of the line, with the percentage under it. */
 void UiPaint_Progress(UiPaint_t *P, int Y, unsigned Percent);
+/* A key of an on-screen keyboard. */
+void UiPaint_Key(UiPaint_t *P, int X, int Y, int W, const char *Key, bool On, lv_color_t Color);
+/* The box over it, with the text typed so far; a long one shows its end. */
+void UiPaint_Typed(UiPaint_t *P, const char *Text);
 /* At most one per screen. Version: change it when the pixels behind Image change. */
 void UiPaint_Image(UiPaint_t *P, int X, int Y, const lv_img_dsc_t *Image, uint32_t Version);
 /* A picture from the old menu, whose empty parts are the see-through colour: they are

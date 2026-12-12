@@ -122,7 +122,7 @@ static OSD_Result_t OnButton(const Button_t B, const ButtonState_t State, void *
 static void Repeat(void)
 {
     const UiScreen_t *Screen = UiNav_Current();
-    if (N.Held == kButton_None || Screen->Draw || Screen->OwnRepeat) return;
+    if (N.Held == kButton_None || Screen->OwnRepeat) return;
     if (Button_GetHeldBits() != (1u << N.Held)) { N.Held = kButton_None; return; }
     if ((int32_t)(lv_tick_get() - N.NextMs) < 0) return;
     N.NextMs = lv_tick_get() + kRepeatMs;
@@ -150,7 +150,7 @@ static void OnPaint(lv_event_t *Event)
 {
     const UiScreen_t *Screen = UiNav_Current();
     UiPaint_t P;
-    if (Screen && Screen->Paint) PaintScreen(Screen, &P, lv_event_get_draw_ctx(Event));
+    if (Screen) PaintScreen(Screen, &P, lv_event_get_draw_ctx(Event));
 }
 static void DropCanvas(void)
 {
@@ -184,12 +184,7 @@ static OSD_Result_t DrawMenu(void *Arg)
     Repeat();
 
     const UiScreen_t *Screen = UiNav_Current();
-    Battery_SetTitleBar(Screen->Paint != NULL, MenuTheme_Panel());
-    if (!Screen->Paint) {
-        DropCanvas();
-        if (Screen->Draw) Screen->Draw(Arg);
-        return kOSD_Result_Ok;
-    }
+    Battery_SetInk(MenuTheme_Panel());
     if (Screen->Tick) Screen->Tick();
     if (Screen != UiNav_Current()) return kOSD_Result_Ok;   /* it went elsewhere: from the next tick */
     N.PaintedMs = lv_tick_get();
@@ -206,7 +201,6 @@ static OSD_Result_t DrawMenu(void *Arg)
     else if (P.PictureVersion != N.PictureVersion) lv_obj_invalidate_area(N.Canvas, &P.Picture);
     N.Hash = P.Hash;
     N.PictureVersion = P.PictureVersion;
-    if (Screen->Draw) Screen->Draw(Arg);   /* after the canvas, so that it is on top */
     return kOSD_Result_Ok;
 }
 

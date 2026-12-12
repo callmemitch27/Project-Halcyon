@@ -1,7 +1,6 @@
 #include "osd.h"
 
 #include "button.h"
-#include "color.h"
 #include "dlist.h"
 #include "osd_shared.h"
 
@@ -25,8 +24,6 @@ OSD_Result_t OSD_Initialize(void)
     memset(&OSD, 0x0, sizeof(OSD));
 
     sys_dlist_init(&OSD.WidgetList);
-
-    OSD_Common_Init();
 
     return kOSD_Result_Ok;
 }

@@ -6,82 +6,15 @@
 #include "mutex.h"
 #include "settings.h"
 
-LV_IMG_DECLARE(img_option_dis);
-LV_IMG_DECLARE(img_option_en);
-
-enum {
-    kToggleOptX_px = 77,
-
-    kToggleOptShow_Y_px = 42,
-    kToggleOptFlash_Y_px = 64,
-    kToggleOptHide_Y_px = 86,
-};
-
 typedef struct LowBattIconCtl {
-    lv_obj_t* pImgOptionObjs[kNumLowBattIconCtlState];
-    lv_obj_t* pOptionTextObj[kNumLowBattIconCtlState];
     LowBattIconCtlState_t eCurrentState;
     fnOnUpdateCb_t fnOnUpdateCb;
 } LowBattIconCtl_t;
-
-lv_point_t OptionPos[kNumLowBattIconCtlState] = {
-    [kLowBattIconCtlState_AlwaysShow] = {.x = kToggleOptX_px, .y = kToggleOptShow_Y_px},
-    [kLowBattIconCtlState_Flash]      = {.x = kToggleOptX_px, .y = kToggleOptFlash_Y_px},
-    [kLowBattIconCtlState_Hide]       = {.x = kToggleOptX_px, .y = kToggleOptHide_Y_px},
-};
-
-static const char* OptionText[kNumLowBattIconCtlState] = {
-    [kLowBattIconCtlState_AlwaysShow] = "ALWAYS SHOW",
-    [kLowBattIconCtlState_Flash]      = "BLINK",
-    [kLowBattIconCtlState_Hide]       = "HIDE",
-};
 
 static const char* TAG = "LBICtl";
 static LowBattIconCtl_t _Ctx ;
 
 static void SaveToSettings(const LowBattIconCtlState_t eNewState);
-
-OSD_Result_t LowBattIconCtl_Draw(void* arg)
-{
-    if (arg == NULL)
-    {
-        return kOSD_Result_Err_NullDataPtr;
-    }
-
-    lv_obj_t *const pScreen = (lv_obj_t *const) arg;
-
-    for (uint32_t i = 0; i < kNumLowBattIconCtlState; i++)
-    {
-        if (_Ctx.pImgOptionObjs[i] == NULL)
-        {
-            _Ctx.pImgOptionObjs[i] = lv_img_create(pScreen);
-
-            lv_obj_align(_Ctx.pImgOptionObjs[i], LV_ALIGN_TOP_LEFT, OptionPos[i].x, OptionPos[i].y);
-            lv_img_set_src(_Ctx.pImgOptionObjs[i], &img_option_dis);
-        }
-    }
-
-    if ((unsigned) _Ctx.eCurrentState < kNumLowBattIconCtlState)
-    {
-        lv_img_set_src(_Ctx.pImgOptionObjs[_Ctx.eCurrentState], &img_option_en);
-    }
-
-    for (uint32_t i = 0; i < kNumLowBattIconCtlState; i++)
-    {
-        if (_Ctx.pOptionTextObj[i] == NULL)
-        {
-            _Ctx.pOptionTextObj[i] = lv_label_create(_Ctx.pImgOptionObjs[i]);
-            lv_obj_align(_Ctx.pOptionTextObj[i], LV_ALIGN_CENTER, 1, 0);
-            lv_label_set_long_mode(_Ctx.pOptionTextObj[i], LV_LABEL_LONG_WRAP);
-            lv_obj_set_style_text_align(_Ctx.pOptionTextObj[i], LV_TEXT_ALIGN_CENTER, 0);
-            lv_obj_set_width(_Ctx.pOptionTextObj[i], img_option_en.header.w * 0.80);
-            lv_obj_add_style(_Ctx.pOptionTextObj[i], OSD_GetStyleTextBlack(), 0);
-            lv_label_set_text(_Ctx.pOptionTextObj[i], OptionText[i]);
-        }
-    }
-
-    return kOSD_Result_Ok;
-}
 
 void LowBattIconCtl_Update(const LowBattIconCtlState_t eNewState)
 {
@@ -89,8 +22,6 @@ void LowBattIconCtl_Update(const LowBattIconCtlState_t eNewState)
     {
         return;
     }
-
-    LowBattIconCtl_OnTransition(NULL);
 
     if (Mutex_Take(kMutexKey_LowBattIconCtl) == kMutexResult_Ok)
     {
@@ -149,28 +80,6 @@ OSD_Result_t LowBattIconCtl_OnButton(const Button_t Button, const ButtonState_t 
         default:
             break;
     }
-    return kOSD_Result_Ok;
-}
-
-OSD_Result_t LowBattIconCtl_OnTransition(void* arg)
-{
-    (void)arg;
-
-    for (uint32_t i = 0; i < kNumLowBattIconCtlState; i++)
-    {
-        if (_Ctx.pOptionTextObj[i] != NULL)
-        {
-            lv_obj_del(_Ctx.pOptionTextObj[i]);
-            _Ctx.pOptionTextObj[i] = NULL;
-        }
-
-        if (_Ctx.pImgOptionObjs[i] != NULL)
-        {
-            lv_obj_del(_Ctx.pImgOptionObjs[i]);
-            _Ctx.pImgOptionObjs[i] = NULL;
-        }
-    }
-
     return kOSD_Result_Ok;
 }
 

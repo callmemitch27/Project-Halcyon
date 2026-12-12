@@ -26,6 +26,8 @@ static void SeeHints(UiPaint_t *P, const UiHint_t *Hints, unsigned Count)
     UiPaint_Hints(P, Hints, Count);
 }
 static void SeeProgress(UiPaint_t *P, int Y, unsigned Percent) { if (!P->Ctx) { char Line[16]; snprintf(Line, sizeof(Line), "%u%%", Percent); SeeLine(Line); } UiPaint_Progress(P, Y, Percent); }
+static void SeeKey(UiPaint_t *P, int X, int Y, int W, const char *Key, bool On, lv_color_t C) { if (!P->Ctx) { char Line[16]; snprintf(Line, sizeof(Line), "%s%s", On ? "key " : "", Key); SeeLine(Line); } UiPaint_Key(P, X, Y, W, Key, On, C); }
+static void SeeTyped(UiPaint_t *P, const char *Text) { if (!P->Ctx) { char Line[80]; snprintf(Line, sizeof(Line), "%s_", Text); SeeLine(Line); } UiPaint_Typed(P, Text); }
 static void SeeImage(UiPaint_t *P, int X, int Y, const lv_img_dsc_t *Image, uint32_t Version) { if (!P->Ctx) SeeLine("(picture)"); UiPaint_Image(P, X, Y, Image, Version); }
 static void SeeList(UiPaint_t *P, int Y, int RowH, unsigned Shown, unsigned Count, unsigned Selected, uint32_t Since, UiRowFn_t Get)
 {
@@ -49,3 +51,5 @@ static void SeeList(UiPaint_t *P, int Y, int RowH, unsigned Shown, unsigned Coun
 #define UiPaint_Progress SeeProgress
 #define UiPaint_Image SeeImage
 #define UiPaint_List SeeList
+#define UiPaint_Key SeeKey
+#define UiPaint_Typed SeeTyped

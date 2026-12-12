@@ -166,22 +166,19 @@ static void RequestArt(const char *Path, uint32_t Token)
     xTaskNotifyGive(Worker.Task);
 }
 
-static bool TakeArt(uint32_t Token, uint8_t *Pixels, uint16_t *Half, bool *Valid)
+static bool CopyArtHalf(uint32_t Token, uint16_t *Pixels, bool *Valid)
 {
     portENTER_CRITICAL(&Lock);
     const bool Ready = Worker.ArtReady && Worker.ArtToken == Token;
     if (Ready) { Worker.Copying = true; *Valid = Worker.ArtValid; }
     portEXIT_CRITICAL(&Lock);
     if (!Ready) return false;
-    if (*Valid && Half) Preview_Half(Half, Worker.Pixels);
-    else if (*Valid) Preview_CopyWords(Pixels, Worker.Pixels);
+    if (*Valid) Preview_Half(Pixels, Worker.Pixels);
     portENTER_CRITICAL(&Lock);
     Worker.Copying = Worker.ArtReady = false;
     portEXIT_CRITICAL(&Lock);
     return true;
 }
-static bool CopyArt(uint32_t Token, uint8_t *Pixels, bool *Valid) { return TakeArt(Token, Pixels, NULL, Valid); }
-static bool CopyArtHalf(uint32_t Token, uint16_t *Pixels, bool *Valid) { return TakeArt(Token, NULL, Pixels, Valid); }
 
 static void RequestVideo(const char *Path, uint32_t Token)
 {
@@ -194,22 +191,19 @@ static void RequestVideo(const char *Path, uint32_t Token)
     portEXIT_CRITICAL(&Lock);
     xTaskNotifyGive(Worker.Task);
 }
-static bool TakeVideo(uint32_t Token, uint8_t *Pixels, uint16_t *Half, bool *Valid)
+static bool CopyVideoHalf(uint32_t Token, uint16_t *Pixels, bool *Valid)
 {
     portENTER_CRITICAL(&Lock);
     const bool Ready = Worker.VideoReady && Worker.VideoToken == Token;
     if (Ready) { Worker.Copying = true; *Valid = Worker.VideoValid; }
     portEXIT_CRITICAL(&Lock);
     if (!Ready) return false;
-    if (*Valid && Half) Preview_Half(Half, Worker.Pixels);
-    else if (*Valid) Preview_CopyWords(Pixels, Worker.Pixels);
+    if (*Valid) Preview_Half(Pixels, Worker.Pixels);
     portENTER_CRITICAL(&Lock);
     Worker.Copying = Worker.VideoReady = false;
     portEXIT_CRITICAL(&Lock);
     return true;
 }
-static bool CopyVideo(uint32_t Token, uint8_t *Pixels, bool *Valid) { return TakeVideo(Token, Pixels, NULL, Valid); }
-static bool CopyVideoHalf(uint32_t Token, uint16_t *Pixels, bool *Valid) { return TakeVideo(Token, NULL, Pixels, Valid); }
 static void CloseVideo(void)
 {
     if (Worker.Video.File) fclose(Worker.Video.File);
@@ -493,8 +487,8 @@ esp_err_t RomBrowserWorker_Init(void)
         return ESP_ERR_NO_MEM;
     static const RomBrowserAsync_t Backend = {
         .Begin = Begin, .Poll = Poll, .Cancel = Cancel,
-        .RequestArt = RequestArt, .CopyArt = CopyArt, .CopyArtHalf = CopyArtHalf,
-        .RequestVideo = RequestVideo, .CopyVideo = CopyVideo, .CopyVideoHalf = CopyVideoHalf,
+        .RequestArt = RequestArt, .CopyArtHalf = CopyArtHalf,
+        .RequestVideo = RequestVideo, .CopyVideoHalf = CopyVideoHalf,
         .RequestDetails = RequestDetails, .CopyDetails = CopyDetails, .RequestCounts = RequestCounts, .CopyCounts = CopyCounts,
         .BeginView = BeginView, .RequestNames = RequestNames,
     };

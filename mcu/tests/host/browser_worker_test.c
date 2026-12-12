@@ -112,17 +112,11 @@ int main(void) {
     fwrite(header,1,16,file);
     for(unsigned i=0;i<BOX_ART_BYTES;i+=2) { fputc(0,file); fputc(0xf8,file); }
     assert(!fclose(file));
-    _Alignas(4) uint8_t pixels[PREVIEW_BYTES]; bool valid=false;
-    Backend.RequestArt(path,1); ProcessOne();
-    assert(!Backend.CopyArt(2,pixels,&valid));
-    assert(Backend.CopyArt(1,pixels,&valid) && valid && pixels[(6*PREVIEW_WIDTH+28)*2]==0 && pixels[(6*PREVIEW_WIDTH+28)*2+1]==0xf8);
-    assert(!Backend.CopyArt(1,pixels,&valid));
-    /* Home's half-size cover: each pixel is the average of four. */
-    uint16_t half[(PREVIEW_WIDTH/2)*(PREVIEW_HEIGHT/2)];
+    uint16_t half[(PREVIEW_WIDTH/2)*(PREVIEW_HEIGHT/2)]; bool valid=false;   /* each pixel is the average of four */
     Backend.RequestArt(path,1); ProcessOne();
     assert(!Backend.CopyArtHalf(2,half,&valid));
     assert(Backend.CopyArtHalf(1,half,&valid) && valid && half[3*64+14]==0xf800 && half[0]==0);
-    assert(!Backend.CopyArtHalf(1,half,&valid) && !Backend.CopyArt(1,pixels,&valid));
+    assert(!Backend.CopyArtHalf(1,half,&valid));
     _Alignas(4) uint16_t full[PREVIEW_BYTES/2]={0};
     full[0]=0xf800; full[1]=0xf800; full[PREVIEW_WIDTH]=0x0000; full[PREVIEW_WIDTH+1]=0x0000;      /* half red */
     full[2]=0xffff; full[3]=0x0000; full[PREVIEW_WIDTH+2]=0xffff; full[PREVIEW_WIDTH+3]=0x0000;    /* grey */
@@ -132,23 +126,21 @@ int main(void) {
     assert(half[0]==0x8000 && half[1]==0x8410 && half[2]==0xf81e && half[3]==0xf81e);
     Backend.RequestArt("/nonexistent/box-art.cma",2); ProcessOne();
     assert(Backend.CopyArtHalf(2,half,&valid) && !valid);
-    Backend.RequestArt("/nonexistent/box-art.cma",2); ProcessOne();
-    assert(Backend.CopyArt(2,pixels,&valid) && !valid);
     MountError=ESP_ERR_INVALID_STATE;
-    Backend.RequestArt(path,3); ProcessOne(); assert(!Backend.CopyArt(3,pixels,&valid));
-    MountError=ESP_OK; ProcessOne(); assert(Backend.CopyArt(3,pixels,&valid) && valid);
+    Backend.RequestArt(path,3); ProcessOne(); assert(!Backend.CopyArtHalf(3,half,&valid));
+    MountError=ESP_OK; ProcessOne(); assert(Backend.CopyArtHalf(3,half,&valid) && valid);
     DuringMount=RequestNewToken;
     Backend.RequestArt(path,4); ProcessOne();
-    assert(!Backend.CopyArt(4,pixels,&valid) && !Backend.CopyArt(99,pixels,&valid));
+    assert(!Backend.CopyArtHalf(4,half,&valid) && !Backend.CopyArtHalf(99,half,&valid));
     DuringMount=CancelDuringIO;
     Backend.RequestArt(path,5); ProcessOne();
-    assert(!Backend.CopyArt(5,pixels,&valid)); ProcessOne(); assert(!Worker.Pixels);
+    assert(!Backend.CopyArtHalf(5,half,&valid)); ProcessOne(); assert(!Worker.Pixels);
     DuringMount=LaunchDuringIO;
     Backend.RequestArt(path,6); ProcessOne();
-    assert(!Mounted && Starts==1 && !Backend.CopyArt(6,pixels,&valid));
+    assert(!Mounted && Starts==1 && !Backend.CopyArtHalf(6,half,&valid));
     ProcessOne(); assert(Starts==2 && Backend.Poll(&result) && !Worker.Pixels);
     DuringMount=NULL; FailAllocation=true;
-    Backend.RequestArt(path,7); ProcessOne(); assert(Backend.CopyArt(7,pixels,&valid) && !valid);
+    Backend.RequestArt(path,7); ProcessOne(); assert(Backend.CopyArtHalf(7,half,&valid) && !valid);
     FailAllocation=false;
     Backend.RequestArt(path,8); Backend.Cancel(); ProcessOne(); assert(!Worker.Pixels);
     assert(Mounts==Unmounts && !Mounted);
@@ -161,20 +153,20 @@ int main(void) {
     fclose(file);
     const unsigned BeforeMounts=Mounts;
     Backend.RequestVideo(path,10); ProcessOne();
-    assert(Mounted && Backend.CopyVideo(10,pixels,&valid) && valid && pixels[0]==0x22);
+    assert(Mounted && Backend.CopyVideoHalf(10,half,&valid) && valid && half[0]==0x2222);
     ClockUs=90000; ProcessOne();
-    assert(Backend.CopyVideo(10,pixels,&valid) && valid && pixels[0]==0x11 && Mounts==BeforeMounts+1);
+    assert(Backend.CopyVideoHalf(10,half,&valid) && valid && half[0]==0x1111 && Mounts==BeforeMounts+1);
     ClockUs=180000; ProcessOne();
-    assert(Backend.CopyVideo(10,pixels,&valid) && valid && pixels[0]==0x22);
+    assert(Backend.CopyVideoHalf(10,half,&valid) && valid && half[0]==0x2222);
     YieldPreview=true; ProcessOne();
-    assert(!Mounted && Backend.CopyVideo(10,pixels,&valid) && !valid);
+    assert(!Mounted && Backend.CopyVideoHalf(10,half,&valid) && !valid);
     YieldPreview=false;
     Backend.RequestVideo(path,11); ProcessOne(); assert(Mounted);
     Backend.Begin(kRomActionStart,1); ProcessOne(); assert(!Mounted && !Worker.Pixels && Starts==3);
     Backend.RequestVideo(path,12); ProcessOne(); assert(Mounted);
-    Backend.RequestVideo(NULL,13); ProcessOne(); assert(!Mounted && !Backend.CopyVideo(12,pixels,&valid));
+    Backend.RequestVideo(NULL,13); ProcessOne(); assert(!Mounted && !Backend.CopyVideoHalf(12,half,&valid));
     Backend.RequestVideo("/nonexistent/clip.cmv",14); ProcessOne();
-    assert(Backend.CopyVideo(14,pixels,&valid) && !valid && !Mounted);
+    assert(Backend.CopyVideoHalf(14,half,&valid) && !valid && !Mounted);
     Backend.Cancel(); ProcessOne(); assert(!Worker.Pixels && Mounts==Unmounts && SleepLocks==0);
     assert(unlink(path)==0);
     assert(Backend.Begin(kRomActionCheatsOpen,1)==ESP_OK); ProcessOne();
