@@ -151,5 +151,21 @@ int main(void){
  /* No game for 90 s: dropped. */
  ActiveGame[0]=0;strcpy(PendingAuto,"/sd/A.gb");NativeStateControl_ArmAutoLoad(PendingAuto);
  Clock+=60000;Step();assert(AutoArmed);Clock+=31000;Step();assert(!AutoArmed);
+ /* Resume or B: no pulse while the press is still held (the FPGA drops it), one
+  * once it is released, none once the menu is closed (that would reopen it). */
+ NativeStateControl_Buttons(0x200);Clock+=2000;Step();P0=Pulses;
+ NativeStateControl_Buttons(0);NativeStateControl_Buttons(0x08);NativeStateControl_CloseMenu();
+ for(unsigned I=0;I<20;++I){Clock+=40;Step();}assert(Pulses==P0 && CloseAsked);
+ NativeStateControl_Buttons(0);Clock+=40;Step();assert(Pulses==P0+1);
+ NativeStateControl_Buttons(0x100);Clock+=40;Step();NativeStateControl_Buttons(0x200);Clock+=40;Step();
+ assert(Pulses==P0+1 && !CloseAsked);Clock+=2000;Step();assert(Pulses==P0+1);
+ /* A quick tap, released before the worker looks, closes as well. A lost pulse
+  * is sent again after 300 ms, three in all. */
+ NativeStateControl_Buttons(0);NativeStateControl_CloseMenu();Step();assert(Pulses==P0+2);
+ Clock+=200;Step();assert(Pulses==P0+2);Clock+=100;Step();assert(Pulses==P0+3);
+ Clock+=300;Step();assert(Pulses==P0+4);Clock+=300;Step();Clock+=300;Step();assert(Pulses==P0+4 && !CloseAsked);
+ /* Closed with the Menu button before the release: nothing to send. */
+ NativeStateControl_Buttons(0x08);NativeStateControl_CloseMenu();NativeStateControl_Buttons(0x200);
+ Clock+=40;Step();assert(Pulses==P0+4 && !CloseAsked);
  puts("PASS async native controller: empty slot, duplicate requests, autosave wait, errors, stale game, PC/recovery lockout, persisted shortcuts and feedback, three slots, menu close after Load, large result before closing");
 }

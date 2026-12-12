@@ -322,6 +322,10 @@ static esp_err_t List(httpd_req_t *Req)
     if (Listed != ESP_OK || !ListFlush(&Context) || Stopping()) return ESP_FAIL;
     return httpd_resp_send_chunk(Req, NULL, 0);
 }
+/* Everything a download holds stays allocated while its data waits to be sent.
+ * With a 4 KB buffer and ~10 KB free, an 8 KB save stopped at 2,696 bytes,
+ * about one send queue (2026-12-12): probably too little left for the driver. */
+enum { kDownloadBlock = 1024 };
 static esp_err_t Download(httpd_req_t *Req)
 {
     if (!Authorized(Req)) return Error(Req, "401 Unauthorized", "Pair with the Chromatic first.");
@@ -331,13 +335,14 @@ static esp_err_t Download(httpd_req_t *Req)
     if (stat(Name, &Info) != 0 || !S_ISREG(Info.st_mode)) return Error(Req, "404 Not Found", "File unavailable.");
     FILE *File = fopen(Name, "rb");
     if (!File) return Error(Req, "500 Internal Server Error", "Could not open file.");
-    char *Buffer = malloc(4096);
+    (void)setvbuf(File, NULL, _IONBF, 0);   /* reads go straight to Buffer: no second 1 KB buffer */
+    char *Buffer = malloc(kDownloadBlock);
     if (!Buffer) { fclose(File); return Error(Req, "503 Service Unavailable", "Not enough memory."); }
     httpd_resp_set_type(Req, "application/octet-stream");
     httpd_resp_set_hdr(Req, "Content-Disposition", "attachment");
     esp_err_t Result = ESP_OK;
     size_t Count, Total = 0;
-    while (!Stopping() && (Count = fread(Buffer, 1, 4096, File)))
+    while (!Stopping() && (Count = fread(Buffer, 1, kDownloadBlock, File)))
     {
         Result = httpd_resp_send_chunk(Req, Buffer, Count);
         if (Result != ESP_OK) break;
@@ -346,6 +351,7 @@ static esp_err_t Download(httpd_req_t *Req)
     if (ferror(File) || Stopping() || Total != Info.st_size) Result = ESP_FAIL;
     if (fclose(File) != 0) Result = ESP_FAIL;
     free(Buffer);
+    if (Result != ESP_OK) printf("WIFI_FILES download stopped at %u/%u heap8=%u\n", (unsigned)Total, (unsigned)Info.st_size, (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
     return Result == ESP_OK ? httpd_resp_send_chunk(Req, NULL, 0) : Result;
 }
 enum { kUploadStallLimit = 6 };   /* about 30 s without data ends an upload */
@@ -726,7 +732,7 @@ Cleanup:
         esp_err_t Release = PCBackup_EndWireless();
         if (Release != ESP_OK) { Result = Release; Failure = "MODE EXIT FAILED"; }
     }
-    printf("WIFI_FILES stopped error=%s\n", esp_err_to_name(Result));
+    printf("WIFI_FILES stopped error=%s heap8=%u\n", esp_err_to_name(Result), (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
     portENTER_CRITICAL(&Lock);
     memset(&Status, 0, sizeof(Status));
     snprintf(Status.Message, sizeof(Status.Message), "%s", Result == ESP_OK && strcmp(Failure, "IDLE: WI-FI STOPPED") ? "WI-FI OFF" : Failure);

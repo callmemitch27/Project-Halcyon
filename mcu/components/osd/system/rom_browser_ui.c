@@ -71,6 +71,7 @@ typedef struct {
     bool ViewReset;   /* the request in flight is the unfiltered list after a failure */
     unsigned OptRow, KeyRow, KeyCol, HintPhase;
     bool ViewBusy;
+    bool NamesAsked;   /* names around the selection are being read (big folders) */
     /* Halcyon: Continue card (picker tile 0) and quick-sheet requests. */
     lv_obj_t *ContinueTile, *ContinueName;
     char ContinueTitle[64];
@@ -210,8 +211,13 @@ static void SelectionChanged(void) {
     C.ArtValid = KeepCover;
     if (C.Source.Remember && C.Count) C.Source.Remember(C.Selected);
 }
+/* False while a game in a big folder has no name yet (it is being read). */
+static bool NamesReady(size_t Index) {
+    return !C.Source.LoadNames || Directory(Index) || C.Source.NameAt(Index);
+}
 static void DisplayName(size_t Index, char Output[256]) {
     const bool Folder = Directory(Index);
+    if (!NamesReady(Index)) { strcpy(Output, "..."); return; }
     /* System folders at the root read as their full names (GAME BOY, not GB),
      * also when stray files there turn the tiles into a list. */
     static const char *const kSystemFolders[kSystems-1]={"GB","GBC","GG","SMS","NES","LYNX","SG"};
@@ -232,6 +238,7 @@ static void DisplayName(size_t Index, char Output[256]) {
     RomTitle_Make(C.Source.NameAt(Index), Folder, Output, 256);
 }
 static void SetCatalog(esp_err_t Error, size_t Count, size_t Selected) {
+    C.NamesAsked = false;
     C.CatalogOpen = true;
     C.Count = Error == ESP_OK ? Count : 0;
     C.Selected = Selected < C.Count ? Selected : 0;
@@ -245,6 +252,24 @@ static void SetCatalog(esp_err_t Error, size_t Count, size_t Selected) {
     C.ContinueFocus = C.FreshOpen && C.HasContinue; C.FreshOpen = false;
     SelectionChanged();
 }
+/* Big folders: puts newly read names on the list and asks for the next ones
+ * before scrolling reaches them. */
+static void TickNames(void) {
+    if (!C.Source.LoadNames || C.ViewBusy) return;
+    for (unsigned Try = 0; Try < 2; ++Try) {
+        bool Taken = false;
+        const esp_err_t Error = C.Source.TakeNames(&Taken);
+        if (Error != ESP_OK) { SetCatalog(Error, 0, 0); return; }
+        if (Taken) {
+            C.NamesAsked = false; C.RenderValid = false;
+            if (C.Source.Remember) C.Source.Remember(C.Selected);
+        }
+        if (C.NamesAsked || !C.Source.NamesWanted(C.Selected)) return;
+        C.NamesAsked = true;
+        if (C.Async.RequestNames) { C.Async.RequestNames(C.Selected); return; }
+        C.Source.LoadNames(C.Selected);
+    }
+}
 static void CheatResult(esp_err_t Error, const CheatView_t *View) {
     C.State=kCheats; C.RenderValid=false;
     if(Error==ESP_OK && View) { C.Cheats=*View; C.CheatError[0]=0; }
@@ -255,6 +280,7 @@ static void CheatResult(esp_err_t Error, const CheatView_t *View) {
         Error==ESP_ERR_INVALID_SIZE ? "TOO MANY PATCHES OR\nINVALID CHEAT PACK" : "COULD NOT READ OR\nSAVE CHEAT OPTIONS");
 }
 static void BeginCheats(RomBrowserAction_t Action,size_t Index) {
+    C.NamesAsked=false;   /* a worker job drops a request not started yet */
     C.CheatError[0]=0; C.RenderValid=false;
     if(Action==kRomActionCheatsOpen) {
         ResetScroll(); ForgetArt(); C.Cheats=(CheatView_t){0};
@@ -365,7 +391,9 @@ static bool InGameFolder(void) {
 }
 static void RequestView(RomFilter_t Filter, RomSort_t Sort, const char *pQuery);
 static void ViewResult(esp_err_t Error, size_t Count, size_t Selected) {
-    C.ViewBusy = false; C.RenderValid = false;
+    C.ViewBusy = C.NamesAsked = false; C.RenderValid = false;
+    bool Taken;
+    if (C.Source.TakeNames) (void)C.Source.TakeNames(&Taken);   /* the names read for this view */
     const bool Reset = C.ViewReset;
     C.ViewReset = false;
     if (Error != ESP_OK && !Reset) {
@@ -407,7 +435,7 @@ static void ApplyView(void) {
     RequestView(C.Filter, C.Sort, C.Query);
 }
 static void FavoriteResult(esp_err_t Error) {
-    C.ViewBusy = false; C.RenderValid = false;
+    C.ViewBusy = C.NamesAsked = false; C.RenderValid = false;
     if (Error != ESP_OK) snprintf(C.Note, sizeof(C.Note), "%s", "COULD NOT SAVE");
 }
 static void ToggleFavorite(void) {
@@ -776,6 +804,8 @@ static void TickSelection(uint64_t Time) {
         }
         return;
     }
+    TickNames();
+    if (C.State != kSelecting) return;
     const unsigned Buttons = Held();
     const bool WasFast = C.Scroll.Rate >= 12;
     const RomBrowserScrollStep_t Step = RomBrowserScroll_Update(&C.Scroll, Time, Buttons, C.Pressed);
@@ -816,7 +846,7 @@ static void TickSelection(uint64_t Time) {
         /* List only: no cover, clip or cheat lamp is drawn, so none is read from the SD card. */
         C.ArtRequested = true; C.ArtResolved = true; C.ArtValid = false;
     }
-    if (!C.ArtRequested && !FastScrolling && !Directory(C.Selected)) {
+    if (!C.ArtRequested && !FastScrolling && !Directory(C.Selected) && NamesReady(C.Selected)) {
         char Path[320];
         C.ArtRequested = true;
         if(C.Async.RequestBadge && C.Source.RomPath && C.Source.RomPath(C.Selected,Path,sizeof(Path)))
@@ -1179,8 +1209,10 @@ bool RomBrowserUI_HandleHorizontal(Button_t Button, ButtonState_t State) {
      * switching menu tabs (B goes back up to where tabs switch as before). */
     if (C.State==kSelecting && !AtRoot() && !SystemPicker(Systems,NULL) && C.Count && C.Source.NameAt) {
         if (State==kButtonState_Pressed) {
-            const size_t Target=RomBrowserScroll_JumpLetter(C.Count,C.Selected,Button==kButton_Right?1:-1,
-                                                            C.Source.NameAt,C.Source.IsDirectory);
+            const int Direction=Button==kButton_Right?1:-1;
+            size_t Target=C.Selected;
+            if (!C.Source.JumpLetter || !C.Source.JumpLetter(&Target,Direction))
+                Target=RomBrowserScroll_JumpLetter(C.Count,C.Selected,Direction,C.Source.NameAt,C.Source.IsDirectory);
             if (Target!=C.Selected) {
                 ResetScroll();
                 C.Selected=Target; C.ListPinned=true; SelectionChanged();
@@ -1231,6 +1263,9 @@ OSD_Result_t RomBrowserUI_OnButton(Button_t Button, ButtonState_t State, void *A
     if(C.State==kCheatBusy) return kOSD_Result_Ok;
     if(C.State==kOptions) { OptionsButton(Button); return kOSD_Result_Ok; }
     if(C.State==kSearch) { SearchButton(Button); return kOSD_Result_Ok; }
+    /* A game whose name is still being read takes no action yet. */
+    if(C.State==kSelecting && C.Count && (Button==kButton_A || Button==kButton_Select || Button==kButton_Start) && !NamesReady(C.Selected))
+        return kOSD_Result_Ok;
     /* Halcyon: Start opens search & filters in a game folder (or on an empty result). */
     if(Button==kButton_Start) {
         size_t Picked[kSystems];

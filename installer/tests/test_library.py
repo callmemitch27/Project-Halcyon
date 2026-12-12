@@ -176,6 +176,8 @@ class Card(unittest.TestCase):
                                  'T\tPocket (J) [T+Eng]\tPocket (J) [T+Eng].gb',
                                  '-\tTetris (World)\tTetris (World).gb',
                                  'T\tZelda (Japan)\tFan Translations/Zelda (Japan).gb'])
+        # macOS can list an accented name as two characters; the card and the firmware use one.
+        self.assertIn('\tPok\u00e9.gb\n', library.index_text('GB', ['CHROMAGIC/BACKUPS/GB/Poke\u0301.gb']).decode())
         self.assertEqual((self.card / 'CHROMAGIC/INDEX/GG.TXT').read_text(), 'HALCYON-INDEX\t1\tGG\t1\n-\tSonic\tSonic.gg\n')
         # A system that loses its last game loses its index; a full rebuild drops stale ones too.
         library.remove_games(target, ['CHROMAGIC/BACKUPS/GG/Sonic.gg'], log=lambda *a: None)
@@ -303,7 +305,7 @@ class MacMetadata(unittest.TestCase):
 
 class FakeChromatic(BaseHTTPRequestHandler):
     """Just enough of mcu/main/wifi_files.c: session, list, folder, file PUT (no overwrite), DELETE, checksum."""
-    files, token, can_delete = {}, 'tok', True
+    files, token, can_delete, drop_after = {}, 'tok', True, None
 
     def log_message(self, *a):
         pass
@@ -367,6 +369,14 @@ class FakeChromatic(BaseHTTPRequestHandler):
         if self.path.startswith('/api/checksum'):
             data = self.files[rel]
             return self.reply(200, json.dumps({'crc32': '%08x' % zlib.crc32(data), 'bytes': len(data)}).encode())
+        if self.path.startswith('/api/file'):   # chunked, as the device sends it
+            data = self.files[rel]
+            self.protocol_version = 'HTTP/1.1'; self.close_connection = True
+            self.send_response(200); self.send_header('Transfer-Encoding', 'chunked'); self.end_headers()
+            for at in range(0, len(data) if self.drop_after is None else self.drop_after, 512):
+                block = data[at:at + 512]
+                self.wfile.write(b'%x\r\n' % len(block) + block + b'\r\n')
+            self.wfile.write(b'0\r\n\r\n' if self.drop_after is None else b'200\r\npart')
 
 
 class Wifi(unittest.TestCase):
@@ -396,6 +406,15 @@ class Wifi(unittest.TestCase):
         # A second run finds both covers and writes nothing.
         target.forget('CHROMAGIC/ART'); target.forget('CHROMAGIC/ART/GB')
         self.assertIn('already has box art', library.get_covers(target, log=lambda *a: None, load_index=loader))
+
+    def test_download(self):
+        target = library.WifiTarget(self.address, '123456')
+        self.assertEqual(target.read('CHROMAGIC/BACKUPS/GB/mine.gb'), FakeChromatic.files['CHROMAGIC/BACKUPS/GB/mine.gb'])
+        # The connection drops partway: a message to show, not a traceback, and never a short file.
+        FakeChromatic.drop_after = 8192
+        self.addCleanup(setattr, FakeChromatic, 'drop_after', None)
+        with self.assertRaisesRegex(ConnectionError, 'stopped sending partway'):
+            target.read('CHROMAGIC/BACKUPS/GB/mine.gb')
 
     def test_remove_over_wifi(self):
         FakeChromatic.files.update({'CHROMAGIC/ART': None, 'CHROMAGIC/ART/GB': None,

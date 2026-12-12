@@ -388,6 +388,74 @@ static bool StateRequest(bool Load,unsigned Slot) { if(Load)StateLoads++;else St
 static void StateShortcuts(bool Enabled) { StateView.Shortcuts=Enabled; }
 static bool FFAvailable=true; static int FFSends=0; static bool FFLast=false;
 static bool FFAvail(void){return FFAvailable;}
+/* Halcyon: a 3000-game folder whose names arrive from the worker. */
+enum { kBig = 3000, kBigWindow = 48 };
+static size_t BigFirst, BigLoaded, BigAsked = (size_t)-1; static bool BigReady; static unsigned BigRequests; static esp_err_t BigError;
+static size_t BigStarted = (size_t)-1, BigArt = (size_t)-1;
+static esp_err_t BigOpen(size_t *pCount) { *pCount = kBig; BigFirst = 0; BigLoaded = kBigWindow; BigAsked = (size_t)-1; return ESP_OK; }
+static const char *BigNameAt(size_t Index) {
+    static char Name[32]; assert(Index < kBig);
+    if (Index < BigFirst || Index >= BigFirst + BigLoaded) return NULL;
+    snprintf(Name, sizeof(Name), "%c Game %04u.gb", (char)('A' + Index / 120), (unsigned)Index); return Name;
+}
+static bool BigDirectory(size_t Index) { (void)Index; return false; }
+static bool BigRoot(void) { return false; }
+static bool BigWanted(size_t Index) { return Index < BigFirst || Index >= BigFirst + BigLoaded || (BigFirst && Index - BigFirst < 14) || (BigFirst + BigLoaded < kBig && BigFirst + BigLoaded - Index <= 14); }
+static void BigLoad(size_t Index) { (void)Index; assert(false); }   /* worker only */
+static void BigRequest(size_t Index) { ++BigRequests; BigAsked = Index; BigReady = false; }
+static esp_err_t BigTake(bool *pTaken) {
+    *pTaken = false;
+    if (BigError) { const esp_err_t Error = BigError; BigError = ESP_OK; return Error; }
+    if (!BigReady) return ESP_OK;
+    BigReady = false; *pTaken = true; BigFirst = BigAsked > 24 ? BigAsked - 24 : 0; if (BigFirst > kBig - kBigWindow) BigFirst = kBig - kBigWindow;
+    return ESP_OK;
+}
+static bool BigJump(size_t *pIndex, int Direction) { *pIndex = (*pIndex / 120 + (Direction > 0 ? 1 : kBig / 120 - 1)) % (kBig / 120) * 120; return true; }
+static esp_err_t BigStart(size_t Index) { BigStarted = Index; return ESP_OK; }
+static bool BigArtPath(size_t Index, char *Path, size_t Size) { assert(BigNameAt(Index)); BigArt = Index; snprintf(Path, Size, "x"); return true; }
+static void BigRequestArt(const char *Path, uint32_t Token) { (void)Path; (void)Token; }
+static bool BigCopyArt(uint32_t Token, uint8_t *Pixels, bool *Valid) { (void)Token; (void)Pixels; (void)Valid; return false; }
+static void TestBigFolder(lv_obj_t *Screen) {
+    const RomBrowserDataSource_t Source = {.Open = BigOpen, .NameAt = BigNameAt, .Close = Close, .Start = Start, .StartIndex = BigStart,
+        .IsDirectory = BigDirectory, .AtRoot = BigRoot, .ArtPath = BigArtPath,
+        .NamesWanted = BigWanted, .LoadNames = BigLoad, .TakeNames = BigTake, .JumpLetter = BigJump};
+    const RomBrowserAsync_t Async = {.RequestNames = BigRequest, .RequestArt = BigRequestArt, .CopyArt = BigCopyArt};
+    Tab_DrawCtx_t Draw = {.pScreen = Screen, .AccentColor = lv_color_hex(0x66ff66)};
+    RomBrowserUI_RegisterDataSource(&Source); RomBrowserUI_RegisterAsync(&Async);
+    HeldBits = 0; Button_ResetAll(); RomBrowserUI_OnTransition(NULL);
+#define BIG_DRAW() do { Button_Update(HeldBits); assert(RomBrowserUI_Draw(&Draw) == kOSD_Result_Ok); lv_refr_now(NULL); } while (0)
+    BIG_DRAW(); BIG_DRAW();
+    assert(Text(Screen, "1/3000") && BigRequests == 0 && BigArt == 0);
+    /* Three letters on: past the names in memory. Nothing can be started or drawn from it yet. */
+    for (unsigned I = 0; I < 3; ++I) assert(RomBrowserUI_HandleHorizontal(kButton_Right, kButtonState_Pressed));
+    BIG_DRAW();
+    assert(Text(Screen, "361/3000") && VisibleText(Screen, "...") && BigRequests == 1 && BigAsked == 360 && BigArt == 0);
+    Snapshot("games-big-reading");
+    for (unsigned I = 0; I < 2; ++I) RomBrowserUI_OnButton(kButton_A, kButtonState_Pressed, NULL);
+    BIG_DRAW(); assert(BigStarted == (size_t)-1 && BigRequests == 1);
+    BigReady = true; BIG_DRAW();
+    assert(VisibleText(Screen, "D GAME 0360") && VisibleText(Screen, "C GAME 0358") && !VisibleText(Screen, "...") && BigArt == 360);
+    Snapshot("games-big");
+    /* Holding Down at full speed with each read taking 100 ms: never a row without a name. */
+    HeldBits = kButtonBits_Down;
+    unsigned Waited = 0;
+    for (unsigned Frames = 0; Frames < 900; ++Frames) {
+        ClockMs += 20; const unsigned Asked = BigRequests;
+        BIG_DRAW();
+        if (Asked != BigRequests) Waited = 0; else if (++Waited == 5 && BigAsked != (size_t)-1) BigReady = true;
+        assert(!VisibleText(Screen, "..."));
+    }
+    HeldBits = 0; BIG_DRAW();
+    assert(BigFirst > 900);
+    BigReady = true; BIG_DRAW();
+    /* A failed read says so. */
+    BigError = ESP_FAIL; BIG_DRAW(); assert(VisibleText(Screen, "COULD NOT READ SD CARD"));
+    RomBrowserUI_OnButton(kButton_A, kButtonState_Pressed, NULL); BIG_DRAW(); BIG_DRAW(); assert(Text(Screen, "1/3000"));
+    for (unsigned I = 0; I < 2; ++I) RomBrowserUI_OnButton(kButton_A, kButtonState_Pressed, NULL);
+    assert(BigStarted == 0);
+    RomBrowserUI_OnTransition(NULL);
+#undef BIG_DRAW
+}
 static void FFSend(bool On){++FFSends;FFLast=On;}
 
 int main(void) {
@@ -1334,6 +1402,7 @@ int main(void) {
         const unsigned Saves=StateSaves, Loads=StateLoads;
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
         assert(QuickSheetUI_IsOpen() && VisibleText(Screen,"RESUME") && VisibleText(Screen,"KIRBY"));
+        assert(VisibleText(Screen,"A: OK   B: BACK TO GAME"));
         Snapshot("quick-sheet");
         /* Fast forward: the row under Resume toggles it; Resume keeps it on. */
         FastForwardUI_Register(FFAvail,FFSend);
@@ -1348,13 +1417,21 @@ int main(void) {
         assert(FastForwardUI_IsOn() && FFSends==3);
         Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL); Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);
         assert(Resumes==1 && FastForwardUI_IsOn() && FFSends==3);   /* Resume keeps it */
+        /* The sheet covers the full menu until the menu has really closed. */
+        DrawScreen(&Menu,Screen); assert(QuickSheetUI_IsOpen() && VisibleText(Screen,"A: OK   B: BACK TO GAME"));
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
         Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
         assert(QuickSheetUI_IsOpen() && VisibleText(Screen,"2X SPEED  ON"));
-        Menu.fnOnButton(kButton_Up,kButtonState_Pressed,NULL);
-        /* Anything else in the menu ends it: B (full menu) here. */
+        /* B goes back to the game too, and keeps it. */
         Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL);
-        assert(!FastForwardUI_IsOn() && FFSends==4 && !FFLast);
+        assert(Resumes==2 && QuickSheetUI_IsOpen() && FastForwardUI_IsOn() && FFSends==3);
+        MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
+        /* Anything else in the menu ends it: the full menu here. */
+        for (unsigned I=0;I<6;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+        DrawScreen(&Menu,Screen); assert(VisibleText(Screen,"FULL MENU") && VisibleText(Screen,"SETTINGS AND ALL TABS"));
+        Snapshot("quick-sheet-full-menu-row");
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL);
+        assert(!QuickSheetUI_IsOpen() && Resumes==2 && !FastForwardUI_IsOn() && FFSends==4 && !FFLast);
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
         /* Not on this core: greyed out, A does nothing. */
         FFAvailable=false;
@@ -1391,19 +1468,19 @@ int main(void) {
         Menu.fnOnButton(kButton_Right,kButtonState_Pressed,NULL);
         DrawScreen(&Menu,Screen); assert(VisibleText(Screen,"SAVE STATE  1"));
         /* With slot A saved, a fresh sheet's Load starts on A. */
-        Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL);
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
         for (unsigned I=0;I<3;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
         DrawScreen(&Menu,Screen); assert(QuickSheetUI_IsOpen() && VisibleText(Screen,"LOAD STATE  A"));
         Snapshot("quick-sheet-load-default-auto");
         StateView.ValidMask=1;
-        /* Left/Right never switch tabs under the sheet; B gives the full menu. */
-        Menu.fnOnButton(kButton_B,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
-        assert(!QuickSheetUI_IsOpen() && !VisibleText(Screen,"A: OK   B: FULL MENU") && VisibleText(Screen,"RESUME"));
+        /* Left/Right never switch tabs under the sheet; FULL MENU gives the full menu. */
+        for (unsigned I=0;I<3;++I) Menu.fnOnButton(kButton_Down,kButtonState_Pressed,NULL);
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); DrawScreen(&Menu,Screen);
+        assert(!QuickSheetUI_IsOpen() && !VisibleText(Screen,"A: OK   B: BACK TO GAME") && VisibleText(Screen,"RESUME"));
         Snapshot("quick-sheet-full-menu");
         /* Resume closes the menu. */
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
-        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); assert(Resumes==2 && !QuickSheetUI_IsOpen());
+        Menu.fnOnButton(kButton_A,kButtonState_Pressed,NULL); assert(Resumes==3 && QuickSheetUI_IsOpen());
         /* Cheats: the running game's list in the Games tab; B returns to the library. */
         MenuVisible=false; DrawScreen(&Menu,Screen); MenuVisible=true; DrawScreen(&Menu,Screen);
         /* All games: the library on the systems, the running game still on its card. */
@@ -1451,6 +1528,9 @@ int main(void) {
         RomBrowserUI_RegisterDataSource(&Source);
     }
     ThemeTests(&Menu,Tabs);
+    Menu.fnOnTransition(NULL);
+    Screen=lv_obj_create(NULL); lv_obj_set_style_bg_color(Screen,lv_color_hex(0x111111),0); lv_scr_load(Screen);
+    TestBigFolder(Screen);
     puts("PASS: menu routing, list scrolling, exact file selection, progress, immediate completion, errors, cleanup, firmware layout, continue card, quick sheet");
     return 0;
 }

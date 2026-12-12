@@ -8,8 +8,8 @@
 
 LV_FONT_DECLARE(chromatic_banner);
 
-enum { kRowResume, kRowFast, kRowSave, kRowLoad, kRowGames, kRowCheats, kRowQuit, kRows,
-       kPanelX = 14, kPanelY = 26, kPanelW = 132, kPanelH = 115, kRowY = 16, kRowH = 11 };
+enum { kRowResume, kRowFast, kRowSave, kRowLoad, kRowGames, kRowCheats, kRowMenu, kRowQuit, kRows,
+       kPanelX = 14, kPanelY = 24, kPanelW = 132, kPanelH = 118, kRowY = 16, kRowH = 10 };
 
 static struct {
     lv_obj_t *Panel, *Title, *List, *Bar, *Status, *Footer;
@@ -77,13 +77,13 @@ static void Create(lv_obj_t *Screen) {
     lv_label_set_recolor(Q.List, true);
     /* The games list's bold font, on a bar like its selection. */
     Q.Bar = Label(kRowY, false);
-    lv_obj_set_pos(Q.Bar, 3, kRowY); lv_obj_set_size(Q.Bar, kPanelW - 6, kRowH - 1);
+    lv_obj_set_pos(Q.Bar, 3, kRowY); lv_obj_set_size(Q.Bar, kPanelW - 6, kRowH);
     lv_obj_set_style_text_font(Q.Bar, &chromatic_banner, 0);
     lv_obj_set_style_text_letter_space(Q.Bar, -1, 0);
     lv_obj_set_style_pad_left(Q.Bar, 5, 0); lv_obj_set_style_pad_top(Q.Bar, 1, 0);
     lv_obj_set_style_bg_color(Q.Bar, MenuTheme_Selected(MenuTheme_AccentHex(kMenuAccent_Games)), 0); lv_obj_set_style_bg_opa(Q.Bar, LV_OPA_COVER, 0);
     lv_obj_set_style_text_color(Q.Bar, lv_color_black(), 0);
-    Q.Status = Label(kRowY + kRows * kRowH + 1, false);
+    Q.Status = Label(kRowY + kRows * kRowH + 3, false);
     lv_obj_set_style_pad_left(Q.Status, 4, 0);
     Q.Footer = Label(kPanelH - 9, false);
     lv_obj_set_style_text_align(Q.Footer, LV_TEXT_ALIGN_CENTER, 0);
@@ -119,6 +119,7 @@ void QuickSheetUI_Draw(lv_obj_t *Screen) {
             case kRowLoad: snprintf(Text, sizeof(Text), "LOAD STATE  %s%c%s", On ? Slot : "", NativeStateSlotName(Q.Slot), On ? End : ""); break;
             case kRowGames: snprintf(Text, sizeof(Text), "ALL GAMES"); break;
             case kRowCheats: snprintf(Text, sizeof(Text), "CHEATS"); break;
+            case kRowMenu: snprintf(Text, sizeof(Text), "FULL MENU"); break;
             default: snprintf(Text, sizeof(Text), "%s", Q.ConfirmQuit ? "QUIT? A: YES" : "QUIT GAME"); break;
         }
         if (Selected) {
@@ -144,13 +145,14 @@ void QuickSheetUI_Draw(lv_obj_t *Screen) {
     else if (Q.Choice == kRowFast) Status = FastForwardUI_Available() ? "2X CLOCK SPEED" : "GAME BOY GAMES ONLY";
     else if (Q.Choice == kRowGames) Status = "THIS GAME SAVES IF YOU SWITCH";
     else if (Q.Choice == kRowCheats) Status = "CHANGES APPLY NEXT START";
+    else if (Q.Choice == kRowMenu) Status = "SETTINGS AND ALL TABS";
     else if (Q.Choice == kRowQuit) Status = RomBrowserUI_CanQuit() ? "SAVES THE GAME FIRST" : "SWITCH GAME IN ALL GAMES";
     else Status = "";
     /* Error text can hold a line break: keep it on one line here. */
     char Line[64]; snprintf(Line, sizeof(Line), "%s", Status);
     for (char *P = Line; *P; ++P) if (*P == '\n') *P = ' ';
     SetText(Q.Status, Line);
-    SetText(Q.Footer, Busy(&S) ? "PLEASE WAIT" : "A: OK   B: FULL MENU");
+    SetText(Q.Footer, Busy(&S) ? "PLEASE WAIT" : "A: OK   B: BACK TO GAME");
 }
 
 OSD_Result_t QuickSheetUI_OnButton(Button_t Button, ButtonState_t State) {
@@ -159,8 +161,9 @@ OSD_Result_t QuickSheetUI_OnButton(Button_t Button, ButtonState_t State) {
     if (Busy(&S)) return kOSD_Result_Ok;
     const unsigned Was = Q.Choice;
     switch (Button) {
-        /* Fast forward stays on only for Resume: anything else in the menu ends it. */
-        case kButton_B: FastForwardUI_Off(); QuickSheetUI_Close(); break;
+        /* Back to the game. The sheet stays up until the menu has closed (once
+         * the button is released), so the full menu never shows in between. */
+        case kButton_B: RomBrowserUI_Resume(); break;
         case kButton_Up: Q.Choice = (Q.Choice + kRows - 1) % kRows; break;
         case kButton_Down: Q.Choice = (Q.Choice + 1) % kRows; break;
         case kButton_Left:
@@ -171,15 +174,17 @@ OSD_Result_t QuickSheetUI_OnButton(Button_t Button, ButtonState_t State) {
                 Q.Slot = Button == kButton_Right ? Q.Slot % kNativeStateSlots + 1 : (Q.Slot + kNativeStateSlots - 2) % kNativeStateSlots + 1;
             break;
         case kButton_A:
+            /* Fast forward stays on only for Resume: anything else in the menu ends it. */
             if (Q.Choice != kRowResume && Q.Choice != kRowFast) FastForwardUI_Off();
             switch (Q.Choice) {
                 case kRowFast: FastForwardUI_Set(!FastForwardUI_IsOn()); break;
-                case kRowResume: QuickSheetUI_Close(); RomBrowserUI_Resume(); break;
+                case kRowResume: RomBrowserUI_Resume(); break;
                 case kRowSave: if (Enabled(&S, kRowSave)) Q.Acted = NativeStateUI_Request(false, Q.SaveSlot); break;
                 /* A successful load closes the menu by itself (save-state controller). */
                 case kRowLoad: if (Enabled(&S, kRowLoad)) Q.Acted = NativeStateUI_Request(true, Q.Slot); break;
                 case kRowGames: QuickSheetUI_Close(); Q.Request = kQuickSheetRequestGames; break;
                 case kRowCheats: QuickSheetUI_Close(); Q.Request = kQuickSheetRequestCheats; break;
+                case kRowMenu: QuickSheetUI_Close(); break;
                 default:
                     if (!RomBrowserUI_CanQuit()) break;
                     if (!Q.ConfirmQuit) Q.ConfirmQuit = true;

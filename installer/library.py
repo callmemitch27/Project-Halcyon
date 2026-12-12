@@ -12,8 +12,8 @@ Cover art comes from the MiSTer Artwork Pack (box art from ScreenScraper, collec
 It is downloaded on this computer when the user asks for it; nothing is bundled or hosted by us.
 Format and matching rules: https://github.com/chipster6502/MiSTer_artwork_pack/blob/main/PACK_FORMAT.md
 """
-import array, io, json, os, re, shutil, ssl, struct, subprocess, sys, time, urllib.error, urllib.parse
-import urllib.request, zipfile, zlib
+import array, http.client, io, json, os, re, shutil, ssl, struct, subprocess, sys, time, urllib.error, urllib.parse
+import unicodedata, urllib.request, zipfile, zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -286,6 +286,9 @@ class WifiTarget(Target):
             except ValueError:
                 detail = exc.reason
             raise WifiError(exc.code, str(detail)) from None
+        except http.client.IncompleteRead:
+            raise ConnectionError('The Chromatic stopped sending partway through. Try again. If it keeps happening, '
+                                  'turn Wi-Fi off and on again on the Chromatic.') from None
         except (urllib.error.URLError, OSError) as exc:
             raise ConnectionError('Couldn\'t reach the Chromatic at %s: %s. Check that Wi-Fi Files is open on '
                                   'it and this computer is on the same network.' % (self.base, exc)) from None
@@ -653,6 +656,7 @@ def index_text(system, games):
     prefix = '%s/%s/' % (GAMES, system)
     rows = []
     for path in games:
+        path = unicodedata.normalize('NFC', path)   # macOS can list "é" as two characters; the card holds one
         rel = path[len(prefix):] if path.lower().startswith(prefix.lower()) else None
         name = path.rsplit('/', 1)[-1]
         if (not rel or any(p.startswith('.') for p in rel.split('/')) or name.upper().startswith('[BIOS]')
