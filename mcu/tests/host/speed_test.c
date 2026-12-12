@@ -50,11 +50,12 @@ static void TestModes(void)
     FastForwardUI_Off(); assert(!Fast && Kept && Keeps == 1);          /* quitting forgets nothing */
     FastForwardUI_Started(true); assert(Fast && FastForwardUI_Mode() == kSpeedAlways && Keeps == 1);
     assert(FastForwardUI_SetMode(kSpeedOff) && !Fast && !Kept && Keeps == 2);
-    /* Not kept: it is on all the same, as On, so what the menu shows is true. */
+    /* Not kept: off, so that A can still turn it off when there is no room. */
     KeepWorks = false;
-    assert(!FastForwardUI_SetMode(kSpeedAlways) && Fast && FastForwardUI_Mode() == kSpeedOn); KeepWorks = true;
+    assert(FastForwardUI_SetMode(kSpeedOn) && !FastForwardUI_SetMode(kSpeedAlways) && !Fast && FastForwardUI_Mode() == kSpeedOff); KeepWorks = true;
     assert(FastForwardUI_SetMode(kSpeedAlways) && Kept);
-    KeepWorks = false; assert(!FastForwardUI_SetMode(kSpeedOff) && FastForwardUI_Mode() == kSpeedAlways && Fast); KeepWorks = true;
+    KeepWorks = false; assert(!FastForwardUI_SetMode(kSpeedOff) && FastForwardUI_Mode() == kSpeedOff && !Fast); KeepWorks = true;
+    assert(FastForwardUI_SetMode(kSpeedAlways) && Fast);
     /* Normal speed while a state is saved or loaded, then back. */
     FastForwardUI_Hold(); assert(!Fast && FastForwardUI_Mode() == kSpeedAlways);
     FastForwardUI_Hold(); FastForwardUI_Release(); assert(!Fast);      /* one inside another */

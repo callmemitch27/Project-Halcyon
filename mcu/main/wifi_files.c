@@ -154,7 +154,7 @@ static esp_err_t Pair(httpd_req_t *Req)
     if(!Supplied[0] || strcmp(Supplied,Current.AccessCode))
     {
         if(++PairFailures >= 5) { PairFailures=0; PairBlockedUntil=Now+30000000; }
-        return Error(Req,"401 Unauthorized","Press A on the Chromatic for its six-digit WEB CODE. The Wi-Fi password is separate.");
+        return Error(Req,"401 Unauthorized","Type the six-digit code on the Chromatic's Wi-Fi screen. The Wi-Fi password is separate.");
     }
     PairFailures=0; Touch();
     cJSON *Reply=cJSON_CreateObject();

@@ -184,6 +184,8 @@ int main(void) {
     assert(!SleepLocks);
     UnmountResult=ESP_OK; UseCheats=true; assert(RunLoad(Path)==ESP_OK && SawPatch);
     File=fopen(Path,"rb"); assert(File && !fseek(File,0x200,SEEK_SET) && fgetc(File)==0); assert(!fclose(File));
+    /* No game runs any more: a load that fails early leaves normal speed as well. */
+    { const bool Was=Active; Active=false; FailCheats=true; FastForwardUI_SetMode(kSpeedOn); assert(RunLoad(Path)!=ESP_OK && FastForwardUI_Mode()==kSpeedOff); Active=Was; FailCheats=false; }
     unsigned OldRemembered=Remembered; FailCheats=true; FastForwardUI_SetMode(kSpeedOn);
     assert(RunLoad(Path)==ESP_ERR_INVALID_CRC && Active && FastForwardUI_Mode()==kSpeedOn && Remembered==OldRemembered && RecentRemembered==OldRemembered);
     SetActive(false); ClearActiveSave();

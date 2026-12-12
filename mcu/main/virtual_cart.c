@@ -2325,8 +2325,8 @@ Cleanup:
             (void)VirtualCommand(kVirtualCommandStop, NULL, &Response);
             SetActive(false);
             ClearActiveSave();
-            FastForwardUI_Off();
         }
+        if (!Active) FastForwardUI_Off();
         printf("VIRTUAL_CART=FAIL error=%s\n", esp_err_to_name(Result));
 #ifdef ESP_PLATFORM
         if (Info.Lynx || CoreSwitch_IsCore(kCoreSystem_Lynx)) DiagLog_Append("lynx load FAIL %s %s", esp_err_to_name(Result), pPath);

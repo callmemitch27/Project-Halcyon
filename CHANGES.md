@@ -13,8 +13,9 @@ Every change against the base, newest first. Base: Magic Trick `2ab9774c6d631f43
   - **Cartridge backup** goes on with the menu closed, as before, and shows the file it made.
   - Going back from Player number 1 gives 8 and the other way round, and Colour temperature goes round as well.
   - Removed: `menu_mgr`, `tab`, the old library, quick sheet and hot key screens, the LVGL drawing in every settings file, 23 pictures, 2 fonts and 4 generator scripts. The least free LVGL memory in the host test of the whole menu went from 23 KB to 37 KB of 48 KB.
+  - The Wi-Fi code is always on the Wi-Fi screen, so the browser page and the installer no longer say to press A for it.
   - Covered by `ui_games_test`, `ui_wifi_test`, `ui_home_test`, `ui_menu_test`, `ui_settings_test`, `rom_browser_test` and `browser_worker_test`; every screen looked at in all seven themes.
-- **2× speed per game (MCU).** The quick menu's 2× speed is now Off, On or Always. On lasts until the game stops. Always is remembered for that game and is on each time it starts, also after Continue and an auto save. It is kept in the settings memory (NVS `speed`, a list of up to 256 path hashes), so renaming or moving a game forgets it. Using the rest of the menu no longer turns it off; save states, loading and quitting run at normal speed and it comes back after them. Covered by `speed_test`, `ui_quick_test` and `virtual_load_test`. Not yet run on hardware.
+- **2× speed per game (MCU).** The quick menu's 2× speed is now Off, On or Always. On lasts until the game stops. Always is remembered for that game and is on each time it starts, also after Continue and an auto save. It is kept in the settings memory (NVS `speed`, a list of up to 256 path hashes), so renaming or moving a game forgets it. When it can't be remembered the menu says so and goes to Off. Using the rest of the menu no longer turns it off; save states, loading and quitting run at normal speed and it comes back after them. Covered by `speed_test`, `ui_quick_test` and `virtual_load_test`. Not yet run on hardware.
 
 ## 2026-12-12
 

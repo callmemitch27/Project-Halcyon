@@ -1097,7 +1097,7 @@ class App:
                                              parent=self.root)
             if not address:
                 return None, None
-            code = self.ask_text('Wi-Fi: step 2 of 2', 'On the Chromatic, press A to see the WEB CODE.'
+            code = self.ask_text('Wi-Fi: step 2 of 2', 'On the Chromatic, find the code on the Wi-Fi\nscreen (0.3.0 and earlier: press A to see it).'
                                           '\n\nType its 6 numbers:', parent=self.root)
             if not code:
                 return None, None
@@ -1582,8 +1582,8 @@ class App:
     def draw_cart_routes(self):
         for key, tile in self.cart_route_rows.items():
             tile.set(key == self.cart_route)
-        last = ('3. Open Settings > Wi-Fi Files (USB TRANSFERS off). It shows an address and, after you press A, a '
-                'WEB CODE: you\'ll type both here.' if self.cart_route == 'wifi' else
+        last = ('3. Open Settings > Wi-Fi Files (USB TRANSFERS off). It shows an address and a code (0.3.0 and '
+                'earlier: press A for the code). You\'ll type both here.' if self.cart_route == 'wifi' else
                 '3. Press Menu and open the System tab: set WI-FI off and USB TRANSFERS on. Plug it into this '
                 'computer with a USB cable.')
         self.cart_steps.configure(text='1. Put the cart in and switch the Chromatic on.\n2. Let it start the cart\'s '
@@ -1602,7 +1602,7 @@ class App:
                                              'like 192.168.1.23', parent=self.root)
             if not address:
                 return None
-            code = self.ask_text('Wi-Fi: step 2 of 2', 'On the Chromatic, press A to see the WEB CODE.'
+            code = self.ask_text('Wi-Fi: step 2 of 2', 'On the Chromatic, find the code on the Wi-Fi\nscreen (0.3.0 and earlier: press A to see it).'
                                           '\n\nType its 6 numbers:', parent=self.root)
             return ('wifi', (address, code)) if code else None
         try:

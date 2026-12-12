@@ -802,6 +802,7 @@ static esp_err_t OpenTop(size_t *pCount)
 static esp_err_t OpenFavorites(size_t *pCount)
 {
     AllFavorites = true;
+    CartView = RecentView = FavoritesView = Range.Active = false;   /* left by Games; Recent is not sorted */
     return ReadCatalog(pCount, false);
 }
 

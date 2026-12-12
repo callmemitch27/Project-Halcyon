@@ -176,7 +176,7 @@ static void Wait(unsigned Ms) { for (; Ms >= 20; Ms -= 20) Tick(); }
 static void Press(Button_t B) { assert(Nav.fnOnButton(B, kButtonState_Pressed, NULL) == kOSD_Result_Ok); Tick(); }
 static void Reopen(void) { Visible = false; Tick(); Visible = true; ++Opened; Tick(); }
 static void Hold(uint16_t Bits, unsigned Ms) { HeldBits = Bits; Wait(Ms); HeldBits = 0; Tick(); }
-static void Answer(esp_err_t Error) { assert(Job.Waiting); Job.Waiting = false; Result = (RomBrowserJobResult_t){.Action = Job.Action, .Error = Error}; Ready = true; Tick(); }
+static void Answer(esp_err_t Error) { assert(Job.Waiting); Job.Waiting = Reading = false; Result = (RomBrowserJobResult_t){.Action = Job.Action, .Error = Error}; Ready = true; Tick(); }
 static void Picture(const char *Name) { char All[64]; snprintf(All, sizeof(All), "%u-%s", MenuTheme_Get(), Name); HostPicture(All); }
 static const UiScreen_t *Here(void) { return UiNav_Current(); }
 
@@ -211,7 +211,7 @@ static void CheckLoadErrors(void)
 {
     static const struct { esp_err_t Error; const char *Text; } kErrors[] = {
         {ESP_ERR_NOT_FOUND, "This game is not\non the SD card."}, {ESP_ERR_NO_MEM, "Not enough memory."}, {ESP_ERR_TIMEOUT, "The SD card does not answer."},
-        {ESP_ERR_NOT_SUPPORTED, "This game does not work\non the Chromatic yet."}, {ESP_FAIL, "Something went wrong.\nESP_FAIL"},
+        {ESP_ERR_NOT_SUPPORTED, "This game does not work\non the Chromatic yet."}, {ESP_FAIL, "Something went wrong.\nESP_FAIL"}, {ESP_ERR_INVALID_STATE, "Another game is still loading.\nTry again in a moment."},
     };
     for (unsigned I = 0; I < sizeof(kErrors) / sizeof(kErrors[0]); ++I) {
         LoadingUI_Start(I, "Castle Quest"); Tick();
@@ -444,7 +444,9 @@ static void CheckTrouble(void)
     }
     BeginError = ESP_ERR_NO_MEM; Games(); Tick(); MUST_SHOW("Too many games here."); BeginError = ESP_OK;
     /* An error inside a folder: B goes up. */
-    Games(); Work(); Press(kButton_A); Answer(ESP_FAIL); Reading = false; MUST_SHOW("Could not read"); At = &GameBoy; Up[0] = &Root; Depth = 1; Press(kButton_B); assert(Job.Action == kRomActionParent); Work(); MUST_SHOW("= Games <>");
+    Games(); Work(); Press(kButton_A); At = &GameBoy; Up[0] = &Root; Depth = 1; Answer(ESP_FAIL); MUST_SHOW("Could not read"); MUST_SHOW("[B Back]"); Press(kButton_B); assert(Job.Action == kRomActionParent); Work(); MUST_SHOW("= Games <>");
+    /* Going up fails as well: now at the systems, so B and Left and Right leave. */
+    InGameBoy(); Press(kButton_B); At = &Root; Depth = 0; Answer(ESP_ERR_NOT_FOUND); MUST_SHOW("No SD card."); MUST_SHOW("[B Home]"); Press(kButton_Right); assert(Here() == &FavouritesUI); Press(kButton_Left); Answer(ESP_ERR_NOT_FOUND); Press(kButton_B); assert(Here() == &Home);
     /* Wi-Fi or USB transfers switched on meanwhile: the card is let go, and read again after. */
     InGameBoy(); unsigned Cancels = Job.Cancels;
     Wifi = true; Tick(); assert(Job.Cancels == Cancels + 1); MUST_SHOW("Wi-Fi is on.\nTurn it off to play."); MUST_SHOW("= Game Boy <>"); MUST_SHOW("[B Home]"); Picture("blocked"); Wait(200); assert(Job.Cancels == Cancels + 1);

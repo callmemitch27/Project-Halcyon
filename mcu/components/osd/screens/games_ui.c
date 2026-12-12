@@ -161,12 +161,13 @@ static const char *CardError(esp_err_t Error)
         default: return "Could not read the SD card.";
     }
 }
+static bool IsTop(void) { return G.Favourites || !Lib()->AtRoot || Lib()->AtRoot(); }
 static void SetList(esp_err_t Error, size_t Count, size_t Selected)
 {
     G.NamesAsked = G.Saving = false;
     G.State = Error == ESP_OK ? kGamesList : kGamesError;
     G.Count = Error == ESP_OK ? Count : 0;
-    if (Error == ESP_OK) G.Top = G.Favourites || !Lib()->AtRoot || Lib()->AtRoot();
+    if (Error == ESP_OK) G.Top = IsTop();
     else G.Error = CardError(Error);
     if (Error == ESP_OK) MakeTitle();
     FindSystems();
@@ -241,7 +242,10 @@ void Games_Poll(void)
     if (!Worker()->Poll || !Worker()->Poll(&Job)) return;
     if (Job.Action == kRomActionView) ViewResult(Job.Error, Job.Count, Job.Selected);
     else if (Job.Action == kRomActionFavorite) StarResult(Job.Error);
-    else if (G.State == kGamesReading) SetList(Job.Error, Job.Count, Job.Selected);
+    else if (G.State == kGamesReading) {
+        SetList(Job.Error, Job.Count, Job.Selected);
+        G.Top = IsTop();   /* after an error too: going up may have failed at the systems, where B leaves */
+    }
 }
 /* Big folders: puts newly read names on the list, and asks for the next ones before
  * scrolling reaches them. */

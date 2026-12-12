@@ -61,6 +61,7 @@ static bool Quit(void) { return L.Action == kRomActionStop; }
 static void Failed(esp_err_t Error)
 {
     if (Quit()) RomBrowserUI_SetErrorText("Could not close the game.");
+    else if (Error == ESP_ERR_INVALID_STATE) RomBrowserUI_SetErrorText("Another game is still loading.\nTry again in a moment.");
     else RomBrowserUI_SetError(Error);
 }
 static void Start(void)

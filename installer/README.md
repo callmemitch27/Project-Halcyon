@@ -74,7 +74,7 @@ Choose **Restore backup…** and pick `mcu-backup.bin` from your **first** insta
 | | Speed | What to do |
 |---|---|---|
 | **Card reader** | Fastest | Take the SD card out of the Chromatic, put it in your computer and choose it. |
-| **Wi-Fi** | About 40 KB/s | On the Chromatic open **Settings > Wi-Fi Files**. Type the address it shows, then press A and type the 6-number WEB CODE. |
+| **Wi-Fi** | About 40 KB/s | On the Chromatic open **Settings > Wi-Fi Files**. Type the address it shows, then the 6-number code (on 0.3.0 and earlier, press A to see it). |
 | **USB** | Very slow, about 3 KB/s | On the Chromatic turn Wi-Fi off and **USB TRANSFERS** on. One box art takes about 8 s, one game about 5 min and one clip about 12 min, so use it for a few files only. |
 
 **2. Choose what to do**

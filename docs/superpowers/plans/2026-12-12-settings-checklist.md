@@ -46,4 +46,4 @@ Where each item and button action of the 0.3.0 menu is in stage 1 of 1.0.0, and 
 | Battery level and charging, Wi-Fi sign | In the title bar | `ui_test` |
 | Menu button opens and closes; transitions; Menu + buttons | Unchanged code | Chromatic only |
 
-Changed on purpose: 2X SPEED now also turns off when you go to another main menu, as FULL MENU did.
+Changed on purpose: 2× speed stays on while you use the menu, and can be remembered for a game.

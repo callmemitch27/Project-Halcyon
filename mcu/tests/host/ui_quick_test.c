@@ -55,7 +55,7 @@ bool RomBrowserUI_CanQuit(void) { return CanQuit; }
 void RomBrowserUI_Resume(void) { ++Resumes; }
 bool FastForwardUI_Available(void) { return FastCore; }
 SpeedMode_t FastForwardUI_Mode(void) { return Speed; }
-bool FastForwardUI_SetMode(SpeedMode_t Mode) { assert(FastCore); if (Mode == kSpeedAlways && !KeepWorks) { Speed = kSpeedOn; return false; } Speed = Mode; return true; }
+bool FastForwardUI_SetMode(SpeedMode_t Mode) { assert(FastCore); if (Mode == kSpeedAlways && !KeepWorks) { Speed = kSpeedOff; return false; } Speed = Mode; return true; }
 
 static void PaintStub(UiPaint_t *P) { UiPaint_Title(P, "Old", false); }
 static const UiScreen_t Games = {.Paint = PaintStub}, Settings = {.Paint = PaintStub}, Cheats = {.Paint = PaintStub}, LoadingStub = {.Paint = PaintStub}, Home = {.Paint = PaintStub};
@@ -102,8 +102,8 @@ static void TestMenu(void)
     Press(kButton_A); assert(Speed == kSpeedAlways && !strcmp(RowOf(&QuickMenuUI, kSpeed).Value, "Always")); Says("each time"); Picture("quick-speed-always");
     Press(kButton_Up); Press(kButton_A); Reopen(); Press(kButton_Right); Press(kButton_Left); Reopen(); Press(kButton_Left); GoTo(kSave); Press(kButton_A); assert(Speed == kSpeedAlways);
     GoTo(kSpeed); Press(kButton_A); assert(Speed == kSpeedOff);
-    KeepWorks = false; Press(kButton_A); Press(kButton_A); assert(!strcmp(RowOf(&QuickMenuUI, kSpeed).Value, "On")); Says("Could not be remembered."); Picture("quick-speed-failed");
-    Press(kButton_Down); Press(kButton_Up); Says("Until you quit"); KeepWorks = true; Speed = kSpeedOff;
+    KeepWorks = false; Press(kButton_A); Press(kButton_A); assert(!strcmp(RowOf(&QuickMenuUI, kSpeed).Value, "Off")); Says("Could not be remembered."); Picture("quick-speed-failed");
+    Press(kButton_Down); Press(kButton_Up); assert(!strstr(Note, "Could not")); KeepWorks = true; Speed = kSpeedOff;
     FastCore = false; GoTo(kSpeed); assert(RowOf(&QuickMenuUI, kSpeed).Disabled); Says("Game Boy"); Press(kButton_A); assert(Speed == kSpeedOff && Here() == &QuickMenuUI); FastCore = true;
     /* Quit asks once, and moving away forgets it. */
     GoTo(kQuit); Says("Saves the game"); Press(kButton_A); assert(!Quits && !strcmp(RowOf(&QuickMenuUI, kQuit).Name, "Quit game?")); Says("again"); Picture("quick-quit");

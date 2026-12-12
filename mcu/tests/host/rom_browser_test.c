@@ -464,6 +464,14 @@ static void TestMenuLists(void) {
     assert(Source.ToggleFavorite(0) == ESP_OK);
     assert(Source.OpenFavorites(&Count) == ESP_OK && Count == 2 && Source.Restore() == 1); Row(0, "Delta.gb", false);
     Source.Close();
+    /* By title after the Recent list too, which is in the order played. */
+    History[0].Count = 1; snprintf(History[0].Paths[0], sizeof(History[0].Paths[0]), "%s", ROM_BROWSER_ROOT "/GB/Beta.gb");
+    assert(Source.OpenTop(&Count) == ESP_OK && Source.Enter(FindRow("GB"), &Count) == ESP_OK && Source.Enter(FindRow("Recent"), &Count) == ESP_OK && Count == 1); Source.Close();
+    TextAt(ROM_BROWSER_FAVORITES, ROM_BROWSER_ROOT "/Mine/Zed.gg\n" ROM_BROWSER_ROOT "/GB/Sub/Delta.gb\n");
+    assert(Source.OpenFavorites(&Count) == ESP_OK && Count == 2); Row(0, "Delta.gb", false); Row(1, "Zed.gg", false);
+    Source.Close(); History[0].Count = 0;
+    assert(Source.OpenTop(&Count) == ESP_OK && Source.Enter(FindRow("GB"), &Count) == ESP_OK && Source.Enter(FindRow("Sub"), &Count) == ESP_OK); Source.Close();
+    TextAt(ROM_BROWSER_FAVORITES, ROM_BROWSER_ROOT "/GB/Sub/Delta.gb\r\n" ROM_BROWSER_ROOT "/GB/Gone.gb\r\n/other/Game.gb\r\n" ROM_BROWSER_ROOT "/Mine/Zed.gg");
     /* Games is still where it was. */
     assert(Source.Open(&Count) == ESP_OK && Count == 1 && PlaceIs("Sub") == kRomPlatformGB && Source.Restore() == 0);
     /* OpenTop goes to the systems, on the one Games was in; that folder keeps its place. */

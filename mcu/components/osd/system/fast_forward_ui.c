@@ -27,8 +27,8 @@ bool FastForwardUI_SetMode(SpeedMode_t Want)
     if (!FastForwardUI_Available()) return false;
     bool Kept = true;
     if ((Want == kSpeedAlways) != (Mode == kSpeedAlways)) Kept = KeepHook && KeepHook(Want == kSpeedAlways);
-    if (Kept) Mode = Want;
-    else if (Want == kSpeedAlways) Mode = kSpeedOn;
+    /* Always that can't be kept goes round to Off, or A could never turn it off. */
+    Mode = !Kept && Want == kSpeedAlways ? kSpeedOff : Want;
     Apply();
     return Kept;
 }
