@@ -224,6 +224,14 @@ target_link_libraries(native_state_autosave_test PRIVATE lvgl_host m Threads::Th
 add_test(NAME native_state_autosave_overlap COMMAND native_state_autosave_test)
 set_tests_properties(native_state_autosave_overlap PROPERTIES TIMEOUT 15)
 
+add_executable(quit_busy_test quit_busy_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c" "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
+target_compile_definitions(quit_busy_test PRIVATE HOST_FREERTOS_PTHREAD_LOCKS)
+target_compile_options(quit_busy_test PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(quit_busy_test PRIVATE ${DEAD_STRIP})
+target_link_libraries(quit_busy_test PRIVATE lvgl_host m Threads::Threads)
+add_test(NAME quit_while_busy COMMAND quit_busy_test)
+set_tests_properties(quit_while_busy PROPERTIES TIMEOUT 15)
+
 add_executable(native_shortcuts_test native_shortcuts_test.c "${FW_ROOT}/main/native_state_shortcuts.c")
 target_include_directories(native_shortcuts_test PRIVATE "${FW_ROOT}/main")
 add_test(NAME native_shortcut_gestures COMMAND native_shortcuts_test)

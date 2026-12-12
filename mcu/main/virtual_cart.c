@@ -250,7 +250,8 @@ static bool SetRunning(bool Value)
     return Changed;
 }
 
-// Distinguish a short background save from Stop, a ROM load, or another snapshot.
+// Short work that others may wait for (the background save, the state check),
+// as opposed to Stop, a ROM load, or another snapshot.
 static bool BeginAutosave(void)
 {
     portENTER_CRITICAL(&StateLock);
@@ -2387,8 +2388,9 @@ static esp_err_t StopGame(void)
     for (unsigned Wait = 0; Wait < 500 && !(Acquired = SetRunning(true)); ++Wait)
     {
         portENTER_CRITICAL(&StateLock);
-        /* Only the background save is waited for: never a load or a state action. */
-        const bool Blocked = LoadRequested || StateUncertain || NativeRequested || !AutosaveRunning;
+        /* Only short work is waited for (the background save, the menu's state check),
+         * never a load or a state action. It may just have ended: then try again. */
+        const bool Blocked = LoadRequested || StateUncertain || NativeRequested || (Running && !AutosaveRunning);
         portEXIT_CRITICAL(&StateLock);
         if (Blocked) break;
         vTaskDelay(pdMS_TO_TICKS(10));
@@ -2766,7 +2768,9 @@ esp_err_t VirtualCart_NativeSlotInfo(bool *Supported,uint8_t *ValidMask,bool *Un
 {
     *Supported=false;*ValidMask=0;*Session=0;
     portENTER_CRITICAL(&StateLock);*Uncertain=StateUncertain;portEXIT_CRITICAL(&StateLock);
-    if(!SetRunning(true))return ESP_ERR_NOT_FINISHED;
+    /* Short, like the background save: asked 25 times a second while a game runs, so
+     * a quit or a state action that meets it waits (it failed the quit until 1.0.0). */
+    if(!BeginAutosave())return ESP_ERR_NOT_FINISHED;
     *Session=NativeSession;
     *Supported=Active && NativeMapperSupported(&ActiveInfo);
     uint32_t status=0;esp_err_t result=ESP_OK;
