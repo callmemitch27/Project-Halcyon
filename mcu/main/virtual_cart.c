@@ -35,6 +35,7 @@
 #include "rom_browser.h"
 #include "rom_browser_ui.h"
 #include "fast_forward_ui.h"
+#include "speed_memory.h"
 #include "sd_card.h"
 #ifdef ESP_PLATFORM
 #include "mbedtls/base64.h"
@@ -2290,6 +2291,7 @@ Cleanup:
      * cleanup succeeds, so an unmount failure is still reported to the UI. */
     if (Result == ESP_OK)
     {
+        FastForwardUI_Started(SpeedMemory_Always(pPath));
         printf("VIRTUAL_CART=PASS title=\"%s\"\n", Info.Title);
 #ifdef ESP_PLATFORM
         if (Info.Lynx) { DiagLog_Append("lynx load PASS %s", Info.Title); LynxDiagMaybeStart(); }
@@ -2323,6 +2325,7 @@ Cleanup:
             (void)VirtualCommand(kVirtualCommandStop, NULL, &Response);
             SetActive(false);
             ClearActiveSave();
+            FastForwardUI_Off();
         }
         printf("VIRTUAL_CART=FAIL error=%s\n", esp_err_to_name(Result));
 #ifdef ESP_PLATFORM
@@ -2340,7 +2343,9 @@ static void LoadTask(void *pArg)
     (void)pArg;
     PwrMgr_InhibitSleep();
     while (!BeginRequestedLoad()) vTaskDelay(1);
+    FastForwardUI_Hold();
     (void)RunLoad(PendingPath);
+    FastForwardUI_Release();
     PwrMgr_AllowSleep();
     (void)SetRunning(false);
     (void)SetLoadRequested(false);
@@ -2349,7 +2354,6 @@ static void LoadTask(void *pArg)
 
 esp_err_t VirtualCart_Start(const char *pPath)
 {
-    FastForwardUI_Off();   /* Halcyon: a new game starts at normal speed */
     if (PCBackup_IsEnabled() || CartBackup_IsPCModeActive())
     {
         return ESP_ERR_INVALID_STATE;
@@ -2375,9 +2379,8 @@ esp_err_t VirtualCart_Start(const char *pPath)
     return ESP_OK;
 }
 
-esp_err_t VirtualCart_Stop(void)
+static esp_err_t StopGame(void)
 {
-    FastForwardUI_Off();
     /* Halcyon: a game that writes its save often keeps the background save
      * busy; wait for it (up to 5 s) instead of failing the quit. */
     bool Acquired = false;
@@ -2424,6 +2427,7 @@ esp_err_t VirtualCart_Stop(void)
     {
         SetActive(false);
         ClearActiveSave();
+        FastForwardUI_Off();
         /* A physical cart played next must not inherit the SD game's GameShark codes. */
         if (CoreSwitch_IsCore(kCoreSystem_GB)) (void)GBCheats_Install(NULL);
     }
@@ -2441,6 +2445,15 @@ Cleanup:
     }
     (void)SetRunning(false);
     printf("VIRTUAL_CART_STOP result=%s\n", esp_err_to_name(Result));
+    return Result;
+}
+
+/* Halcyon: at normal speed; a game that could not be stopped gets its speed back. */
+esp_err_t VirtualCart_Stop(void)
+{
+    FastForwardUI_Hold();
+    const esp_err_t Result = StopGame();
+    FastForwardUI_Release();
     return Result;
 }
 
@@ -2952,9 +2965,8 @@ cleanup:
     return result;
 }
 
-esp_err_t VirtualCart_StateCaptureSlot(bool load,unsigned slot,uint32_t Session)
+static esp_err_t StateCapture(bool load,unsigned slot,uint32_t Session)
 {
-    if(load)FastForwardUI_Off();   /* Halcyon: a loaded state runs at normal speed */
     if(slot<1 || slot>kStateSlots) return ESP_ERR_INVALID_ARG;
     const uint8_t bit=1u<<(slot-1);
     const esp_err_t acquire = BeginNativeOperation();
@@ -3057,6 +3069,15 @@ cleanup:
         if(result==ESP_OK) result=unmount;
     }
     (void)SetRunning(false);
+    return result;
+}
+
+/* Halcyon: at normal speed, and then as it was. */
+esp_err_t VirtualCart_StateCaptureSlot(bool load,unsigned slot,uint32_t Session)
+{
+    FastForwardUI_Hold();
+    const esp_err_t result=StateCapture(load,slot,Session);
+    FastForwardUI_Release();
     return result;
 }
 

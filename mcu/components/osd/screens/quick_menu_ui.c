@@ -13,7 +13,7 @@ enum { kRowResume, kRowSpeed, kRowSave, kRowLoad, kRowCheats, kRowQuit, kRows };
 
 static UiList_t List;
 static char Game[64];
-static bool AskQuit;
+static bool AskQuit, NotKept;
 
 const UiScreen_t *QuickMenuUI_Pick(void)
 {
@@ -24,7 +24,7 @@ const UiScreen_t *QuickMenuUI_Pick(void)
 static void MenuOpen(void)
 {
     if (!RomBrowserUI_RunningGame(Game, sizeof(Game))) Game[0] = '\0';
-    AskQuit = false;
+    AskQuit = NotKept = false;
     UiList_Select(&List, kRowResume);
 }
 /* Why a row can't be used, or NULL. */
@@ -40,6 +40,9 @@ static const char *Why(unsigned Row)
 static const char *Help(unsigned Row)
 {
     switch (Row) {
+        case kRowSpeed:
+            if (NotKept) return "Could not be remembered.";
+            return FastForwardUI_Mode() == kSpeedOn ? "Until you quit the game." : FastForwardUI_Mode() == kSpeedAlways ? "On each time you play\nthis game." : NULL;
         case kRowCheats: return "Changes apply the next time\nthe game starts.";
         case kRowQuit: return AskQuit ? "Press A again to quit." : "Saves the game first.";
         default: return NULL;
@@ -48,8 +51,9 @@ static const char *Help(unsigned Row)
 static void GetRow(unsigned Index, UiRow_t *Row)
 {
     static const char *const kNames[kRows] = {"Resume", "2" UI_TIMES " speed", "Save state", "Load state", "Cheats", "Quit game"};
+    static const char *const kSpeeds[kNumSpeedModes] = {"Off", "On", "Always"};
     *Row = (UiRow_t){.Name = Index == kRowQuit && AskQuit ? "Quit game?" : kNames[Index], .Disabled = Why(Index) != NULL};
-    if (Index == kRowSpeed) Row->Value = FastForwardUI_IsOn() ? "On" : "Off";
+    if (Index == kRowSpeed) Row->Value = kSpeeds[FastForwardUI_Mode()];
 }
 static void MenuPaint(UiPaint_t *P)
 {
@@ -72,15 +76,12 @@ static bool MenuButton(Button_t B)
     NativeStateUI_ReadView(&V);
     if (StatesUI_Busy(&V)) return true;   /* slot A loading after Continue */
     const unsigned Row = List.Selected;
-    if (UiList_Move(&List, B, kRows)) { AskQuit = false; return true; }
-    /* 2x speed lasts through going back to the game; anything else in the menu ends it. */
-    if (B == kButton_Left || B == kButton_Right) FastForwardUI_Off();
+    if (UiList_Move(&List, B, kRows)) { AskQuit = NotKept = false; return true; }
     if (B != kButton_A) return false;
     if (Why(Row)) return true;
-    if (Row != kRowResume && Row != kRowSpeed) FastForwardUI_Off();
     switch (Row) {
         case kRowResume: RomBrowserUI_Resume(); break;
-        case kRowSpeed: FastForwardUI_Set(!FastForwardUI_IsOn()); break;
+        case kRowSpeed: NotKept = !FastForwardUI_SetMode((FastForwardUI_Mode() + 1) % kNumSpeedModes); break;
         case kRowSave: UiNav_Push(&StatesUI_Save); break;
         case kRowLoad: UiNav_Push(&StatesUI_Load); break;
         case kRowCheats: CheatsUI_OpenRunning(); break;

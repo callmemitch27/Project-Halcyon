@@ -27,7 +27,8 @@ static void TestText(UiPaint_t *P, int X, int Y, int W, const char *Text, bool B
 #undef UiPaint_Text
 #undef UiPaint_Title
 
-static bool Visible, Playing = true, CanQuit = true, FastCore = true, FastOn, OpenRequest;
+static SpeedMode_t Speed;
+static bool Visible, Playing = true, CanQuit = true, FastCore = true, KeepWorks = true, OpenRequest;
 static char GameTitle[64] = "Castle Quest";
 static NativeStateView View = {.Supported = true, .Available = true, .Slot = 1};
 static int Asked = -1; static unsigned AskedSlot, Asks, Resumes, Quits, CheatOpens;
@@ -53,9 +54,8 @@ bool RomBrowserUI_RunningGame(char *Text, size_t Size) { snprintf(Text, Size, "%
 bool RomBrowserUI_CanQuit(void) { return CanQuit; }
 void RomBrowserUI_Resume(void) { ++Resumes; }
 bool FastForwardUI_Available(void) { return FastCore; }
-bool FastForwardUI_IsOn(void) { return FastOn; }
-void FastForwardUI_Set(bool On) { FastOn = On && FastCore; }
-void FastForwardUI_Off(void) { FastOn = false; }
+SpeedMode_t FastForwardUI_Mode(void) { return Speed; }
+bool FastForwardUI_SetMode(SpeedMode_t Mode) { assert(FastCore); if (Mode == kSpeedAlways && !KeepWorks) { Speed = kSpeedOn; return false; } Speed = Mode; return true; }
 
 static void PaintStub(UiPaint_t *P) { UiPaint_Title(P, "Old", false); }
 static const UiScreen_t Games = {.Paint = PaintStub}, Settings = {.Paint = PaintStub}, Cheats = {.Paint = PaintStub}, LoadingStub = {.Paint = PaintStub}, Home = {.Paint = PaintStub};
@@ -96,15 +96,15 @@ static void TestMenu(void)
     Press(kButton_Right); assert(Here() == &Games); Press(kButton_Left); assert(Here() == &QuickMenuUI);
     Press(kButton_Left); assert(Here() == &Settings);
     GoTo(kCheats); Says("next time"); Press(kButton_A); assert(CheatOpens == 1 && Here() == &Cheats); Press(kButton_B); assert(Here() == &QuickMenuUI);
-    /* Speed: on through Resume and closing the menu, off for anything else. */
+    /* Speed: Off, On, Always and round again; nothing else in the menu changes it. */
     GoTo(kSpeed); assert(!strcmp(RowOf(&QuickMenuUI, kSpeed).Value, "Off"));
-    Press(kButton_A); assert(FastOn && !strcmp(RowOf(&QuickMenuUI, kSpeed).Value, "On")); Picture("quick-speed");
-    Press(kButton_Up); Press(kButton_A); assert(FastOn); Reopen(); assert(FastOn);
-    Press(kButton_Down); Press(kButton_A); assert(!FastOn); Press(kButton_A); assert(FastOn);
-    Press(kButton_Right); assert(!FastOn);
-    FastOn = true; Reopen(); Press(kButton_Left); assert(!FastOn);
-    FastOn = true; GoTo(kSave); assert(FastOn); Press(kButton_A); assert(!FastOn);
-    FastCore = false; GoTo(kSpeed); assert(RowOf(&QuickMenuUI, kSpeed).Disabled); Says("Game Boy"); Press(kButton_A); assert(!FastOn && Here() == &QuickMenuUI); FastCore = true;
+    Press(kButton_A); assert(Speed == kSpeedOn && !strcmp(RowOf(&QuickMenuUI, kSpeed).Value, "On")); Says("Until you quit"); Picture("quick-speed");
+    Press(kButton_A); assert(Speed == kSpeedAlways && !strcmp(RowOf(&QuickMenuUI, kSpeed).Value, "Always")); Says("each time"); Picture("quick-speed-always");
+    Press(kButton_Up); Press(kButton_A); Reopen(); Press(kButton_Right); Press(kButton_Left); Reopen(); Press(kButton_Left); GoTo(kSave); Press(kButton_A); assert(Speed == kSpeedAlways);
+    GoTo(kSpeed); Press(kButton_A); assert(Speed == kSpeedOff);
+    KeepWorks = false; Press(kButton_A); Press(kButton_A); assert(!strcmp(RowOf(&QuickMenuUI, kSpeed).Value, "On")); Says("Could not be remembered."); Picture("quick-speed-failed");
+    Press(kButton_Down); Press(kButton_Up); Says("Until you quit"); KeepWorks = true; Speed = kSpeedOff;
+    FastCore = false; GoTo(kSpeed); assert(RowOf(&QuickMenuUI, kSpeed).Disabled); Says("Game Boy"); Press(kButton_A); assert(Speed == kSpeedOff && Here() == &QuickMenuUI); FastCore = true;
     /* Quit asks once, and moving away forgets it. */
     GoTo(kQuit); Says("Saves the game"); Press(kButton_A); assert(!Quits && !strcmp(RowOf(&QuickMenuUI, kQuit).Name, "Quit game?")); Says("again"); Picture("quick-quit");
     Press(kButton_Up); Press(kButton_Down); Press(kButton_A); assert(!Quits); Reopen();

@@ -76,6 +76,9 @@ target_compile_definitions(rom_browser_test PRIVATE ROM_BROWSER_ROOT="${CMAKE_CU
 target_link_libraries(rom_browser_test PRIVATE lvgl_host m)
 add_test(NAME backup_folders COMMAND rom_browser_test)
 add_test(NAME pc_mode_lifecycle COMMAND pc_mode_test)
+add_executable(speed_test speed_test.c "${OSD}/system/fast_forward_ui.c" "${FW_ROOT}/main/speed_memory.c" "${FW_ROOT}/components/common/rom_view.c")
+target_link_libraries(speed_test PRIVATE lvgl_host m)
+add_test(NAME speed_per_game COMMAND speed_test)
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_test(NAME qspi_input_timing COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_LIST_DIR}/qspi_timing_test.py" --cc "${CMAKE_C_COMPILER}")
@@ -231,7 +234,7 @@ add_executable(native_control_test native_control_test.c "${FW_ROOT}/main/native
 target_link_libraries(native_control_test PRIVATE lvgl_host m)
 add_test(NAME native_state_menu_controller COMMAND native_control_test)
 
-add_executable(gg_load_test gg_load_test.c "${FW_ROOT}/main/cart_mapper.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/cheat_patch.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
+add_executable(gg_load_test gg_load_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c" "${FW_ROOT}/main/cart_mapper.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/cheat_patch.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
 target_compile_options(gg_load_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(gg_load_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(gg_load_test PRIVATE lvgl_host m)
