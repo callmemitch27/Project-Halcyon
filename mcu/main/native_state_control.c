@@ -18,6 +18,7 @@ static NativeStateView View;
 static NativeShortcutState Keys;
 static unsigned Pending, PendingSlot, ShortcutEvent;
 static uint32_t Session, PendingSession, ShortcutSession;
+static bool AutosWanted;
 static bool Wanted, InFlight, FromShortcut, CancelDismiss;
 static uint16_t RawButtons=0x200;
 static uint32_t DismissAt;
@@ -33,13 +34,33 @@ static bool AutoArmed, AutoOp;
 static uint32_t AutoSince, AutoActiveSince;
 static uint32_t Millis(void) { return (uint32_t)(xTaskGetTickCount()*portTICK_PERIOD_MS); }
 static void Read(NativeStateView *Out) { portENTER_CRITICAL(&Lock);*Out=View;Wanted=true;portEXIT_CRITICAL(&Lock); }
-static bool SlotValid(unsigned Slot) { return Slot>=1 && Slot<=kNativeStateSlots && (View.ValidMask>>(Slot-1)&1); }
+static bool SlotValid(unsigned Slot) {
+    if(Slot>=1 && Slot<=kNativeStateSlots)return View.ValidMask>>(Slot-1)&1;
+    for(unsigned I=0;I<View.AutoCount;++I)if(View.Autos[I].Slot==Slot)return true;
+    return false;
+}
+static void AskAutos(void) { portENTER_CRITICAL(&Lock);AutosWanted=true;View.AutosState=kNativeAutosReading;View.AutoCount=0;portEXIT_CRITICAL(&Lock); }
+/* The list of automatic states: a short read of the SD card, tried again while something else holds it. */
+static void AutosStep(void) {
+    portENTER_CRITICAL(&Lock);const bool Go=AutosWanted && !Pending && !InFlight && Session;const uint32_t For=Session;portEXIT_CRITICAL(&Lock);
+    if(!Go)return;
+    VirtualCartAutoSave_t List[kAutoHistoryMax];unsigned Count=0;
+    const esp_err_t R=VirtualCart_AutoSaves(List,&Count,For);
+    if(R==ESP_ERR_NOT_FINISHED)return;
+    portENTER_CRITICAL(&Lock);
+    if(For==Session){
+        AutosWanted=false;View.AutosState=R==ESP_OK?kNativeAutosReady:kNativeAutosFailed;View.AutoCount=R==ESP_OK?(uint8_t)Count:0;
+        for(unsigned I=0;I<View.AutoCount;++I)View.Autos[I]=(NativeStateAuto){.Slot=List[I].Slot,.Timed=List[I].Timed,.Seconds=List[I].Seconds};
+    }
+    portEXIT_CRITICAL(&Lock);
+    if(R!=ESP_OK)printf("AUTO_HISTORY list=%s\n",esp_err_to_name(R));
+}
 static bool Request(bool Load,unsigned Slot) {
     bool Accepted=false;portENTER_CRITICAL(&Lock);
-    if(Slot>=1 && Slot<=kNativeStateSlots && (Load || Slot!=kAutoStateSlot) && !Pending && !InFlight && Session && View.Available && View.Supported && (!Load || SlotValid(Slot))) {
+    if(Slot>=1 && (Load || Slot<kAutoStateSlot) && !Pending && !InFlight && Session && View.Available && View.Supported && (!Load || SlotValid(Slot))) {
         DismissAt=0;View.Closing=false;CancelDismiss=false;PendingSession=Session;PendingSlot=Slot;View.OpSlot=(uint8_t)Slot;Pending=Load?2:1;View.Phase=Load?kStateUILoading:kStateUISaving;Accepted=true;
         // The slot used last becomes the shortcuts' slot.
-        if(Slot!=kAutoStateSlot && View.Slot!=Slot){View.Slot=(uint8_t)Slot;View.Valid=SlotValid(Slot);SlotSetting=(int)Slot;}
+        if(Slot<kAutoStateSlot && View.Slot!=Slot){View.Slot=(uint8_t)Slot;View.Valid=SlotValid(Slot);SlotSetting=(int)Slot;}
     }
     portEXIT_CRITICAL(&Lock);return Accepted;
 }
@@ -128,7 +149,7 @@ static void Step(void) {
             portENTER_CRITICAL(&Lock);
             if(R==ESP_OK){
                 if(!Pending && !InFlight && (Session!=NewSession || View.Supported!=Supported || View.ValidMask!=Mask))View.Phase=kStateUIIdle;
-                if(Session!=NewSession)memset(&Keys,0,sizeof(Keys));
+                if(Session!=NewSession){memset(&Keys,0,sizeof(Keys));View.AutoCount=0;View.AutosState=AutosWanted?kNativeAutosReading:kNativeAutosNone;}
                 Session=NewSession;View.Supported=Supported;View.ValidMask=Mask;View.Valid=SlotValid(View.Slot);View.Available=Available;
             }
             else if(R!=ESP_ERR_NOT_FINISHED){View.Available=false;View.Valid=false;View.ValidMask=0;}
@@ -138,6 +159,7 @@ static void Step(void) {
             if(Enabled)FPGA_Tx_RequestButtons();
         }
         AutoStep();
+        AutosStep();
         if(Event) {
             NativeStateUI_RequestOpen();
             portENTER_CRITICAL(&Lock);
@@ -158,7 +180,7 @@ static void Step(void) {
         if(Operation) {
             esp_err_t R=VirtualCart_StateCaptureSlot(Operation==2,OperationSlot,OperationSession);
             portENTER_CRITICAL(&Lock);InFlight=false;
-            if(R==ESP_OK){View.ValidMask|=1u<<(OperationSlot-1);View.Valid=SlotValid(View.Slot);}
+            if(R==ESP_OK){if(OperationSlot<=kNativeStateSlots)View.ValidMask|=1u<<(OperationSlot-1);View.Valid=SlotValid(View.Slot);}
             if(R==ESP_OK && Operation==1 && VirtualCart_LastStateSdFailed()){
                 View.Phase=kStateUIError;
                 snprintf(View.Message,sizeof(View.Message),"Saved, but not to\nthe SD card.");
@@ -210,6 +232,7 @@ esp_err_t NativeStateControl_Init(void) {
         else AutoState_ClearPendingLoad();
     }
     View.Slot=Slot;
-    NativeStateUI_Register(Read,Request,SetShortcuts);VirtualCart_RegisterStateWait(Waiting);
+    NativeStateUI_Register(Read,Request,SetShortcuts);NativeStateUI_RegisterAutos(AskAutos);VirtualCart_RegisterStateWait(Waiting);
     return xTaskCreate(Worker,"native_states",6144,NULL,2,NULL)==pdPASS?ESP_OK:ESP_ERR_NO_MEM;
 }
+_Static_assert(kNativeStateAutos==kAutoHistoryMax,"the menu lists every auto save");

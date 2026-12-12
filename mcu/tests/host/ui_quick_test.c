@@ -46,6 +46,8 @@ bool NativeStateUI_Request(bool Load, unsigned Slot)
     if (Slot != kNativeStateAutoSlot) View.Slot = (uint8_t)Slot;
     return true;
 }
+static unsigned ListAsks;
+void NativeStateUI_AskAutos(void) { ++ListAsks; View.AutosState = kNativeAutosReading; View.AutoCount = 0; }
 bool NativeStateUI_TakeOpenRequest(void) { const bool Was = OpenRequest; OpenRequest = false; return Was; }
 static bool IsPlaying(void) { return Playing; }
 static const RomBrowserDataSource_t Source = {.Running = IsPlaying};
@@ -120,6 +122,37 @@ static void TestMenu(void)
     Playing = false; Tick(); assert(Here() == &Home); Playing = true; Tick(); assert(Here() == &QuickMenuUI);
 }
 
+static UiRow_t AutoRow(unsigned I) { UiRow_t R; GetAuto(I, &R); return R; }
+static void ListIs(void)
+{
+    static const NativeStateAuto Five[] = {{3, true, 45642}, {6, true, 39905}, {7, true, 3600}, {4, true, 2520}, {5, false, 0}};
+    memcpy(View.Autos, Five, sizeof(Five)); View.AutoCount = 5; View.AutosState = kNativeAutosReady; Tick();
+}
+/* From the automatic one in Load state. */
+static void TestAutos(void)
+{
+    Asks = ListAsks = 0; Press(kButton_A);
+    assert(Here() == &StatesUI_Autos && IsGlass() && !strcmp(Title, "Auto saves") && ListAsks == 1 && !Asks); Says("Looking for"); Picture("autos-reading");
+    Press(kButton_A); Press(kButton_Down); assert(!Asks);
+    ListIs(); Says("backed up first"); Picture("autos");
+    static const char *const Names[] = {"Latest", "2", "3", "4", "5"}, *const Times[] = {"12h 40m", "11h 05m", "1h 00m", "42m", ""};
+    for (unsigned I = 0; I < 5; ++I) assert(!strcmp(AutoRow(I).Name, Names[I]) && !strcmp(AutoRow(I).Value, Times[I]) && !AutoRow(I).Disabled);
+    Press(kButton_Down); Press(kButton_A); assert(Asks == 1 && Asked == 1 && AskedSlot == 6); Says("Loading auto save");
+    Press(kButton_B); Press(kButton_Down); Press(kButton_A); assert(Here() == &StatesUI_Autos && Asks == 1);
+    View.Phase = kStateUIError; strcpy(View.Message, "The save state\nis damaged."); Tick(); Says("is damaged");
+    Press(kButton_Down); Says("backed up first"); View.Phase = kStateUIIdle;
+    /* USB takes the card while the list is open. */
+    View.Available = false; Tick(); Says("right now"); Press(kButton_A); assert(Asks == 1); View.Available = true;
+    /* The list got shorter: the selection is still on it. */
+    for (unsigned I = 0; I < 4; ++I) Press(kButton_Down);
+    View.AutoCount = 1; Tick(); Press(kButton_A); assert(Asks == 2 && AskedSlot == 3); View.Phase = kStateUIIdle; Picture("autos-one");
+    View.AutoCount = 0; Tick(); Says("No auto saves"); Press(kButton_A); assert(Asks == 2);
+    View.AutosState = kNativeAutosFailed; Tick(); Says("Couldn't read"); Press(kButton_A); assert(Asks == 2); Picture("autos-failed");
+    Press(kButton_B); assert(Here() == &StatesUI_Load);
+    /* Read again each time. */
+    Press(kButton_A); assert(ListAsks == 2); Press(kButton_B);
+}
+
 static void TestStates(void)
 {
     /* A, A saves to the slot used last. */
@@ -150,8 +183,9 @@ static void TestStates(void)
     const unsigned Before = Resumes; Press(kButton_B); Press(kButton_Right); assert(Here() == &QuickMenuUI && Resumes == Before);
     View.Phase = kStateUIIdle;
     /* Load starts on the automatic one when it holds a state, else on the one used last. */
-    View.ValidMask = 5; GoTo(kLoad); Press(kButton_A); assert(Here() == &StatesUI_Load && IsGlass()); Says("last quit"); Picture("load");
-    assert(!strcmp(RowOf(Here(), 2).Name, "Auto save") && !RowOf(Here(), 2).Disabled); Asks = 0; Press(kButton_A); assert(Asks == 1 && Asked == 1 && AskedSlot == 3);
+    View.ValidMask = 5; GoTo(kLoad); Press(kButton_A); assert(Here() == &StatesUI_Load && IsGlass()); Says("The last five"); Picture("load");
+    assert(!strcmp(RowOf(Here(), 2).Name, "Auto save") && !RowOf(Here(), 2).Disabled); assert(RowOf(Here(), 2).Arrow && !RowOf(Here(), 0).Arrow);
+    TestAutos();
     View.Phase = kStateUIIdle; View.ValidMask = 1; View.Slot = 1; GoTo(kLoad); Press(kButton_A); Says("backed up");
     Press(kButton_Down); assert(RowOf(Here(), 1).Disabled); Says("empty"); Asks = 0; Press(kButton_A); assert(!Asks);
     Press(kButton_Up); Press(kButton_A); assert(Asks == 1 && AskedSlot == 1);
@@ -197,6 +231,7 @@ static void TestNotesFit(void)
         FastCore = CanQuit = !(Case & 1); View.Supported = !(Case & 2); View.ValidMask = Case & 1 ? 0 : 7; View.Phase = kStateUIIdle;
         for (unsigned Row = 0; Row < 6; ++Row) {
             GoTo(Row); Fits(); Press(kButton_A); Fits();
+            if (Here() == &StatesUI_Autos) { ListIs(); Fits(); View.AutoCount = 0; Tick(); Fits(); View.AutosState = kNativeAutosFailed; Tick(); Fits(); }
             if (Here() == &StatesUI_Save || Here() == &StatesUI_Load) for (unsigned I = 0; I < 3; ++I) { Press(kButton_Down); Fits(); }
         }
     }
@@ -223,7 +258,7 @@ int main(void)
     strcpy(GameTitle, "Castle Quest"); View.ValidMask = 5; View.Slot = 1;
     for (unsigned T = 0; T < kNumMenuThemes; ++T) {
         MenuTheme_Set((MenuTheme_t)T);
-        GoTo(0); Picture("quick"); GoTo(kLoad); Press(kButton_A); Picture("load"); GoTo(kSave); Press(kButton_A); Picture("save");
+        GoTo(0); Picture("quick"); GoTo(kLoad); Press(kButton_A); Picture("load"); Press(kButton_A); assert(Here() == &StatesUI_Autos); ListIs(); Picture("autos"); GoTo(kSave); Press(kButton_A); Picture("save");
     }
     puts("ui quick: ok");
     return 0;

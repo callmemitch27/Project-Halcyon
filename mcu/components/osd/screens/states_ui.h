@@ -3,8 +3,8 @@
 #include "native_state_ui.h"
 #include "ui_nav.h"
 
-/* Save states, see-through like the quick menu. Result: what the Menu shortcuts did. */
-extern const UiScreen_t StatesUI_Save, StatesUI_Load, StatesUI_Result;
+/* Save states, see-through like the quick menu. Autos: the last auto saves, from Load. Result: what the Menu shortcuts did. */
+extern const UiScreen_t StatesUI_Save, StatesUI_Load, StatesUI_Autos, StatesUI_Result;
 /* For the navigator: the result screen once after each shortcut. */
 const UiScreen_t *StatesUI_TakeShortcut(void);
 

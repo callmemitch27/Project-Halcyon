@@ -72,6 +72,27 @@ void StateFile_EncodeHeader(const StateFileGame_t *pGame, uint32_t PayloadLength
     Put32(Header + 60, StateFile_Crc32(0, Header, 60));
 }
 
+static const uint8_t StampMark[4] = {'H', 'P', 'T', '1'};
+static const uint32_t kNoTime = UINT32_MAX;
+
+void StateFile_SetStamp(uint8_t Header[kStateFileHeaderSize], const StateFileStamp_t *pStamp)
+{
+    memcpy(Header + 48, StampMark, sizeof(StampMark));
+    Put32(Header + 52, pStamp->Timed ? pStamp->Seconds : kNoTime);
+    Put32(Header + 56, pStamp->Order);
+    Put32(Header + 60, StateFile_Crc32(0, Header, 60));
+}
+
+void StateFile_GetStamp(const uint8_t Header[kStateFileHeaderSize], StateFileStamp_t *pStamp)
+{
+    *pStamp = (StateFileStamp_t){0};
+    if (memcmp(Header + 48, StampMark, sizeof(StampMark)) != 0) return;
+    pStamp->Seconds = Get32(Header + 52);
+    pStamp->Order = Get32(Header + 56);
+    pStamp->Timed = pStamp->Seconds != kNoTime;
+    if (!pStamp->Timed) pStamp->Seconds = 0;
+}
+
 StateFileResult_t StateFile_DecodeHeader(const uint8_t Header[kStateFileHeaderSize],
                                          const StateFileGame_t *pGame,
                                          uint32_t *pPayloadLength,

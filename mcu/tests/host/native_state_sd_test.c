@@ -213,7 +213,8 @@ int main(void)
     assert(StateOnSdMask == 7 && FpgaStateOwner == 3);
     assert(VirtualCart_NativeSlotInfo(&supported, &mask, &uncertain, &session) == ESP_OK && mask == 7);
     assert(VirtualCart_StateCaptureSlot(true, 0, 0) == ESP_ERR_INVALID_ARG);
-    assert(VirtualCart_StateCaptureSlot(true, 4, 0) == ESP_ERR_INVALID_ARG);
+    assert(VirtualCart_StateCaptureSlot(true, 4, 0) == ESP_ERR_INVALID_STATE);   /* no older auto save listed */
+    assert(VirtualCart_StateCaptureSlot(true, 8, 0) == ESP_ERR_INVALID_ARG && VirtualCart_StateCaptureSlot(false, 4, 0) == ESP_ERR_INVALID_ARG);
     /* The FPGA slot holds slot 3: loading it needs no SD read. */
     unsigned imports = Imports;
     memset(Ram, 0x90, sizeof(Ram)); Dirty = true;
@@ -255,6 +256,41 @@ int main(void)
     for (unsigned i = 0; i < sizeof(Ram); i++) assert(Ram[i] == 0x83);
     assert(VirtualCart_StateCaptureSlot(true, 3, 0) == ESP_OK); Idle();
     for (unsigned i = 0; i < sizeof(Ram); i++) assert(Ram[i] == 0x82);
+
+    /* 9. Auto saves: each new one moves the one before it to the history. */
+    snprintf(ActiveRomPath, sizeof(ActiveRomPath), "%s/game.gbc", dir);
+    VirtualCartAutoSave_t list[kAutoHistoryMax]; unsigned count = 9;
+    uint32_t clock = 0;
+    PlayTime_Tick(clock, true); PlayTime_Reset();
+    for (unsigned n = 1; n <= 7; ++n) {
+        for (unsigned i = 0; i < 120; ++i) PlayTime_Tick(clock += 500, true);      /* a minute each */
+        memset(Ram, 0xa0 + n, sizeof(Ram)); Dirty = true;
+        assert(VirtualCart_StateCaptureSlot(false, 3, 0) == ESP_OK && !VirtualCart_LastStateSdFailed()); Idle();
+    }
+    assert(VirtualCart_AutoSaves(list, &count, NativeSession + 1) == ESP_ERR_INVALID_STATE && count == 0); Idle();
+    assert(VirtualCart_AutoSaves(list, &count, NativeSession) == ESP_OK && count == 5 && list[0].Slot == 3); Idle();
+    for (unsigned i = 0; i < 5; ++i) assert(list[i].Timed && list[i].Seconds == (7 - i) * 60);
+    assert(VirtualCart_NativeSlotInfo(&supported, &mask, &uncertain, &session) == ESP_OK && mask == 7);
+    for (unsigned i = 5; i-- > 1;) {
+        assert(list[i].Slot > 3 && list[i].Slot <= 7);
+        PowerCycle(0x10);
+        assert(VirtualCart_StateCaptureSlot(true, list[i].Slot, 0) == ESP_OK); Idle();
+        for (unsigned b = 0; b < sizeof(Ram); b++) assert(Ram[b] == 0xa7 - i);
+        assert(VirtualCart_NativeSlotInfo(&supported, &mask, &uncertain, &session) == ESP_OK && mask == 7);
+    }
+    /* Loading an older one changed none of them. */
+    assert(VirtualCart_AutoSaves(list, &count, NativeSession) == ESP_OK && count == 5 && list[0].Seconds == 420 && list[4].Seconds == 180);
+    /* The history can't be written: the new auto save is still made. */
+    {
+        char folder[kAutoHistoryPathSize];
+        assert(AutoHistory_Path(ActiveRomPath, 1, folder)); *strrchr(folder, '/') = 0; assert(!chmod(folder, 0555));
+        memset(Ram, 0xb0, sizeof(Ram)); Dirty = true;
+        assert(VirtualCart_StateCaptureSlot(false, 3, 0) == ESP_OK && !VirtualCart_LastStateSdFailed()); Idle();
+        PowerCycle(0x11); assert(VirtualCart_StateCaptureSlot(true, 3, 0) == ESP_OK); Idle(); assert(Ram[0] == 0xb0);
+        assert(!chmod(folder, 0755));
+        for (unsigned n = 1; n <= 4; ++n) { char p[kAutoHistoryPathSize]; assert(AutoHistory_Path(ActiveRomPath, n, p)); assert(!unlink(p)); }
+        assert(!rmdir(folder) && !rmdir(AUTO_HISTORY_ROOT)); (void)unlink(PLAY_TIME_FILE);
+    }
 
     /* Clean up everything the test created. */
     DIR *d = opendir(dir); assert(d);

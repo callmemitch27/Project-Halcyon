@@ -16,6 +16,8 @@
 #include "last_game.h"
 #include "recent_games.h"
 #include "play_counts.h"
+#include "play_time.h"
+#include "auto_state.h"
 #include "cheats.h"
 #include "cart_backup.h"
 
@@ -211,6 +213,9 @@ static uint32_t GGRomCrc;
 /* Three save-state slots per game: "<rom>.state", ".state2", ".state3". The
  * FPGA has one working slot; FpgaStateOwner names the slot it holds (0: none). */
 enum { kStateSlots = 3 };
+/* Slots 4 to 7 are the auto saves before the latest (auto_history.h): only
+ * loaded, and only once VirtualCart_AutoSaves has found them. */
+enum { kStateLoadSlots = kStateSlots + kAutoHistoryFiles };
 static char ActiveStatePath[kStateSlots][kPathSize];
 static uint8_t StateOnSdMask, FpgaStateOwner;
 static bool LastStateSdFailed;
@@ -235,6 +240,8 @@ _Static_assert(kCartMapper_RomOnly == 0 && kCartMapper_Mbc1 == 1 &&
                kCartMapper_Mbc2 == 2 && kCartMapper_Mbc3 == 3 &&
                kCartMapper_Mbc5 == 4 && kCartMapper_Huc1 == 5,
                "FPGA and MCU mapper selectors must agree");
+
+static void ActiveStateGame(StateFileGame_t *pGame);
 
 static bool SetRunning(bool Value)
 {
@@ -2251,6 +2258,13 @@ static esp_err_t RunLoad(const char *pPath)
             StateOnSdMask |= 1u << (Slot - 1);
         }
     }
+    /* A power cut while the last auto save was replaced: the one before it is back. */
+    if (!(StateOnSdMask >> (kAutoStateSlot - 1) & 1) && ActiveStatePath[kAutoStateSlot - 1][0] && !SDCard_IsVirtual())
+    {
+        StateFileGame_t Game;
+        ActiveStateGame(&Game);
+        if (AutoHistory_Recover(pPath, ActiveStatePath[kAutoStateSlot - 1], &Game)) StateOnSdMask |= 1u << (kAutoStateSlot - 1);
+    }
     (void)snprintf(ActiveRtcPath, sizeof(ActiveRtcPath), "%s",
                    SelectedRtcPath);
     ActiveSavePending = false;
@@ -2262,6 +2276,7 @@ static esp_err_t RunLoad(const char *pPath)
     ActiveRtcPersistedValid = RtcPresent;
     ActiveRtcSupported = RtcSupported;
     ActiveRtcLastCheck = xTaskGetTickCount();
+    PlayTime_Reset();
     SetActive(true);
     /* Halcyon: count the start for the browser's played sorts while the card
      * is mounted. A failure only costs the count, never the launch. */
@@ -2524,6 +2539,9 @@ static void SaveTask(void *pArg)
         if (BulkOpen) CartBulk_End();
         if (Mounted)
         {
+            /* The card is in use for this game anyway: its play time goes along. */
+            uint32_t Played;
+            if (!SDCard_IsVirtual()) (void)PlayTime_Flush(ActiveRomPath, &Played);
             const esp_err_t UnmountResult = SDCard_Unmount(pCard);
             if (Result == ESP_OK && UnmountResult != ESP_OK)
             {
@@ -2625,6 +2643,17 @@ static esp_err_t ExportStateToSd(unsigned Slot)
     ESP_RETURN_ON_ERROR(MakeSidecarPath(pPath, ".tmp", Temp), TAG,
                         "state temporary path");
     if (unlink(Temp) != 0 && errno != ENOENT) return ESP_FAIL;
+    /* Neither the play time nor the older auto saves may cost this state. */
+    StateFileStamp_t Stamp = {0};
+    AutoHistoryItem_t Older[kAutoHistoryMax];
+    unsigned OlderCount = 0;
+    const bool Keeps = Slot == kAutoStateSlot && !SDCard_IsVirtual();
+    if (!SDCard_IsVirtual()) Stamp.Timed = PlayTime_Flush(ActiveRomPath, &Stamp.Seconds) == ESP_OK;
+    if (Keeps)
+    {
+        OlderCount = AutoHistory_List(ActiveRomPath, pPath, &Game, Older);
+        Stamp.Order = AutoHistory_NextOrder(Older, OlderCount);
+    }
     FILE *pFile = fopen(Temp, "wb");
     SDCard_TuneWrite(pFile);
     if (pFile == NULL) return ESP_FAIL;
@@ -2657,12 +2686,18 @@ static esp_err_t ExportStateToSd(unsigned Slot)
     if (Result == ESP_OK)
     {
         StateFile_EncodeHeader(&Game, Length, Crc, Header);
+        StateFile_SetStamp(Header, &Stamp);
         if (fseek(pFile, 0, SEEK_SET) != 0 ||
             fwrite(Header, 1, sizeof(Header), pFile) != sizeof(Header))
             Result = ESP_FAIL;
     }
     if (Result == ESP_OK) Result = FinishSaveFile(&pFile);
     else (void)fclose(pFile);
+    if (Result == ESP_OK && Keeps)
+    {
+        const esp_err_t Kept = AutoHistory_Keep(ActiveRomPath, pPath, Older, OlderCount);
+        if (Kept != ESP_OK) printf("AUTO_HISTORY keep=%s\n", esp_err_to_name(Kept));
+    }
     if (Result == ESP_OK)
         Result = PublishSaveTemp(pPath, Temp, kStateFileHeaderSize + Length);
     if (Result != ESP_OK)
@@ -2682,7 +2717,9 @@ static esp_err_t ExportStateToSd(unsigned Slot)
  * marks the slot valid. The engine checks its own header again on load. */
 static esp_err_t ImportStateFromSd(unsigned Slot)
 {
-    const char *const pPath = ActiveStatePath[Slot - 1];
+    char OlderPath[kAutoHistoryPathSize];
+    const char *const pPath = Slot <= kStateSlots ? ActiveStatePath[Slot - 1]
+        : AutoHistory_Path(ActiveRomPath, Slot - kStateSlots, OlderPath) ? OlderPath : "";
     if (!pPath[0]) return ESP_ERR_NOT_FOUND;
     ESP_RETURN_ON_ERROR(RecoverSavePublish(pPath), TAG,
                         "recover state publication");
@@ -2783,8 +2820,35 @@ esp_err_t VirtualCart_NativeSlotInfo(bool *Supported,uint8_t *ValidMask,bool *Un
         if(*Supported) {
             if((status&7)==2 && FpgaStateOwner) *ValidMask|=1u<<(FpgaStateOwner-1);
             if(!(status&5)) *ValidMask|=StateOnSdMask;
+            *ValidMask&=(1u<<kStateSlots)-1;   /* the older auto saves have a list of their own */
         }
     }
+    (void)SetRunning(false);return result;
+}
+
+/* The auto saves of the running game, newest first. Reads up to five small headers. */
+esp_err_t VirtualCart_AutoSaves(VirtualCartAutoSave_t List[kAutoHistoryMax],unsigned *Count,uint32_t Session)
+{
+    *Count=0;
+    if(!BeginAutosave())return ESP_ERR_NOT_FINISHED;
+    esp_err_t result=ESP_ERR_INVALID_STATE;
+    sdmmc_card_t *card=NULL;
+    if(!Active || Session!=NativeSession || !NativeMapperSupported(&ActiveInfo)) goto done;
+    result=SDCard_Mount(&card);
+    if(result!=ESP_OK) goto done;
+    {
+        StateFileGame_t Game;ActiveStateGame(&Game);
+        AutoHistoryItem_t Items[kAutoHistoryMax];
+        *Count=AutoHistory_List(ActiveRomPath,ActiveStatePath[kAutoStateSlot-1],&Game,Items);
+        StateOnSdMask&=(1u<<kStateSlots)-1;
+        for(unsigned i=0;i<*Count;i++) {
+            const unsigned slot=Items[i].File ? kStateSlots+Items[i].File : kAutoStateSlot;
+            StateOnSdMask|=1u<<(slot-1);
+            List[i]=(VirtualCartAutoSave_t){.Slot=(uint8_t)slot,.Timed=Items[i].Stamp.Timed,.Seconds=Items[i].Stamp.Seconds};
+        }
+    }
+    result=SDCard_Unmount(card);
+done:
     (void)SetRunning(false);return result;
 }
 
@@ -2944,7 +3008,7 @@ static esp_err_t GGStateCapture(bool load, unsigned slot)
     if (battery) ActiveSavePending = true;
     /* Lynx and NES states are staged above the largest cartridge: no mirror to restore. */
     if (ActiveInfo.GameGear && RestoreGGRomMirror() != ESP_OK) printf("STATE_GG_MIRROR=FAIL\n");
-    printf("STATE_FILE_LOAD=PASS path=%s bytes=%u\n", ActiveStatePath[slot - 1],
+    printf("STATE_FILE_LOAD=PASS slot=%u bytes=%u\n", slot,
            (unsigned)(ActiveInfo.Lynx ? kStateFileLynxPayload : ActiveInfo.Nes ? kStateFileNesPayload : kStateFileGameGearPayload));
 cleanup:
     if (frozen && (!submitted || !StateUncertain))
@@ -2971,7 +3035,7 @@ cleanup:
 
 static esp_err_t StateCapture(bool load,unsigned slot,uint32_t Session)
 {
-    if(slot<1 || slot>kStateSlots) return ESP_ERR_INVALID_ARG;
+    if(slot<1 || slot>(load ? kStateLoadSlots : kStateSlots)) return ESP_ERR_INVALID_ARG;
     const uint8_t bit=1u<<(slot-1);
     const esp_err_t acquire = BeginNativeOperation();
 #ifdef ESP_PLATFORM

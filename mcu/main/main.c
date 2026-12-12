@@ -48,6 +48,7 @@
 #include "screen_transit_ctl.h"
 #include "lynx_stretch.h"
 #include "startup_mode.h"
+#include "play_time.h"
 #include "game_list_mode.h"
 #include "menu_theme_ctl.h"
 #include "custom_palettes.h"
@@ -141,6 +142,7 @@ static void lvglTimerTask(void* param)
     {
         // The task running lv_timer_handler should have lower priority than that running `lv_tick_inc`
         lv_timer_handler();
+        PlayTime_Tick((uint32_t)(xTaskGetTickCount() * portTICK_PERIOD_MS), VirtualCart_IsActive() && !OSD_IsVisible());
         vTaskDelay(pdMS_TO_TICKS(30));
     }
 }

@@ -33,16 +33,23 @@ bool PCBackup_IsEnabled(void){return PC;}
 esp_err_t FPGA_Tx_RequestButtons(void){return ESP_OK;}
 esp_err_t FPGA_Tx_PulseButtons(uint16_t B){assert(B==0x100);++Pulses;return ESP_OK;}
 void NativeStateUI_Register(NativeStateRead R,NativeStateRequest Q,NativeStateShortcuts H){}
+void NativeStateUI_RegisterAutos(void(*A)(void)){}
 void NativeStateUI_RequestOpen(void){++Opens;}
+static unsigned AutoReads, AutoBusy;static esp_err_t AutoResult=ESP_OK;
+esp_err_t VirtualCart_AutoSaves(VirtualCartAutoSave_t List[kAutoHistoryMax],unsigned*Count,uint32_t G){
+ ++AutoReads;*Count=0;if(AutoBusy){--AutoBusy;return ESP_ERR_NOT_FINISHED;}
+ if(G!=Game)return ESP_ERR_INVALID_STATE;if(AutoResult!=ESP_OK)return AutoResult;
+ List[0]=(VirtualCartAutoSave_t){3,true,3600};List[1]=(VirtualCartAutoSave_t){6,false,0};*Count=2;return ESP_OK;
+}
 void VirtualCart_RegisterStateWait(void(*F)(void)){WaitCallback=F;}
 bool VirtualCart_LastStateSdFailed(void){return SdFailed;}
 esp_err_t VirtualCart_NativeSlotInfo(bool*S,uint8_t*M,bool*U,uint32_t*G){*S=Supported;*M=Mask;*U=Uncertain;*G=Game;return ESP_OK;}
 esp_err_t VirtualCart_StateCaptureSlot(bool L,unsigned Slot,uint32_t G){
- assert(InFlight);assert(!Request(false,1));assert(Slot>=1 && Slot<=3);LastSlot=Slot;
+ assert(InFlight);assert(!Request(false,1));assert(Slot>=1 && Slot<=(L?7:3));LastSlot=Slot;
  if(G!=Game)return ESP_ERR_INVALID_STATE;
  if(Wait){WaitCallback();assert(View.Phase==kStateUIWaiting);}
  if(L)++Loads;else ++Saves;
- if(Result==ESP_OK)Mask|=1u<<(Slot-1);
+ if(Result==ESP_OK && Slot<=3)Mask|=1u<<(Slot-1);
  return Result;
 }
 /* Slot A resume: the pending load in NVS, the core switch, the running game. */
@@ -167,5 +174,19 @@ int main(void){
  /* Closed with the Menu button before the release: nothing to send. */
  NativeStateControl_Buttons(0x08);NativeStateControl_CloseMenu();NativeStateControl_Buttons(0x200);
  Clock+=40;Step();assert(Pulses==P0+4 && !CloseAsked);
+ /* The older auto saves: loaded only when listed, read again for each opening. */
+ DismissAt=0;Wait=false;Result=ESP_OK;Clock+=5000;Refresh();NativeStateView V;
+ assert(!Request(true,6) && !Request(true,4) && !Request(false,3) && View.AutosState==kNativeAutosNone);
+ AutoBusy=2;AskAutos();Read(&V);assert(V.AutosState==kNativeAutosReading && !V.AutoCount);AutoReads=0;
+ Step();Step();assert(AutoReads==2 && View.AutosState==kNativeAutosReading);Step();Step();assert(AutoReads==3);
+ Read(&V);assert(V.AutosState==kNativeAutosReady && V.AutoCount==2 && V.Autos[0].Timed && V.Autos[0].Seconds==3600 && V.Autos[1].Slot==6 && !V.Autos[1].Timed);
+ const unsigned ShortcutSlot=View.Slot;const uint8_t MaskBefore=View.ValidMask;
+ assert(!Request(true,5) && !Request(false,6) && Request(true,6));L0=Loads;Step();
+ assert(Loads==L0+1 && LastSlot==6 && View.Phase==kStateUILoaded && View.Slot==ShortcutSlot && View.ValidMask==MaskBefore && View.OpSlot==6);
+ DismissAt=0;View.Closing=false;
+ /* Another game: its list is another one. */
+ ++Game;Refresh();assert(!View.AutoCount && View.AutosState==kNativeAutosNone && !Request(true,6));
+ /* The card is gone. */
+ AutoResult=ESP_FAIL;AskAutos();Step();assert(View.AutosState==kNativeAutosFailed && !View.AutoCount);AutoReads=0;Step();assert(!AutoReads);
  puts("PASS async native controller: empty slot, duplicate requests, autosave wait, errors, stale game, PC/recovery lockout, persisted shortcuts and feedback, three slots, menu close after Load, large result before closing");
 }

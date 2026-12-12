@@ -44,7 +44,8 @@ In Load state, A on **Auto save** opens a list, newest first. A loads the select
 
 - **Time stamp:** 12 bytes of the 64-byte state file header (48 to 59) are always zero today and are covered by the header checksum, but nothing reads them. Four of them hold the play time in seconds, with a marker that says it is there. 1.0.0 ignores both, so the format version does not change.
 - **Moving the old one:** before the new auto save is published, the current `.state3` is renamed into the history folder in the place of the oldest. A sequence number in the header gives the order, so no other file is renamed.
-- **Play time:** counted in memory, and added to one small file on the SD card when the game stops. After a power cut, the time since the last auto save is lost.
+- **Play time:** counted in memory, and added to one small file (`CHROMAGIC/PLAYTIME.BIN`) whenever the card is already in use for that game: an in-game save, a save state, or quitting. Nothing extra is written during play. Switching the Chromatic off loses the time since the last of those.
+- **Power cut while the old one moves:** the new file is complete before anything moves. If `.state3` is then missing at the next start, the newest one in the history is put back in its place.
 - **Reading the list:** the menu's drawing task does not read the card. A background job reads the headers when the list opens.
 - **Loading:** the chosen file goes through the same checks and the same path as the three slots.
 
