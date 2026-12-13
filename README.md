@@ -51,7 +51,7 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 - **Four menus side by side:** Home (or the quick menu while a game runs), Games, Favourites and Settings. Left and Right change menu, A opens, B goes back.
 - **Home:** the last game you played, with its cover. A continues it.
 - **Quick menu:** what Menu opens during a game: Resume, 2× speed, Save state, Load state, Cheats and Quit game. Resume or B goes back to the game; Right goes to Games, to switch game without quitting.
-- **Auto save (a save state of its own):** saved for you when you quit or switch game. Start on Home picks up exactly where you left off; A starts from the game's own save instead. Slots 1 and 2 stay manual.
+- **Auto save (a save state of its own):** saved for you when you quit or switch game. Start on Home picks up exactly where you left off; A starts from the game's own save instead. Slots 1 and 2 stay manual. Load state > Auto save lists the last five, each with the time played when it was made.
 - **Start-up:** with Settings → Game library → Start-up set to Home, the Chromatic opens the menu at power-on even with a cartridge in.
 - Quit is off on the Atari Lynx and NES cores (it froze the screen there); pick another game in Games to switch.
 
