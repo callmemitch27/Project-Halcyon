@@ -33,6 +33,8 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 **Systems**
 - **SG-1000:** `.sg` games run on the Game Gear core in Master System mode (no new FPGA image). Put them in `CHROMAGIC/BACKUPS/SG`.
 
+- **Opt-in Game Boy core with upstream MiSTer fixes** (`gb-gbc-next`): HDMA and DMA timing, a rewritten timer (which also clocks the sound) and a Game Boy Color boot ROM fix from the MiSTer Game Boy core, with 2× speed like the stock core. The installer can write it in place of the stock Game Boy core and switch back.
+
 **Game browser**
 - **Jump to letter:** Left/Right in a game folder moves to the previous or next letter.
 - **Find & Filter (Start):** live search with an on-screen keyboard, covering the folder and its subfolders.
@@ -64,7 +66,6 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 **Built, in review** (not on main yet)
 - **Wireless link cable over Wi-Fi** for two-player Game Boy games (experimental, [#11](https://github.com/callmemitch27/Project-Halcyon/pull/11)).
 - **Color Temp for original Game Boy games**, ported from Shiny Relay ([#8](https://github.com/callmemitch27/Project-Halcyon/pull/8)).
-- **Upstream MiSTer Game Boy core fixes** as an opt-in core ([#9](https://github.com/callmemitch27/Project-Halcyon/pull/9)).
 
 These change the FPGA cores, which can only be built with Gowin EDA on an x86 machine, so none are fully tested on hardware yet.
 
