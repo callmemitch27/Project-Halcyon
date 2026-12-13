@@ -50,7 +50,12 @@ def emit(kind, **data):
             pass
 
 
-TARGET = {'mcu': 'v' + RELEASE, 'fpga': '50.1', 'chromatic': 'Halcyon 1.0.0 (ChroMagic)'}
+# The 'chromatic' value the firmware reports (CONFIG_CHROMATIC_FW_ID_STR) follows RELEASE, so a
+# test or feature release never needs this line edited: halcyon-1.2.0-test.1 reports
+# 'Halcyon 1.2.0-test.1 (ChroMagic)'. ChroMagician needs 'ChroMagic' in it and at most 32 characters.
+TARGET = {'mcu': 'v' + RELEASE, 'fpga': '50.1',
+          'chromatic': 'Halcyon ' + RELEASE.removeprefix('halcyon-') + ' (ChroMagic)'}
+assert len(TARGET['chromatic']) <= 32, TARGET['chromatic']
 # A JTAG reset boots the slot the running core points to next, so after installation
 # any core may be running (50.1 GB, 50.2 GG, 50.3 Lynx, 50.4 NES); a real power-on always starts the Game Boy core.
 INSTALLED = dict(TARGET, fpga=('50.1', '50.2', '50.3', '50.4'))

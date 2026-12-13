@@ -1,4 +1,4 @@
-import json, tempfile, unittest
+import json, re, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch
 import core, fpga, halcyon_mcu
@@ -13,6 +13,20 @@ def app_image(path, version=core.RELEASE, size=0x1000, project=b'mcu_fw'):
     put_app(data, 0, version, project)
     Path(path).write_bytes(bytes(data))
     return path
+
+
+class ReportedId(unittest.TestCase):
+    """The installer's expected 'chromatic' value follows RELEASE and matches what the firmware build reports."""
+    def test_follows_the_release(self):
+        self.assertEqual(core.TARGET['chromatic'], 'Halcyon ' + core.RELEASE.removeprefix('halcyon-') + ' (ChroMagic)')
+        self.assertLessEqual(len(core.TARGET['chromatic']), 32)
+        self.assertIn('ChroMagic', core.TARGET['chromatic'])
+
+    def test_matches_the_firmware_config(self):
+        config = (Path(__file__).resolve().parents[2] / 'mcu' / 'sdkconfig.wifi.defaults').read_text()
+        values = dict(re.findall(r'^(CONFIG_\w+)="(.*)"$', config, re.M))
+        self.assertEqual(values['CONFIG_APP_PROJECT_VER'], core.RELEASE)
+        self.assertEqual(values['CONFIG_CHROMATIC_FW_ID_STR'], core.TARGET['chromatic'])
 
 
 class Image(unittest.TestCase):
