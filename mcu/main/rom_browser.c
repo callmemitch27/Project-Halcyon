@@ -1668,6 +1668,7 @@ static const RomBrowserDataSource_t Source = {
     .LastGame = LastGameTitle, .Continue = ContinueLast, .ContinueAuto = ContinueAuto, .Resume = ResumeGame,
     .StopGame = StopGame, .CanStop = CanStopGame, .ActiveCheats = ActiveCheats,
     .LastGameArt = LastGameArt, .Running = VirtualCart_IsActive, .CartridgePlaying = BootResume_CartridgePlaying,
+    .CartridgeWaiting = BootResume_CartridgeWaiting, .CartridgeTitle = BootResume_CartridgeTitle,
     .NamesWanted = NamesWanted, .LoadNames = LoadNames, .TakeNames = TakeNames, .JumpLetter = JumpLetter,
     .OpenTop = OpenTop, .OpenFavorites = OpenFavorites, .Place = Place, .GamePlatform = GamePlatform, .Details = Details, .Counts = Counts,
 };

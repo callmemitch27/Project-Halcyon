@@ -49,7 +49,7 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 - **Quick menu:** what Menu opens during a game: Resume, 2× speed, Save state, Load state, Cheats and Quit game. Resume or B goes back to the game; Right goes to Games, to switch game without quitting.
 - **Auto save (a save state of its own):** saved for you when you quit or switch game. Start on Home picks up exactly where you left off; A starts from the game's own save instead. Slots 1 and 2 stay manual.
 - **Boot intro, "Halcyon dawn":** the sun comes up over a still sea and a kingfisher (a halcyon) dives in before HALCYON rises. Any button skips it.
-- **Start-up:** with Settings → Game library → Start-up set to Home, the Chromatic opens the menu at power-on even with a cartridge in.
+- **Start-up:** with Settings → Game library → Start-up set to Home, the Chromatic opens Home at power-on even with a cartridge in. Continue is still your last game, and a **Play cartridge** row (with the cartridge's game name) starts the cartridge.
 - Quit is off on the Atari Lynx and NES cores (it froze the screen there); pick another game in Games to switch.
 
 **Gameplay**

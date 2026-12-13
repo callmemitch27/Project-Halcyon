@@ -68,6 +68,8 @@ void AutoState_ClearPendingLoad(void) { AutoPending[0] = '\0'; }
 static bool CartPlaying;
 bool BootResume_CartridgePlaying(void) { return CartPlaying; }
 void BootResume_GameStarted(void) { CartPlaying = false; }
+bool BootResume_CartridgeWaiting(void) { return false; }
+bool BootResume_CartridgeTitle(char *Title, size_t Size) { (void)Title; (void)Size; return false; }
 static CheatBadge_t BadgeOf; static esp_err_t BadgeError;
 esp_err_t Cheats_Badge(const char *Path, CheatBadge_t *Badge) { assert(Mounted && Path); *Badge = BadgeOf; return BadgeError; }
 static void TestContinue(void) {
