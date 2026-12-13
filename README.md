@@ -8,21 +8,11 @@ Project Halcyon plays your own Game Boy, Game Boy Color, NES, Game Gear, Master 
 
 Windows, Mac (Apple Silicon and Intel) and Linux. Then follow [Install](#install).
 
-![Demo of Halcyon 1.0.0: the seven systems, a folder of 603 games, search, the quick menu, 2× speed, save states, resuming a game and the seven themes](docs/images/demo/halcyon-demo.gif)
+<p align="center">
+  <img src="docs/images/demo/halcyon-demo.gif" width="540" alt="Demo of Halcyon 1.0.0: the seven systems, a folder of 603 games, search, the quick menu, 2× speed, save states, resuming a game and the seven themes">
+</p>
 
-*Menus drawn by the 1.0.0 firmware's own code on a computer, not filmed on a Chromatic. The games and covers are made up, loading is shortened and 2× speed is simulated.*
-
-## The menu
-
-![Six screens of the Halcyon menu: Home with the last game's cover, a game folder, the quick menu over a paused game, Favourites, Load state and Settings](docs/images/menu/screens.png)
-
-New in 1.0.0: one full-screen menu for everything. Home continues your last game, the quick menu opens over the paused game, and Left and Right go to Games, Favourites and Settings. It comes in seven themes:
-
-![Home in each of the seven themes](docs/images/menu/themes.png)
-
-*Top: Classic, Soft Tabs, Kingfisher (also used in the pictures above), Mono. Bottom: Amber, Pocket LCD, Grape.*
-
-*Drawn by the firmware's own menu code on a computer. The games and covers shown are made up.*
+<p align="center"><em>Menus drawn by the 1.0.0 firmware's own code on a computer, not filmed on a Chromatic.<br>The games and covers are made up, loading is shortened and 2× speed is simulated.</em></p>
 
 ## What Halcyon adds
 
@@ -79,6 +69,18 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 These change the FPGA cores, which can only be built with Gowin EDA on an x86 machine, so none are fully tested on hardware yet.
 
 Browser controls: [docs/game-browser.md](docs/game-browser.md).
+
+## The menu
+
+![Six screens of the Halcyon menu: Home with the last game's cover, a game folder, the quick menu over a paused game, Favourites, Load state and Settings](docs/images/menu/screens.png)
+
+New in 1.0.0: one full-screen menu for everything. Home continues your last game, the quick menu opens over the paused game, and Left and Right go to Games, Favourites and Settings. It comes in seven themes:
+
+![Home in each of the seven themes](docs/images/menu/themes.png)
+
+*Top: Classic, Soft Tabs, Kingfisher (also used in the pictures above), Mono. Bottom: Amber, Pocket LCD, Grape.*
+
+*Drawn by the firmware's own menu code on a computer. The games and covers shown are made up.*
 
 ## Lineage and credits
 
