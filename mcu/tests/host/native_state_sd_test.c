@@ -17,10 +17,11 @@ static void NativeWritePsramHook(uint32_t address, const uint8_t *data);
 static uint8_t Slot[256 * 1024];
 static bool SlotSource, NoStateCommands;
 static unsigned Imports, StateBlockReads;
+static unsigned CoreLayout;   /* the GB core's state layout, native status bits 11..8 */
 
 static void SlotStatus(CartLinkResponse_t *r)
 {
-    const uint32_t status = 0x53530008 | (Valid ? 2 : 0);
+    const uint32_t status = 0x53530008 | (Valid ? 2 : 0) | (CoreLayout & 15u) << 8;
     for (int i = 0; i < 4; i++) r->Data[i] = status >> (8 * i);
 }
 static bool NativeCommandHook(uint8_t cmd, uint16_t conf, uint8_t high, CartLinkResponse_t *r)
@@ -40,6 +41,9 @@ static bool NativeCommandHook(uint8_t cmd, uint16_t conf, uint8_t high, CartLink
         ++LoadCommands;
         assert(Slot[4] == 0xce && Slot[5] == 0xb0);
         memcpy(Ram, Slot + kStateFileCoreBytes, sizeof(Ram)); Dirty = true;
+        SlotStatus(r); return true;
+    case 12: /* status: the fixture's, with the core's state layout when one is set */
+        if (!CoreLayout) return false;
         SlotStatus(r); return true;
     case 14:
         if (NoStateCommands) { r->Status = 1; return true; }
@@ -170,8 +174,17 @@ int main(void)
     memset(Ram, 0x33, sizeof(Ram)); Dirty = true;
     assert(VirtualCart_StateCapture(false) == ESP_OK && !VirtualCart_LastStateSdFailed()); Idle();
     PowerCycle(0x44);
+    /* The same state on a core with another layout (gb-gbc-next): refused, nothing
+     * changed, and reported as the other core's, not as damaged. */
+    CoreLayout = 2;
+    files = CountFiles(dir); loads = LoadCommands;
+    assert(VirtualCart_StateCapture(true) == ESP_ERR_INVALID_VERSION); Idle();
+    assert(VirtualCart_LastStateOtherCore() && LoadCommands == loads && CountFiles(dir) == files);
+    for (unsigned i = 0; i < sizeof(Ram); i++) assert(Ram[i] == 0x44);
+    CoreLayout = 0;
     ActiveInfo.GlobalChecksum ^= 1;
     assert(VirtualCart_StateCapture(true) == ESP_ERR_INVALID_VERSION); Idle();
+    assert(!VirtualCart_LastStateOtherCore());       /* another game: not the other core */
     ActiveInfo.GlobalChecksum ^= 1;
 
     /* 5. Interrupted publication (only ".old" left) is recovered and loads. */

@@ -18,6 +18,11 @@ enum {
     kStateFileVersion = 1,
     /* Engine header signature in payload bytes 4..7 (gb_savestates STATESIZE). */
     kStateFileEngineSignature = 0xB0CE,
+    /* Game Boy state layout, reported by the GB core in native status bits 11..8
+     * (snapshot_control LAYOUT). Layout 0 and 1 are the original layout and keep
+     * the plain signature in the file header; layout N >= 2 is stored as
+     * (N << 16) | 0xB0CE, so a file only loads on a core with the same layout. */
+    kStateFileGameBoyLayoutShift = 16,
     kStateFileCoreBytes = 8 + 128 * 8 + 32768 + 16384 + 160 + 128,
     kStateFileMaxRamSize = 128 * 1024,
     kStateFileSlotSize = 256 * 1024,
@@ -46,6 +51,7 @@ typedef struct {
     uint16_t GlobalChecksum;
     uint8_t CartType;
     uint8_t Engine; /* StateEngine_t; 0 (Game Boy) when left unset */
+    uint8_t Layout; /* Game Boy only: the running core's state layout (0 = original) */
 } StateFileGame_t;
 
 typedef enum {
@@ -56,10 +62,13 @@ typedef enum {
     kStateFile_WrongGame,
     kStateFile_BadLength,
     kStateFile_BadEngine,
+    kStateFile_BadLayout, /* Game Boy state from a core with another state layout */
 } StateFileResult_t;
 
 /* Bytes the Game Boy engine writes for a game with this much cartridge RAM. */
 uint32_t StateFile_PayloadLength(uint32_t RamSize);
+/* Header engine signature for this game's engine and, for Game Boy, layout. */
+uint32_t StateFile_GameSignature(const StateFileGame_t *pGame);
 /* Payload bytes for this game's engine. */
 uint32_t StateFile_GamePayloadLength(const StateFileGame_t *pGame);
 

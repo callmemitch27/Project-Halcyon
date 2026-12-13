@@ -285,6 +285,10 @@ add_executable(custom_palette_test custom_palette_test.c "${FW_ROOT}/components/
 target_include_directories(custom_palette_test PRIVATE "${FW_ROOT}/components/osd/palette")
 add_test(NAME custom_palettes COMMAND custom_palette_test)
 
+add_executable(menu_warmth_test menu_warmth_test.c "${FW_ROOT}/components/osd/palette/menu_warmth.c")
+target_include_directories(menu_warmth_test PRIVATE "${FW_ROOT}/components/osd/palette")
+add_test(NAME menu_warmth COMMAND menu_warmth_test "${FW_ROOT}/../fpga/cores/gb-gbc/src/rtl/BSP/vid_system_top.v")
+
 add_executable(nes_rom_test nes_rom_test.c)
 add_test(NAME nes_rom_header COMMAND nes_rom_test)
 target_link_libraries(nes_rom_test PRIVATE lvgl_host m)

@@ -26,6 +26,8 @@ The vendored core in `fpga/esp32t/src/Gameboy_MiSTer` matches upstream `44f43d5`
 
 **Risks:** merge conflicts in `gb.v`, `sprites.v` and `video.v`, which ModRetro and Magic Trick both modified; timing closure; games that relied on old inaccuracies; flash-cart timing.
 
+**Status (2026-12-08):** picks 1, 2, 5 and 7 are in the opt-in core `fpga/cores/gb-gbc-next/` (image `halcyon-gb-gbc-next.fs`, built with `cd fpga/cores/gb-gbc-next && gw_sh build.tcl`) with save-state layout 3, so its states never load on the stock core (layout 0) or the reverse; the default `gb-gbc` build is unchanged. Pick 4 touches only the vendored `sgb.v`, which no build uses; picks 3 (Workboy only) and 6 (bug not present: this tree never took upstream's 16-bit OAM) need nothing. It has 2X SPEED like the stock core (2026-12-13) and builds with Gowin V1.9.12.04, meeting timing. The installer can write the core to slot 0 instead of the stock one once its image is bundled (`install(..., gb_next=True)`); a way to choose it in the installer window is still to come. Next: a hardware test, bundle the image with its SHA-256, then the gate below.
+
 **Gate for each pick:** Blargg (cpu_instrs, instr_timing, mem_timing, dmg_sound/cgb_sound), Mooneye acceptance, dmg-acid2, cgb-acid2, then a fixed game list (Link's Awakening DX, Pokémon Crystal with RTC, Super Mario Land 2, Wario Land 3, Tetris DX, one EverDrive cart). Ship as an opt-in core until it passes.
 
 ## 2. Game browser overhaul (MCU only)
@@ -41,8 +43,8 @@ The vendored core in `fpga/esp32t/src/Gameboy_MiSTer` matches upstream `44f43d5`
 
 ## 3. Ports from Shiny Relay (GPL-3.0)
 
-- **Color Temp for Game Boy games** (Shiny Relay FPGA 18.33): today only colour games are warmed.
-- **Screen shake fix** for games played from PSRAM (Shiny Relay 18.32). First confirm Magic Trick shows the 1 to 2 pixel shake in Super Mario Land.
+- ~~**Color Temp for Game Boy games**~~ (Shiny Relay FPGA 18.33): done, hardware test pending (see CHANGES.md). Settings > Colours & theme > Colour temperature now works in every game. Menu+Up/Down still cycles palettes in Game Boy games and changes the colour temperature in colour games.
+- **Screen shake fix** for games played from PSRAM (Shiny Relay 18.32): not ported, because the code says our tree doesn't have the cause. Shiny Relay's PSRAM cart stops the whole core's clock enable on a cache miss, so a row's last pixel can reach `ST7785_panel_master.v` after the 16 hClk window that ends the row. Ours only holds the CPU (T80 `WAIT_n` in `gb.v`) and cart DMA; the PPU's clock enable stops only for save states, so the last pixel always arrives about one 4 hClk core step after the mode 3 fall. Still to do: a hardware check with Super Mario Land from SD (moving platforms). If it shakes, port 18.32's row-end change in `ST7785_panel_master.v` (no block RAM).
 
 Each port is credited in CHANGES.md with the Shiny Relay version and file.
 
