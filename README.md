@@ -33,6 +33,8 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 **Systems**
 - **SG-1000:** `.sg` games run on the Game Gear core in Master System mode (no new FPGA image). Put them in `CHROMAGIC/BACKUPS/SG`.
 
+- **Opt-in Game Boy core with upstream MiSTer fixes** (`gb-gbc-next`): HDMA and DMA timing, a rewritten timer (which also clocks the sound) and a Game Boy Color boot ROM fix from the MiSTer Game Boy core, with 2× speed like the stock core. The installer can write it in place of the stock Game Boy core and switch back. Save states made on one Game Boy core don't load on the other (the menu says so); in-game saves work on both, and the two cores share the save state slots, so saving a state on one replaces the other's in that slot.
+
 **Game browser**
 - **Jump to letter:** Left/Right in a game folder moves to the previous or next letter.
 - **Find & Filter (Start):** live search with an on-screen keyboard, covering the folder and its subfolders.
@@ -53,6 +55,9 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 **Gameplay**
 - **Fast forward (2×)** for Game Boy and Game Boy Color games from the SD card: **2× speed** in the quick menu steps through Off, On (until you quit the game) and Always (remembered for that game), or hold Menu+B to speed through waits (game buttons are blocked while Menu is held). Since 0.3.0 it also works in Game Boy Color games that use double speed. Tested on hardware.
 
+**Screen**
+- **Colour temperature in every game, with night levels:** Settings → Colours & theme → Colour temperature. Classic 1 to 5 warms the whites, as before; the night levels, 5500K down to 2700K, warm the whole picture like a night light and leave black black. Works on every core: Game Boy (original games too, ported from Shiny Relay 18.33), Game Boy Color, Game Gear, NES and Atari Lynx. The menu warms with it, so it matches the game behind it; the boot intro stays as it is.
+
 **Build and install**
 - Builds with ESP-IDF v5.3 and carries its own version (`halcyon-1.0.0`, shown in Settings → About).
 - `installer/halcyon_mcu.py` installs a Halcyon build on a Chromatic already running Magic Trick 1.0: verified backup first, then the MCU app only.
@@ -64,8 +69,6 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 
 **Built, in review** (not on main yet)
 - **Wireless link cable over Wi-Fi** for two-player Game Boy games (experimental, [#11](https://github.com/callmemitch27/Project-Halcyon/pull/11)).
-- **Color Temp for original Game Boy games**, ported from Shiny Relay ([#8](https://github.com/callmemitch27/Project-Halcyon/pull/8)).
-- **Upstream MiSTer Game Boy core fixes** as an opt-in core ([#9](https://github.com/callmemitch27/Project-Halcyon/pull/9)).
 
 These change the FPGA cores, which can only be built with Gowin EDA on an x86 machine, so none are fully tested on hardware yet.
 

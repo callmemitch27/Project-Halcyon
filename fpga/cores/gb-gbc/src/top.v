@@ -342,6 +342,7 @@ module top #(parameter ISSIMU=0)
 
     wire [31:0] debug_system;
     wire [15:0] system_control;
+    wire        color_temp_night;   // colour temperature style, from system_monitor
     wire [17:0] LCD_DB_UVC;
     wire menuDisabled;
     wire slideOutActive;
@@ -400,7 +401,7 @@ module top #(parameter ISSIMU=0)
         .dsp_data(ff_dsp_data)
     );
 
-    wire gbc_mode;   // GBC game running (color temperature applies)
+    wire gbc_mode;   // GBC game running (reported to the MCU)
     vid_system_top #(ISSIMU)
     u_vid_system_top(
         .appear_off(appear_off),
@@ -432,7 +433,14 @@ module top #(parameter ISSIMU=0)
         .colorCorrectionEnableUVC(system_control[3]),
         // system_control[10:8]: color temperature level (0 neutral .. 5).
         .colorTempLevel(system_control[10:8]),
-        .colorTempApply(gbc_mode), // Game Boy Color games only, as in ModRetro's firmware
+        // Every game, Game Boy (DMG) games too: ported from Shiny Relay FPGA 18.33
+        // (GPL-3.0, esp32t/src/rtl/EMU/CORE/video.v, "warm whites"), which dropped
+        // the stage's GBC-only enable. A DMG game's colours (built-in palettes,
+        // custom .pal palettes, the boot ROM's colorization) all reach the stage as
+        // RGB555, so one stage covers them. NEUTRAL (0) leaves every pixel as is,
+        // and the maintenance picture is black, which the stage never moves.
+        .colorTempApply(1'b1),
+        .colorTempNight(color_temp_night),
         .voltageLow(low_battery),
         .lowBattDispMode(system_control[14:13]),
         .showTimer(1'b0), // system_control[10:8] is the color temperature level
@@ -1620,6 +1628,7 @@ module top #(parameter ISSIMU=0)
         .LED_Yellow(LED_Yellow),
         .LED_White(LED_White),
         .system_control(system_control),
+        .color_temp_night(color_temp_night),
         .paletteBGIn(paletteBGIn),
         .paletteOBJ0In(paletteOBJ0In),
         .paletteOBJ1In(paletteOBJ1In),

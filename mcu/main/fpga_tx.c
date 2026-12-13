@@ -72,6 +72,7 @@ typedef enum {
     kTxCmd_GGCheat          = 0x12,
     kTxCmd_Reserved13       = 0x13,   // taken by the link cable and flash probe branches
     kTxCmd_Turbo            = 0x14,   // fast forward, GB/GBC core only
+    kTxCmd_ColorTempStyle   = 0x15,   // colour temperature style: byte 0 bit 0, 1 night, 0 classic
     kNumTxCmds,
 } TxIDs_t;
 
@@ -139,8 +140,17 @@ void FPGA_TxTask(void *arg)
             const uint16_t EnableScreenTransitionFix  = (uint16_t)(ScreenTransitCtl_GetState() == kScreenTransitCtlState_On);
             const uint16_t LowBattIconControl = (uint16_t)(LowBattIconCtl_GetState());
             /* Bits 10:8 (the cores' unused timer inputs): color temperature
-             * level, 0 neutral to 5 warmest (ModRetro's levels). */
-            const uint16_t ColorTemp = (uint16_t)(GBCColorTemp_GetLevel() & 7u);
+             * level. Settings 0 to 5 are ModRetro's classic levels (0 neutral);
+             * 6 to 12 are the night style, sent as levels 1 to 7 with the style
+             * command (0x15) set. Cores without 0x15 stay classic. */
+            const GBCColorTempLevel_t Temp = GBCColorTemp_GetLevel();
+            const bool ColorTempNight = Temp > 5;
+            const uint16_t ColorTemp = (uint16_t)((ColorTempNight ? Temp - 5 : Temp) & 7u);
+            {
+                uint8_t Style[1] = { ColorTempNight ? 1u : 0u }, StyleBuffer[5];
+                const size_t StyleSize = SetupTxBuffer(StyleBuffer, kTxCmd_ColorTempStyle, sizeof(Style), Style);
+                (void) uart_write_bytes(UART_NUM_1, StyleBuffer, StyleSize);
+            }
             /* Bit 15: Lynx and Master System pictures fill the panel (GB/GBC and
              * Game Gear games ignore it). */
             const uint16_t LynxStretch = (uint16_t)(LynxStretch_GetState() == kLynxStretchState_On);
