@@ -166,6 +166,7 @@ static void Step(void) {
             else if(R==ESP_OK){View.Phase=Operation==2?kStateUILoaded:kStateUISaved;}
             else {View.Phase=kStateUIError;snprintf(View.Message,sizeof(View.Message),"%s",
                 R==ESP_ERR_TIMEOUT?"Still saving.\nTry again.":
+                (R==ESP_ERR_INVALID_VERSION && VirtualCart_LastStateOtherCore())?"Saved with the\nother Game Boy core.":
                 (R==ESP_ERR_INVALID_CRC || R==ESP_ERR_INVALID_VERSION || R==ESP_ERR_INVALID_SIZE)?"The save state\nis damaged.":
                 R==ESP_ERR_NOT_FOUND?"No save state here.":"That didn't work.\nTry again.");}
             // A successful load closes the menu so play resumes; a shortcut
