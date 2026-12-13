@@ -67,7 +67,7 @@ static const SettingItem_t *GoTo(const SettingPage_t *Page, const char *Name)
 }
 
 /* Name and values as shown, in the order A goes through them, and what each saves. */
-static const struct { const char *Page, *Name; int Key; const char *Shown[9]; uint8_t Values[9]; } All[] = {
+static const struct { const char *Page, *Name; int Key; const char *Shown[13]; uint8_t Values[13]; } All[] = {
     {"Screen", "Frame blend", kSettingKey_FrameBlend, {"Off", "On"}, {0, 1}},
     {"Screen", "Streaming colour", kSettingKey_ColorCorrectUSB, {"Raw", "Corrected"}, {0, 1}},
     {"Screen", "Transitions", kSettingKey_ScreenTransitCtl, {"Classic", "Smooth"}, {0, 1}},
@@ -76,7 +76,7 @@ static const struct { const char *Page, *Name; int Key; const char *Shown[9]; ui
     {"Brightness & sound", "Silent mode", kSettingKey_SilentMode, {"Off", "On"}, {0, 1}},
     {"Controls", "Diagonals", kSettingKey_DPadCtl, {"Allow", "Ignore"}, {0, 1}},
     {"Colours & theme", "Menu theme", kSettingKey_MenuTheme, {"Classic", "Soft Tabs", "Kingfisher", "Mono", "Amber", "Pocket LCD", "Grape"}, {0, 1, 2, 3, 4, 5, 6}},
-    {"Colours & theme", "Colour temperature", kSettingKey_GBCColorTemp, {"Neutral", "Warm 1", "Warm 2", "Warm 3", "Warm 4", "Warm 5"}, {0, 1, 2, 3, 4, 5}},
+    {"Colours & theme", "Colour temperature", kSettingKey_GBCColorTemp, {"Neutral", "Classic 1", "Classic 2", "Classic 3", "Classic 4", "Classic 5", "5500K", "5000K", "4500K", "4000K", "3500K", "3000K", "2700K"}, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}},
     {"Game library", "Game list", kSettingKey_GameList, {"Covers", "List only"}, {0, 1}},
     {"Game library", "Start-up", kSettingKey_StartUp, {"Last game", "Home"}, {0, 1}},
     {"Wi-Fi & USB", "USB transfers", kSettingKey_PCBackupMode, {"Off", "On"}, {0, 1}},
@@ -90,7 +90,7 @@ static void TestEverySetting(void)
     for (unsigned T = 0; T < sizeof(All) / sizeof(All[0]); ++T) {
         const SettingItem_t *Item = GoTo(OpenPage(All[T].Page), All[T].Name);
         unsigned Count = 0;
-        while (Count < 9 && All[T].Shown[Count]) ++Count;
+        while (Count < 13 && All[T].Shown[Count]) ++Count;
         assert(!strcmp(Item->Value(), All[T].Shown[0]));
         for (unsigned I = 1; I <= Count; ++I) {
             SavedKey = -1;
@@ -168,10 +168,10 @@ static void TestPalette(void)
     assert(HostPixel(80, 130) != kSeeThrough); Playing = true; Tick(); assert(HostPixel(80, 130) == kSeeThrough); Picture("settings-colours-glass");
     Press(kButton_A); assert(HostPixel(80, 130) == kSeeThrough); Picture("palette-glass"); Playing = false; Tick(); assert(HostPixel(80, 130) != kSeeThrough);
     Press(kButton_B);
-    /* One of the two belongs to the game that is loaded. */
+    /* Palette is for Game Boy games only; colour temperature is for every game. */
     const SettingItem_t *Temp = Item + 1;
-    assert(!strcmp(Temp->Name, "Colour temperature") && Temp->Blocked());
-    Style_SetGBCMode(true); assert(Item->Blocked() && !Temp->Blocked());
+    assert(!strcmp(Temp->Name, "Colour temperature") && !Temp->Blocked);
+    Style_SetGBCMode(true); assert(Item->Blocked());
     Press(kButton_A); assert(UiNav_Current() != &PaletteUI); Style_SetGBCMode(false);
 }
 

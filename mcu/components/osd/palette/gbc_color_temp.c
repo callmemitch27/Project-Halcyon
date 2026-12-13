@@ -1,7 +1,10 @@
 /* Color temperature level (0 neutral .. 5 warmest). From ModRetro's
  * oss-chromatic-console-mcu v4.6 (components/osd/palette/gbc_color_temp.c,
  * GPL-3.0), unchanged except this note: Magic Trick applies the level to
- * Game Boy Color and Game Gear games. */
+ * Game Boy Color and Game Gear games.
+ * Halcyon: levels 6 to 12 are the night style (5500K to 2700K), sent to the
+ * cores as levels 1 to 7 with UART 0x15 set (fpga_tx.c). 0 to 5 are unchanged,
+ * so a stored value means the same thing to stock firmware up to 5. */
 #include "gbc_color_temp.h"
 
 #include "lvgl.h"
@@ -13,7 +16,7 @@
 enum {
     // Numbered from neutral (0) upward through warmer steps.
     kGBCColorTemp_MinLevel = 0,
-    kGBCColorTemp_MaxLevel = 5,
+    kGBCColorTemp_MaxLevel = 12,
 
 };
 
