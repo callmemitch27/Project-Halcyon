@@ -33,7 +33,7 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 **Systems**
 - **SG-1000:** `.sg` games run on the Game Gear core in Master System mode (no new FPGA image). Put them in `CHROMAGIC/BACKUPS/SG`.
 
-- **Opt-in Game Boy core with upstream MiSTer fixes** (`gb-gbc-next`): HDMA and DMA timing, a rewritten timer (which also clocks the sound) and a Game Boy Color boot ROM fix from the MiSTer Game Boy core, with 2× speed like the stock core. The installer can write it in place of the stock Game Boy core and switch back.
+- **Opt-in Game Boy core with upstream MiSTer fixes** (`gb-gbc-next`): HDMA and DMA timing, a rewritten timer (which also clocks the sound) and a Game Boy Color boot ROM fix from the MiSTer Game Boy core, with 2× speed like the stock core. The installer can write it in place of the stock Game Boy core and switch back. Save states made on one Game Boy core don't load on the other (the menu says so); in-game saves work on both, and the two cores share the save state slots, so saving a state on one replaces the other's in that slot.
 
 **Game browser**
 - **Jump to letter:** Left/Right in a game folder moves to the previous or next letter.
