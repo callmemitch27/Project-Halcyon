@@ -979,7 +979,7 @@ static int ConsoleStress(int argc, char **argv)
     return Result == ESP_OK ? 0 : 1;
 }
 
-/* ---- Linear cartridge access for Magic Trick carts (cart_store.c) ----
+/* ---- Linear cartridge access for Halcyon carts (cart_store.c) ----
  * The cartridge is treated as MBC5: bank N (16 KiB) appears at 0x4000 after
  * writing N to 0x2000 (low 8 bits) and 0x3000 (bit 8). */
 bool CartBulk_IsSessionActive(void) { return SessionActive; }

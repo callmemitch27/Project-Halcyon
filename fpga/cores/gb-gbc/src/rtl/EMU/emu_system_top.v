@@ -18,6 +18,13 @@ module emu_system_top
     input               virtual_quiesce_h,
     output              virtual_quiesced_h,
     output              virtual_core_reset_h,
+
+    // Fast forward. The request comes from the MCU (gclk); ff_video_retimer
+    // (top.v) turns it into speedup at a frame boundary.
+    input               turbo_request_g,
+    output              turbo_allowed_h,
+    output              turbo_abort_h,
+    input               turbo_speedup_h,
     
     input               customPaletteEna,
     input [63:0]        paletteBGIn,
@@ -223,11 +230,28 @@ module emu_system_top
       else if(!virtual_quiesce_h && !state_hold) native_snapshot_hold <= 1'b0;
     end
 
+    // Fast forward runs only for games from the SD card: the PSRAM cartridge
+    // has wait states for any CPU speed, while a physical cartridge would see
+    // bus cycles faster than a Game Boy Color in double speed. It never runs
+    // during a reset, a save state or a pause request.
+    // Hold shortcut: Menu+B held during play. The FPGA opens the menu on a
+    // Menu release only when no other button was pressed (system_monitor),
+    // so the chord leaves the menu shut. Game buttons are blocked while Menu
+    // is held (menu_input_guard), so this skips waits rather than play.
+    reg turbo_hold_p = 1'b0;
+    always @(posedge pclk) turbo_hold_p <= BTN_MENU & BTN_B & MENU_CLOSED;
+    reg [1:0] turbo_request_sr = 2'b00;
+    always @(posedge hclk) turbo_request_sr <= {turbo_request_sr[0], turbo_request_g | turbo_hold_p};
+    assign turbo_abort_h = gbreset_effective | state_hold | sleep_savestate |
+        native_snapshot_hold;
+    assign turbo_allowed_h = turbo_request_sr[1] && virtual_enable &&
+        virtual_initialized && !virtual_quiesce_h && !turbo_abort_h;
+
     speedcontrol u_speedcontrol
     (
         .clk_sys     (hclk),
         .pause       (sleep_savestate | native_snapshot_hold),
-        .speedup     (1'b0),
+        .speedup     (turbo_speedup_h),
         .cart_act    (!virtual_pause_quiesced_h),
         .DMA_on      (DMA_on),
         .ce          (ce),
@@ -632,6 +656,8 @@ module emu_system_top
         .rewind_active(1'd0)
     );
     
+    // At 2x the APU runs twice as fast against this fixed-rate filter, so
+    // sound plays at 2x tempo and one octave up.
     audio_filter_deterministic u_audio_filter
     (
        .reset    (~reset_n | state_hold),

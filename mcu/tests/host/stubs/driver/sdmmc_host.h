@@ -1,6 +1,8 @@
 #pragma once
 #include "sdmmc_cmd.h"
 #define SCF_RSP_PRESENT 1
+#define SCF_CMD_AC 0x10
+#define SCF_RSP_R1 (0x20 | SCF_RSP_PRESENT)
 #define SDMMC_SLOT_FLAG_INTERNAL_PULLUP 1
 typedef struct { int width; unsigned flags; } sdmmc_slot_config_t;
 typedef struct {

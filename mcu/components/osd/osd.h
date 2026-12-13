@@ -24,4 +24,6 @@ OSD_Result_t OSD_AddWidget(OSD_Widget_t *const pWidget);
 void OSD_Draw(void* arg);
 void OSD_HandleInputs(void);
 bool OSD_IsVisible(void);
+/* How many times the menu has been opened. */
+unsigned OSD_Openings(void);
 void OSD_SetVisiblityState(const bool IsVisible);

@@ -154,7 +154,7 @@ static esp_err_t Pair(httpd_req_t *Req)
     if(!Supplied[0] || strcmp(Supplied,Current.AccessCode))
     {
         if(++PairFailures >= 5) { PairFailures=0; PairBlockedUntil=Now+30000000; }
-        return Error(Req,"401 Unauthorized","Press A on the Chromatic for its six-digit WEB CODE. The Wi-Fi password is separate.");
+        return Error(Req,"401 Unauthorized","Type the six-digit code on the Chromatic's Wi-Fi screen. The Wi-Fi password is separate.");
     }
     PairFailures=0; Touch();
     cJSON *Reply=cJSON_CreateObject();
@@ -322,6 +322,10 @@ static esp_err_t List(httpd_req_t *Req)
     if (Listed != ESP_OK || !ListFlush(&Context) || Stopping()) return ESP_FAIL;
     return httpd_resp_send_chunk(Req, NULL, 0);
 }
+/* Everything a download holds stays allocated while its data waits to be sent.
+ * With a 4 KB buffer and ~10 KB free, an 8 KB save stopped at 2,696 bytes,
+ * about one send queue (2026-12-12): probably too little left for the driver. */
+enum { kDownloadBlock = 1024 };
 static esp_err_t Download(httpd_req_t *Req)
 {
     if (!Authorized(Req)) return Error(Req, "401 Unauthorized", "Pair with the Chromatic first.");
@@ -331,13 +335,14 @@ static esp_err_t Download(httpd_req_t *Req)
     if (stat(Name, &Info) != 0 || !S_ISREG(Info.st_mode)) return Error(Req, "404 Not Found", "File unavailable.");
     FILE *File = fopen(Name, "rb");
     if (!File) return Error(Req, "500 Internal Server Error", "Could not open file.");
-    char *Buffer = malloc(4096);
+    (void)setvbuf(File, NULL, _IONBF, 0);   /* reads go straight to Buffer: no second 1 KB buffer */
+    char *Buffer = malloc(kDownloadBlock);
     if (!Buffer) { fclose(File); return Error(Req, "503 Service Unavailable", "Not enough memory."); }
     httpd_resp_set_type(Req, "application/octet-stream");
     httpd_resp_set_hdr(Req, "Content-Disposition", "attachment");
     esp_err_t Result = ESP_OK;
     size_t Count, Total = 0;
-    while (!Stopping() && (Count = fread(Buffer, 1, 4096, File)))
+    while (!Stopping() && (Count = fread(Buffer, 1, kDownloadBlock, File)))
     {
         Result = httpd_resp_send_chunk(Req, Buffer, Count);
         if (Result != ESP_OK) break;
@@ -346,6 +351,7 @@ static esp_err_t Download(httpd_req_t *Req)
     if (ferror(File) || Stopping() || Total != Info.st_size) Result = ESP_FAIL;
     if (fclose(File) != 0) Result = ESP_FAIL;
     free(Buffer);
+    if (Result != ESP_OK) printf("WIFI_FILES download stopped at %u/%u heap8=%u\n", (unsigned)Total, (unsigned)Info.st_size, (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
     return Result == ESP_OK ? httpd_resp_send_chunk(Req, NULL, 0) : Result;
 }
 enum { kUploadStallLimit = 6 };   /* about 30 s without data ends an upload */
@@ -648,12 +654,12 @@ static void TransferTask(void *Arg)
 {
     (void)Arg;
     sdmmc_card_t *Card = NULL;
-    bool Lease = false, Wifi = false;
-    const char *Failure = "COULD NOT START";
+    bool Lease = false, Wifi = false, Idle = false;
+    const char *Failure = "Wi-Fi couldn't start.";
     esp_err_t Result = PCBackup_BeginWireless();
     LYNX_STEP("wifi lease %s", esp_err_to_name(Result));
     LYNX_HEAP("lease");
-    if (Result != ESP_OK) { Failure = "BUSY: STOP USB TRANSFERS"; goto Cleanup; }
+    if (Result != ESP_OK) { Failure = "Turn USB transfers off first."; goto Cleanup; }
     Lease = true;
     if (Stopping()) goto Cleanup;
     printf("WIFI_FILES before_sd heap8=%u largest_dma=%u\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
@@ -699,19 +705,19 @@ static void TransferTask(void *Arg)
                    (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT),
                    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
         Result = WifiNetwork_Poll();
-        if(Result != ESP_OK) { Failure="NETWORK MODE FAILED"; break; }
+        if(Result != ESP_OK) { Failure="The Wi-Fi radio stopped."; break; }
         /* A cartridge session (installer) holds the cartridge itself meanwhile. */
         Result = CartStore_FlashIsOpen() ? ESP_OK : CartBackup_SetPCMode(true);
-        if (Result != ESP_OK) { Failure = "TRANSFER MODE LOST"; break; }
+        if (Result != ESP_OK) { Failure = "File transfers stopped."; break; }
         portENTER_CRITICAL(&Lock);
-        bool Idle = esp_timer_get_time() - LastActivity > 10LL * 60 * 1000000;
+        Idle = esp_timer_get_time() - LastActivity > 10LL * 60 * 1000000;
         portEXIT_CRITICAL(&Lock);
-        if (Idle) { Failure = "IDLE: WI-FI STOPPED"; break; }
+        if (Idle) break;
     }
 Cleanup:
     portENTER_CRITICAL(&Lock); StopRequested = true; Status.Ready = false; portEXIT_CRITICAL(&Lock);
-    if (Result == ESP_ERR_NO_MEM) Failure = "NOT ENOUGH MEMORY";
-    Message("STOPPING WI-FI");
+    if (Result == ESP_ERR_NO_MEM) Failure = "Not enough memory.";
+    Message("Turning Wi-Fi off...");
     if (Server) { httpd_stop(Server); Server = NULL; }
     if (CartStore_FlashIsOpen()) (void)CartStore_FlashEnd(Card != NULL);
     if (Wifi) WifiNetwork_Stop();
@@ -719,17 +725,17 @@ Cleanup:
     if (Card)
     {
         esp_err_t Unmount = SDCard_Unmount(Card);
-        if (Unmount != ESP_OK) { Result = Unmount; Failure = "SD UNMOUNT FAILED"; }
+        if (Unmount != ESP_OK) { Result = Unmount; Failure = "The SD card didn't close."; }
     }
     if (Lease)
     {
         esp_err_t Release = PCBackup_EndWireless();
-        if (Release != ESP_OK) { Result = Release; Failure = "MODE EXIT FAILED"; }
+        if (Release != ESP_OK) { Result = Release; Failure = "File transfers didn't close."; }
     }
-    printf("WIFI_FILES stopped error=%s\n", esp_err_to_name(Result));
+    printf("WIFI_FILES stopped error=%s heap8=%u\n", esp_err_to_name(Result), (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT));
     portENTER_CRITICAL(&Lock);
     memset(&Status, 0, sizeof(Status));
-    snprintf(Status.Message, sizeof(Status.Message), "%s", Result == ESP_OK && strcmp(Failure, "IDLE: WI-FI STOPPED") ? "WI-FI OFF" : Failure);
+    snprintf(Status.Message, sizeof(Status.Message), "%s", Result != ESP_OK ? Failure : Idle ? "Idle for 10 minutes." : "");
     portEXIT_CRITICAL(&Lock);
     vTaskDelete(NULL);
 }
@@ -742,7 +748,7 @@ static void Start(void)
     if (CoreSwitch_HasCartStub())
     {
         LYNX_STEP("wifi refused: Lynx/NES core");
-        Message("PLAY A GB GAME FIRST");
+        Message("Start a Game Boy game first.");
         return;
     }
     portENTER_CRITICAL(&Lock);
@@ -752,13 +758,13 @@ static void Start(void)
         return;
     }
     Status.Busy=true; StopRequested=false;
-    snprintf(Status.Message,sizeof(Status.Message),"SAVING / STARTING...");
+    snprintf(Status.Message,sizeof(Status.Message),"Saving and starting...");
     portEXIT_CRITICAL(&Lock);
     LYNX_STEP("wifi start");
     if (xTaskCreate(TransferTask, "wifi_files", 6144, NULL, 3, NULL) != pdPASS)
     {
         portENTER_CRITICAL(&Lock); Status.Busy = false; portEXIT_CRITICAL(&Lock);
-        Message("NOT ENOUGH MEMORY");
+        Message("Not enough memory.");
     }
 }
 static void Toggle(bool Enable)

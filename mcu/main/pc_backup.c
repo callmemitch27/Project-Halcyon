@@ -807,8 +807,8 @@ static bool NesCoreLoaded(void) { return CoreSwitch_IsCore(kCoreSystem_NES); }
 static bool NoUsbCoreLoaded(void) { return LynxCoreLoaded() || NesCoreLoaded(); }
 static const char *NoUsbText(void)
 {
-    return LynxCoreLoaded() ? "NO USB WHILE\nA LYNX GAME\nIS LOADED"
-         : NesCoreLoaded()  ? "NO USB WHILE\nAN NES GAME\nIS LOADED" : NULL;
+    return LynxCoreLoaded() ? "No USB transfers while\na Lynx game is loaded"
+         : NesCoreLoaded()  ? "No USB transfers while\nan NES game is loaded" : NULL;
 }
 
 esp_err_t PCBackup_Init(void)

@@ -95,3 +95,7 @@ POSSIBILITY OF SUCH DAMAGE.
 Project Halcyon (https://github.com/callmemitch27/project-halcyon) is a modified
 version of Magic Trick, released under GPL-3.0. Modifications began on
 2026-12-08; every change is listed with its date in CHANGES.md.
+
+The Project Halcyon installer is Magic Trick's installer, renamed and restyled
+(new artwork in installer/assets/halcyon-*.png). Until Project Halcyon has its
+own firmware release it installs the bundled Magic Trick firmware unchanged.

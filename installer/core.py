@@ -1,16 +1,16 @@
-"""Magic Trick installer: three-system firmware install, upgrade and uninstall with backup gates."""
+"""Project Halcyon installer (built on Magic Trick's): three-system firmware install, upgrade and uninstall with backup gates."""
 import hashlib, json, os, re, struct, subprocess, sys, threading, time
 from pathlib import Path
 import fpga
 
-RELEASE = '1.0.0-beta.17'          # firmware this installer installs
-INSTALLER_VERSION = '1.0.0-beta.28'
+RELEASE = 'halcyon-1.0.0'          # MCU firmware this installer installs
+INSTALLER_VERSION = '1.0.0'
 FIRMWARE_DIR = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'firmware'
 IMAGES = {
-    'mcu': ('magic-trick-1.0.0-beta.17-mcu.bin', '1a4e34a63cce52d60af25e4a18fe7cf71267a76a23b6f0e4538b83558ba43ef8'),
+    'mcu': ('halcyon-1.0.0-mcu.bin', 'a630952b12629bd09f9bebaf2ab1545075b3e8001d1f8dc0245cf9fd9711fc32'),
     'table_three_systems': ('partition-table-three-systems.bin', '20e934b5a603f40f0851baf5e5037dd36f9f1c4c2f413f6ca47757de986203a6'),
     'table_stock': ('partition-table-stock.bin', '7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820'),
-    'fpga_gb': ('magic-trick-gb-gbc.fs', '65f12f8006faca7d3db691e0f8219c0060089308e910d20616a6a6a36a5d2503'),
+    'fpga_gb': ('magic-trick-gb-gbc.fs', 'c5326635e6aa65dc4915c9b133f4afe31be6ba8a78544aadb05212e1ff1310f9'),
     'fpga_gg': ('magic-trick-game-gear.fs', '90b14ff592ecd62a9b22463ad2f5395d62fe82b230223a7e449b656ab42e9bcb'),
     'fpga_nes': ('magic-trick-nes.fs', 'b7cafbfb72855cf94b85f5e34d81f045f5ea8a30aca91f5fe4f190be0532c1fe'),
     'fpga_lynx': ('magic-trick-lynx.fs', '9dc68edd11b90f21625764439e84c81f8eee1f69485b16faabbaf0b3653d9518'),
@@ -50,13 +50,14 @@ def emit(kind, **data):
             pass
 
 
-TARGET = {'mcu': 'v' + RELEASE, 'fpga': '50.1', 'chromatic': 'Magic Trick 1.0 beta (ChroMagic)'}
+TARGET = {'mcu': 'v' + RELEASE, 'fpga': '50.1', 'chromatic': 'Halcyon 1.0.0 (ChroMagic)'}
 # A JTAG reset boots the slot the running core points to next, so after installation
 # any core may be running (50.1 GB, 50.2 GG, 50.3 Lynx, 50.4 NES); a real power-on always starts the Game Boy core.
 INSTALLED = dict(TARGET, fpga=('50.1', '50.2', '50.3', '50.4'))
 
 # Applications this installer recognises in a backup. Anything else is refused.
-KNOWN_APP = re.compile(r'0\.13\.[0-8](?:-art\d+(?:-wifi\d+)?)?|three-systems-mb\d+|1\.0\.0-beta(?:\.\d+)?')
+KNOWN_APP = re.compile(r'0\.13\.[0-8](?:-art\d+(?:-wifi\d+)?)?|three-systems-mb\d+|1\.0\.0-beta(?:\.\d+)?|'
+                       r'halcyon-\d+\.\d+\.\d+(?:-[0-9a-z.]+)?')   # Project Halcyon builds
 KNOWN_RUNNING_MCU = re.compile(r'v(?:' + KNOWN_APP.pattern + r')')
 KNOWN_RUNNING_FPGA = re.compile(r'18\.\d+|50\.[1234]')
 
@@ -650,7 +651,7 @@ def confirm(expected, log, sleep, window=CONFIRM_WINDOW):
 
 
 def install(port, backup_dir, log, sleep=time.sleep, gb_next=False):
-    """Install or upgrade Magic Trick 1.0 beta (MCU, both FPGA cores, partition table).
+    """Install or upgrade Project Halcyon (MCU, both FPGA cores, partition table).
     gb_next writes the opt-in next GB/GBC core to slot 0 instead of the stock one (bundled builds only)."""
     gb_key = gb_core_key(gb_next)
     files, running = preconditions(port, log, ['mcu', 'table_three_systems', gb_key, 'fpga_gg', 'fpga_nes',
@@ -676,7 +677,7 @@ def install(port, backup_dir, log, sleep=time.sleep, gb_next=False):
     #    the old table still boots the old app, so nothing changes yet.
     emit('step', key='mcu')
     s.checkpoint('mcu_write_started')
-    log('Writing the Magic Trick MCU application.')
+    log('Writing the Project Halcyon MCU application.')
     write_and_verify(port, THREE_SYSTEMS_APP[0], files['mcu'], log)
     s.checkpoint('mcu_verified')
 
@@ -734,7 +735,7 @@ def install(port, backup_dir, log, sleep=time.sleep, gb_next=False):
             'wait for its menu, then press CHECK AGAIN (or check Status). Backup: ' + str(s.folder))
         return
     s.checkpoint('complete')
-    log('Magic Trick ' + RELEASE + ' is installed. Turn the Chromatic off and on once. Backup: ' + str(s.folder))
+    log('Project Halcyon ' + RELEASE.removeprefix('halcyon-') + ' is installed. Turn the Chromatic off and on once. Backup: ' + str(s.folder))
 
 
 def uninstall(port, backup_dir, log, sleep=time.sleep):
@@ -745,9 +746,9 @@ def uninstall(port, backup_dir, log, sleep=time.sleep):
     port = s.port   # can change if the backup had to restart the FPGA
     if layout != 'three-systems':
         s.checkpoint('nothing_to_uninstall')
-        raise ValueError('Magic Trick 1.0 is not installed (standard layout found). Nothing was written.')
+        raise ValueError('Project Halcyon is not installed (standard layout found). Nothing was written.')
     previous = app_info(data, STOCK_APP[0])
-    if not known_app(previous) or previous[1].startswith(('three-systems', '1.0.0')):
+    if not known_app(previous) or previous[1].startswith(('three-systems', '1.0.0', 'halcyon-')):
         s.checkpoint('no_previous_app')
         raise ValueError('No earlier application was found at 0x10000 to restore. Nothing was written. '
                          'Open a GitHub issue with installation.json.')
@@ -803,7 +804,7 @@ def check_restore_backup(path):
     data = path.read_bytes()
     layout, app = validate_backup(data)
     if layout != 'stock':
-        raise ValueError('This backup was made while Magic Trick 1.0 was installed. Choose the mcu-backup.bin '
+        raise ValueError('This backup was made while Project Halcyon or Magic Trick was installed. Choose the mcu-backup.bin '
                          'from your first install (its backup.json says "layout": "stock"). Nothing was written.')
     meta = path.with_name('backup.json')
     if meta.is_file():

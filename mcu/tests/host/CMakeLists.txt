@@ -9,54 +9,76 @@ endif()
 set(FW_ROOT "${CMAKE_CURRENT_LIST_DIR}/../..")
 set(LV_ROOT "${FW_ROOT}/managed_components/lvgl__lvgl")
 file(GLOB_RECURSE LV_SOURCES "${LV_ROOT}/src/*.c")
-add_library(lvgl_host STATIC ${LV_SOURCES})
-target_compile_definitions(lvgl_host PUBLIC LV_CONF_SKIP LV_COLOR_DEPTH=16 LV_FONT_MONTSERRAT_28=1 LV_MEM_SIZE=32768 LV_LVGL_H_INCLUDE_SIMPLE "CONFIG_CHROMATIC_FW_VER_STR=\"1.0.0 (4.2)\"")
+# menu_theme.c: the colour table every menu screen uses.
+add_library(lvgl_host STATIC ${LV_SOURCES} "${FW_ROOT}/components/common/menu_theme.c")
+# LV_MEM_SIZE: the device has 32 KB, but every LVGL object is larger with 64-bit
+# pointers (about 1.5x here), so the host pool is scaled to match.
+target_compile_definitions(lvgl_host PUBLIC LV_CONF_SKIP LV_COLOR_DEPTH=16 LV_FONT_MONTSERRAT_28=1 LV_MEM_SIZE=49152 LV_LVGL_H_INCLUDE_SIMPLE "CONFIG_CHROMATIC_FW_VER_STR=\"1.0.0 (4.2)\"")
 target_include_directories(lvgl_host PUBLIC "${LV_ROOT}" "stubs")
-set(FW_INCLUDES main components/common components/dlist components/button components/battery components/settings components/mutex components/osd components/osd/system components/osd/status components/menu_mgr components/tab)
+set(FW_INCLUDES main components/common components/dlist components/button components/battery components/settings components/mutex components/osd components/osd/system components/osd/status components/osd/display components/osd/controls components/osd/palette components/ui components/osd/screens)
 foreach(DIR ${FW_INCLUDES})
   target_include_directories(lvgl_host PUBLIC "${FW_ROOT}/${DIR}")
 endforeach()
-add_executable(osd_test osd_test.c
-  "${FW_ROOT}/components/tab/tab_list/tab_list.c"
-  "${FW_ROOT}/components/tab/tab_shared.c"
-  "${FW_ROOT}/components/battery/battery.c"
-  "${FW_ROOT}/components/images/icon_bat_large_g.c"
-  "${FW_ROOT}/components/images/icon_bat_large_y.c"
-  "${FW_ROOT}/components/images/icon_bat_large_r.c"
-  "${FW_ROOT}/components/images/icon_charging.c"
-  "${FW_ROOT}/components/osd/system/rom_browser_ui.c"
-  "${FW_ROOT}/components/osd/system/rom_browser_scroll.c"
-  "${FW_ROOT}/components/osd/system/banner_font.c"
-  "${FW_ROOT}/components/osd/system/progress_font.c"
-  "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c"
-  "${FW_ROOT}/components/osd/system/cart_backup_ui.c"
-  "${FW_ROOT}/components/osd/system/native_state_ui.c"
-  "${FW_ROOT}/components/osd/status/fw.c"
-  "${FW_ROOT}/components/menu_mgr/menu_mgr.c"
-  "${FW_ROOT}/components/common/osd_shared.c"
-  "${FW_ROOT}/components/fonts/fingfai.c"
-  "${FW_ROOT}/components/fonts/jf_dot_k14.c"
-  "${FW_ROOT}/components/images/menu_system.c"
-  "${FW_ROOT}/components/images/menu_backups_accent.c"
-  "${FW_ROOT}/components/images/menu_status.c"
-  "${FW_ROOT}/components/images/img_chromatic.c"
-  "${FW_ROOT}/components/images/img_magician_hat.c"
-  "${FW_ROOT}/components/images/img_magician_wand.c")
-target_link_libraries(osd_test PRIVATE lvgl_host m)
 add_executable(pc_mode_test pc_mode_test.c "${FW_ROOT}/components/osd/system/pc_backup_mode.c")
 target_compile_options(pc_mode_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(pc_mode_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(pc_mode_test PRIVATE lvgl_host m)
 enable_testing()
+set(UI_PARTS "${FW_ROOT}/components/ui/ui_font.c" "${FW_ROOT}/components/ui/ui_font_bold.c" "${FW_ROOT}/components/ui/ui_paint.c" "${FW_ROOT}/components/ui/ui_nav.c"
+  "${FW_ROOT}/components/osd/system/banner_font.c" "${FW_ROOT}/components/fonts/fingfai.c" "${FW_ROOT}/components/battery/battery.c")
+add_executable(ui_test ui_test.c ${UI_PARTS})
+target_link_libraries(ui_test PRIVATE lvgl_host m)
+add_test(NAME ui_screens COMMAND ui_test)
+set(OSD "${FW_ROOT}/components/osd")
+set(SETTINGS_PARTS
+  "${OSD}/screens/settings_ui.c" "${OSD}/screens/settings_table.c" "${OSD}/screens/palette_ui.c"
+  "${OSD}/controls/dpad_ctl.c" "${OSD}/palette/palette.c" "${OSD}/palette/style.c" "${OSD}/palette/custom_palettes.c" "${OSD}/palette/gbc_color_temp.c"
+  "${OSD}/display/frameblend.c" "${OSD}/display/color_correct_usb.c" "${OSD}/display/low_batt_icon_ctl.c" "${OSD}/display/screen_transit_ctl.c"
+  "${OSD}/display/lynx_stretch.c" "${OSD}/display/menu_theme_ctl.c" "${OSD}/status/brightness.c" "${OSD}/status/fw.c" "${OSD}/system/silent.c"
+  "${OSD}/system/serial_num.c" "${OSD}/system/player_num.c" "${OSD}/system/pc_backup_mode.c" "${OSD}/system/startup_mode.c" "${OSD}/system/game_list_mode.c"
+  "${FW_ROOT}/components/images/img_halcyon_emblem.c")
+add_executable(ui_settings_test ui_settings_test.c ${UI_PARTS} ${SETTINGS_PARTS})
+target_compile_definitions(ui_settings_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
+target_compile_options(ui_settings_test PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(ui_settings_test PRIVATE ${DEAD_STRIP})
+target_link_libraries(ui_settings_test PRIVATE lvgl_host m)
+add_test(NAME ui_settings COMMAND ui_settings_test)
+add_executable(ui_home_test ui_home_test.c ${UI_PARTS} "${OSD}/screens/cover.c" "${OSD}/screens/library_counts.c" "${OSD}/system/rom_browser_link.c")
+target_compile_definitions(ui_home_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
+target_link_libraries(ui_home_test PRIVATE lvgl_host m)
+add_test(NAME ui_home COMMAND ui_home_test)
+add_executable(ui_quick_test ui_quick_test.c ${UI_PARTS})
+target_link_libraries(ui_quick_test PRIVATE lvgl_host m)
+add_test(NAME ui_quick COMMAND ui_quick_test)
+add_executable(ui_games_test ui_games_test.c ${UI_PARTS} "${OSD}/system/rom_browser_link.c" "${OSD}/system/rom_browser_scroll.c"
+  "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c")
+target_compile_definitions(ui_games_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
+target_link_libraries(ui_games_test PRIVATE lvgl_host m)
+add_test(NAME ui_games COMMAND ui_games_test)
+add_executable(ui_wifi_test ui_wifi_test.c ${UI_PARTS})
+target_compile_definitions(ui_wifi_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
+target_link_libraries(ui_wifi_test PRIVATE lvgl_host m)
+add_test(NAME ui_wifi COMMAND ui_wifi_test)
+add_executable(ui_menu_test ui_menu_test.c ${UI_PARTS} ${SETTINGS_PARTS} "${OSD}/screens/info_ui.c" "${OSD}/screens/wifi_files_ui.c" "${OSD}/screens/cart_backup_ui.c"
+  "${OSD}/osd.c" "${OSD}/osd_default.c" "${FW_ROOT}/components/button/button.c"
+  "${OSD}/screens/home_ui.c" "${OSD}/screens/games_ui.c" "${OSD}/screens/find_ui.c" "${OSD}/screens/cheats_ui.c" "${OSD}/screens/loading_ui.c" "${OSD}/screens/cover.c" "${OSD}/screens/library_counts.c"
+  "${OSD}/system/rom_browser_link.c" "${OSD}/system/rom_browser_scroll.c" "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c" "${OSD}/screens/quick_menu_ui.c" "${OSD}/screens/states_ui.c" "${OSD}/system/native_state_ui.c" "${OSD}/system/fast_forward_ui.c")
+target_compile_definitions(ui_menu_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
+target_compile_options(ui_menu_test PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(ui_menu_test PRIVATE ${DEAD_STRIP})
+target_link_libraries(ui_menu_test PRIVATE lvgl_host m)
+add_test(NAME ui_menu COMMAND ui_menu_test)
 add_executable(gfx_start_test gfx_start_test.c "${FW_ROOT}/main/gfx.c" "${FW_ROOT}/components/osd/system/banner_font.c")
 target_link_libraries(gfx_start_test PRIVATE lvgl_host m)
 add_test(NAME menu_startup_ready COMMAND gfx_start_test)
-add_test(NAME backups_menu COMMAND osd_test)
-add_executable(rom_browser_test rom_browser_test.c "${FW_ROOT}/main/rom_browser.c" "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c")
-target_compile_definitions(rom_browser_test PRIVATE ROM_BROWSER_ROOT="${CMAKE_CURRENT_BINARY_DIR}/rom-browser-fixture" ROM_BROWSER_FAVORITES="${CMAKE_CURRENT_BINARY_DIR}/rom-browser-favorites.txt" ROM_BROWSER_CHEATS="${CMAKE_CURRENT_BINARY_DIR}/rom-browser-cheats")
+add_executable(rom_browser_test rom_browser_test.c "${FW_ROOT}/main/rom_browser.c" "${FW_ROOT}/main/game_index.c" "${FW_ROOT}/main/play_counts.c" "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c")
+target_compile_definitions(rom_browser_test PRIVATE ROM_BROWSER_ROOT="${CMAKE_CURRENT_BINARY_DIR}/rom-browser-fixture" ROM_BROWSER_FAVORITES="${CMAKE_CURRENT_BINARY_DIR}/rom-browser-favorites.txt" ROM_BROWSER_CHEATS="${CMAKE_CURRENT_BINARY_DIR}/rom-browser-cheats" PLAY_COUNTS_FILE="${CMAKE_CURRENT_BINARY_DIR}/rom-browser-plays.bin" ROM_BROWSER_INDEX="${CMAKE_CURRENT_BINARY_DIR}/rom-browser-index")
 target_link_libraries(rom_browser_test PRIVATE lvgl_host m)
 add_test(NAME backup_folders COMMAND rom_browser_test)
 add_test(NAME pc_mode_lifecycle COMMAND pc_mode_test)
+add_executable(speed_test speed_test.c "${OSD}/system/fast_forward_ui.c" "${FW_ROOT}/main/speed_memory.c" "${FW_ROOT}/components/common/rom_view.c")
+target_link_libraries(speed_test PRIVATE lvgl_host m)
+add_test(NAME speed_per_game COMMAND speed_test)
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_test(NAME qspi_input_timing COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_LIST_DIR}/qspi_timing_test.py" --cc "${CMAKE_C_COMPILER}")
@@ -72,7 +94,7 @@ add_executable(sd_mount_test sd_mount_test.c)
 target_link_libraries(sd_mount_test PRIVATE lvgl_host m)
 add_test(NAME sd_mount COMMAND sd_mount_test)
 
-add_executable(virtual_geometry_test virtual_geometry_test.c "${FW_ROOT}/main/cart_mapper.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
+add_executable(virtual_geometry_test virtual_geometry_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c" "${FW_ROOT}/main/cart_mapper.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
 target_compile_options(virtual_geometry_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(virtual_geometry_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(virtual_geometry_test PRIVATE lvgl_host m)
@@ -81,7 +103,7 @@ add_test(NAME virtual_rom_extent COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_LIST_DIR}/checksum_diagnostic_test.py" "$<TARGET_FILE:virtual_geometry_test>")
 add_test(NAME virtual_folder_paths COMMAND virtual_geometry_test paths)
 
-add_executable(virtual_transition_test virtual_transition_test.c "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
+add_executable(virtual_transition_test virtual_transition_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
 target_compile_options(virtual_transition_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(virtual_transition_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(virtual_transition_test PRIVATE lvgl_host m)
@@ -90,7 +112,7 @@ if(DEFINED VIRTUAL_CART_TEST_SOURCE)
 endif()
 add_test(NAME virtual_final_save COMMAND virtual_transition_test)
 
-add_executable(virtual_load_test virtual_load_test.c
+add_executable(virtual_load_test virtual_load_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c"
   "${FW_ROOT}/main/cart_mapper.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
 target_compile_options(virtual_load_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(virtual_load_test PRIVATE ${DEAD_STRIP})
@@ -142,10 +164,6 @@ target_link_options(button_input_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(button_input_test PRIVATE lvgl_host m)
 add_test(NAME physical_select_button COMMAND button_input_test)
 
-target_sources(osd_test PRIVATE "${FW_ROOT}/components/button/button.c")
-target_compile_options(osd_test PRIVATE -ffunction-sections -fdata-sections)
-target_link_options(osd_test PRIVATE ${DEAD_STRIP})
-
 add_executable(recent_games_test recent_games_test.c "${FW_ROOT}/main/recent_games.c")
 target_link_libraries(recent_games_test PRIVATE lvgl_host m)
 add_test(NAME recent_game_history COMMAND recent_games_test)
@@ -162,9 +180,7 @@ target_compile_options(wifi_http_test PRIVATE -ffunction-sections -fdata-section
 target_link_options(wifi_http_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(wifi_http_test PRIVATE lvgl_host m)
 add_test(NAME wifi_http COMMAND wifi_http_test)
-target_sources(osd_test PRIVATE "${FW_ROOT}/components/osd/system/wifi_files_ui.c")
 
-target_compile_definitions(osd_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
 add_executable(wifi_credentials_test wifi_credentials_test.c)
 target_link_libraries(wifi_credentials_test PRIVATE lvgl_host m)
 add_test(NAME wifi_credentials COMMAND wifi_credentials_test)
@@ -187,26 +203,34 @@ target_link_options(pc_mode_wifi_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(pc_mode_wifi_test PRIVATE lvgl_host m)
 add_test(NAME wifi_usb_mode_exclusion COMMAND pc_mode_wifi_test)
 
-add_executable(native_state_test native_state_test.c "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
+add_executable(native_state_test native_state_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c" "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
 target_compile_options(native_state_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(native_state_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(native_state_test PRIVATE lvgl_host m)
 add_test(NAME native_state_battery_protection COMMAND native_state_test)
 
 # Invoked with real-game exports after the full-board gameplay simulation.
-add_executable(native_state_game_save_test native_state_game_save_test.c "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
+add_executable(native_state_game_save_test native_state_game_save_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c" "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
 target_compile_options(native_state_game_save_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(native_state_game_save_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(native_state_game_save_test PRIVATE lvgl_host m)
 
 find_package(Threads REQUIRED)
-add_executable(native_state_autosave_test native_state_autosave_test.c "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
+add_executable(native_state_autosave_test native_state_autosave_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c" "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
 target_compile_definitions(native_state_autosave_test PRIVATE HOST_FREERTOS_PTHREAD_LOCKS)
 target_compile_options(native_state_autosave_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(native_state_autosave_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(native_state_autosave_test PRIVATE lvgl_host m Threads::Threads)
 add_test(NAME native_state_autosave_overlap COMMAND native_state_autosave_test)
 set_tests_properties(native_state_autosave_overlap PROPERTIES TIMEOUT 15)
+
+add_executable(quit_busy_test quit_busy_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c" "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
+target_compile_definitions(quit_busy_test PRIVATE HOST_FREERTOS_PTHREAD_LOCKS)
+target_compile_options(quit_busy_test PRIVATE -ffunction-sections -fdata-sections)
+target_link_options(quit_busy_test PRIVATE ${DEAD_STRIP})
+target_link_libraries(quit_busy_test PRIVATE lvgl_host m Threads::Threads)
+add_test(NAME quit_while_busy COMMAND quit_busy_test)
+set_tests_properties(quit_while_busy PROPERTIES TIMEOUT 15)
 
 add_executable(native_shortcuts_test native_shortcuts_test.c "${FW_ROOT}/main/native_state_shortcuts.c")
 target_include_directories(native_shortcuts_test PRIVATE "${FW_ROOT}/main")
@@ -218,7 +242,7 @@ add_executable(native_control_test native_control_test.c "${FW_ROOT}/main/native
 target_link_libraries(native_control_test PRIVATE lvgl_host m)
 add_test(NAME native_state_menu_controller COMMAND native_control_test)
 
-add_executable(gg_load_test gg_load_test.c "${FW_ROOT}/main/cart_mapper.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/cheat_patch.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
+add_executable(gg_load_test gg_load_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c" "${FW_ROOT}/main/cart_mapper.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/cheat_patch.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
 target_compile_options(gg_load_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(gg_load_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(gg_load_test PRIVATE lvgl_host m)
@@ -239,13 +263,13 @@ add_executable(state_file_test state_file_test.c "${FW_ROOT}/main/state_file.c")
 target_include_directories(state_file_test PRIVATE "${FW_ROOT}/main")
 add_test(NAME native_state_file_format COMMAND state_file_test)
 
-add_executable(native_state_sd_test native_state_sd_test.c "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
+add_executable(native_state_sd_test native_state_sd_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c" "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
 target_compile_options(native_state_sd_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(native_state_sd_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(native_state_sd_test PRIVATE lvgl_host m)
 add_test(NAME native_state_sd_persistence COMMAND native_state_sd_test)
 
-add_executable(native_gg_state_test native_gg_state_test.c "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
+add_executable(native_gg_state_test native_gg_state_test.c "${FW_ROOT}/components/osd/system/fast_forward_ui.c" "${FW_ROOT}/main/state_save_branch.c" "${FW_ROOT}/main/cart_rtc.c" "${FW_ROOT}/main/state_file.c" "${FW_ROOT}/main/lynx_hle.c")
 target_compile_options(native_gg_state_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(native_gg_state_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(native_gg_state_test PRIVATE lvgl_host m)
@@ -267,3 +291,8 @@ target_link_libraries(nes_rom_test PRIVATE lvgl_host m)
 add_executable(rom_view_test rom_view_test.c "${FW_ROOT}/components/common/rom_view.c")
 target_include_directories(rom_view_test PRIVATE "${FW_ROOT}/components/common")
 add_test(NAME rom_view COMMAND rom_view_test)
+add_executable(play_counts_test play_counts_test.c "${FW_ROOT}/main/play_counts.c" "${FW_ROOT}/components/common/rom_view.c")
+target_include_directories(play_counts_test PRIVATE "${FW_ROOT}/main" "${FW_ROOT}/components/common")
+target_compile_definitions(play_counts_test PRIVATE PLAY_COUNTS_FILE="${CMAKE_CURRENT_BINARY_DIR}/play-counts-test.bin")
+target_link_libraries(play_counts_test PRIVATE lvgl_host m)
+add_test(NAME play_counts COMMAND play_counts_test)

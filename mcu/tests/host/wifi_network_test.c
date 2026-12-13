@@ -10,7 +10,10 @@ static WifiCredentials Saved={.SSID="Home",.Password="password123"};
 int64_t esp_timer_get_time(void){return Now;}
 void esp_fill_random(void *B,size_t N){assert(Radio);memset(B,0xAB,N);}
 esp_err_t esp_netif_init(void){return ESP_OK;}
-esp_err_t esp_event_loop_create_default(void){return ESP_OK;}
+static bool Loop;static unsigned LoopStarts;
+esp_err_t esp_event_loop_create_default(void){if(Loop)return ESP_ERR_INVALID_STATE;Loop=true;++LoopStarts;return ESP_OK;}
+/* Deleted only once everything that posts or handles events is gone. */
+esp_err_t esp_event_loop_delete_default(void){assert(Loop&&!Nets&&!Registrations&&!Radio);Loop=false;return ESP_OK;}
 esp_netif_t *esp_netif_create_default_wifi_ap(void){++Nets;return (esp_netif_t *)1;}
 esp_netif_t *esp_netif_create_default_wifi_sta(void){++Nets;return (esp_netif_t *)2;}
 void esp_netif_destroy_default_wifi(esp_netif_t *N){assert(Nets>0);--Nets;}
@@ -42,7 +45,7 @@ esp_err_t esp_wifi_scan_get_ap_records(uint16_t *N,wifi_ap_record_t *R){
  R[4]=(wifi_ap_record_t){.ssid="WPA3 only",.rssi=-80,.authmode=WIFI_AUTH_WPA3_PSK};return ESP_OK;
 }
 static void Connected(void){ip_event_got_ip_t E={.ip_info.ip.addr=0xc0a80122};OnEvent(NULL,IP_EVENT,IP_EVENT_STA_GOT_IP,&E);}
-static void Clean(void){WifiNetwork_Stop();assert(!Nets&&!Registrations&&!Radio);}
+static void Clean(void){WifiNetwork_Stop();assert(!Nets&&!Registrations&&!Radio&&!Loop);}
 int main(void){
  WifiNetworkStatus S;
  assert(WifiNetwork_Start(false)==ESP_OK);WifiNetwork_GetStatus(&S);assert(!S.Hotspot&&!S.Configured&&!S.Connected && Mode==WIFI_MODE_STA && Nets==1);assert(!Connects);
@@ -68,6 +71,9 @@ int main(void){
  WifiNetwork_GetStatus(&S);assert(!S.Hotspot&&!S.Connected);Clean();
  assert(WifiNetwork_Start(false)==ESP_OK);WifiNetwork_GetStatus(&S);assert(!S.Hotspot&&S.Configured && Nets==1);
  assert(WifiNetwork_Forget()==ESP_OK);assert(WifiNetwork_Poll()==ESP_OK);WifiNetwork_GetStatus(&S);assert(!S.Configured&&!S.Hotspot&&!HasSaved);Clean();
- FailInit=true;assert(WifiNetwork_Start(false)==ESP_ERR_NO_MEM);assert(!Nets&&!Registrations&&!Radio);
+ FailInit=true;assert(WifiNetwork_Start(false)==ESP_ERR_NO_MEM);assert(!Nets&&!Registrations&&!Radio&&!Loop);
+ /* A fresh event loop each time; one created elsewhere is used but left alone. */
+ assert(LoopStarts==3);FailInit=false;Loop=true;assert(WifiNetwork_Start(false)==ESP_OK);WifiNetwork_Stop();assert(Loop&&LoopStarts==3);
+ Loop=false;assert(WifiNetwork_Start(false)==ESP_OK&&LoopStarts==4);Clean();Clean();
  puts("PASS: station-only setup, router join, scan, disconnect/retry, saved network, forget, startup cleanup");
 }

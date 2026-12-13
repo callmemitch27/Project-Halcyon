@@ -1,6 +1,6 @@
-# Magic Trick FPGA cores (four systems, MB1)
+# Halcyon FPGA cores (four systems, MB1)
 
-Magic Trick ships three FPGA images that share the Chromatic's 4 MiB FPGA configuration flash. The MCU switches between them when you open a game for another system.
+Halcyon (like Magic Trick before it) ships three FPGA images that share the Chromatic's 4 MiB FPGA configuration flash. The MCU switches between them when you open a game for another system.
 
 | Flash offset | Core | Directory | Boots next |
 |---|---|---|---|
@@ -24,6 +24,7 @@ Each core directory contains only the files that differ from the shared upstream
 - Holds only the files it changes: `src/rtl/EMU/CORE/{gb.v,video.v,gbc_snd.vhd}`, `src/rtl/EMU/emu_system_top.v`, `src/Gameboy_MiSTer/rtl/{hdma.v,timer.v,reg_savestates.vhd}` and `savestate/rtl/snapshot_control.sv`. Its `sources.tcl` and `build.tcl` take everything else from `../gb-gbc` and `../../esp32t` by relative path, so the default `gb-gbc` build and the shared files are unchanged.
 - Builds `halcyon-gb-gbc-next.fs` for slot `0x000000` (same next-boot address as `gb-gbc`). It replaces the stock GB/GBC core only when chosen in the installer.
 - Save states: `snapshot_control` reports a state layout (`LAYOUT`, set in `emu_system_top.v`, this core 3) in native status bits 11..8; the stock core reports 0. The MCU writes the layout into the state file header and refuses a state from the other core, so states never cross between them. Bump `LAYOUT` whenever saved core state changes.
+- Same features as `gb-gbc`: a change to `gb-gbc` in a file this core keeps its own copy of must be ported here too. 2X SPEED is ported into its `emu_system_top.v`; the CPU fix for 2X (`T80.vhd`), the frame retimer and `top.v` (Color Temp) are shared with `gb-gbc`, so it gets them without a copy.
 
 **`game-gear/`**
 - `gg_system.v` and `generated/video.v`: Verilog netlists generated from the SMS_MiSTer VHDL in `vendor/SMS_MiSTer/rtl` by `generate/build_sim.py`, using GHDL with the adapters in `generate/rtl`. The Game Gear cheat hook was then added by `generate/integrate_gg_cheats.py`, and the PSG clock and cartridge RAM size were changed by hand as recorded in `generate/psg-clock-and-cart-ram.patch`. Source-location comments in the netlists point at the corresponding VHDL file; line numbers refer to GHDL's preprocessed copies.

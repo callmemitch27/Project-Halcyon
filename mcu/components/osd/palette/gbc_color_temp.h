@@ -6,9 +6,7 @@
 
 typedef uint8_t GBCColorTempLevel_t;
 
-OSD_Result_t GBCColorTemp_Draw(void* arg);
 OSD_Result_t GBCColorTemp_OnButton(const Button_t Button, const ButtonState_t State, void* arg);
-OSD_Result_t GBCColorTemp_OnTransition(void* arg);
 
 GBCColorTempLevel_t GBCColorTemp_GetLevel(void);
 void GBCColorTemp_RegisterOnUpdateCb(fnOnUpdateCb_t fnOnUpdate);

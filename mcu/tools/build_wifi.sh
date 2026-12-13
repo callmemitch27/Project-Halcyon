@@ -10,6 +10,9 @@ esac
 idf.py -C "$project_dir" -B "$project_dir/build-wifi" \
   -D SDKCONFIG="$project_dir/sdkconfig.wifi" \
   -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.wifi.defaults' build size
+version="$(sed -n 's/^CONFIG_APP_PROJECT_VER="\(.*\)"$/\1/p' "$project_dir/sdkconfig.wifi")"
+cp "$project_dir/build-wifi/mcu_fw.bin" "$project_dir/build-wifi/$version-mcu.bin"
+echo "Firmware: $project_dir/build-wifi/$version-mcu.bin"
 if [[ "$(uname -s)" == Darwin ]]; then
   export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 fi

@@ -1,4 +1,5 @@
 #include "native_state_control.h"
+#include "fast_forward_ui.h"
 #include "wifi_files.h"
 #include <stdio.h>
 
@@ -48,6 +49,7 @@
 #include "lynx_stretch.h"
 #include "startup_mode.h"
 #include "game_list_mode.h"
+#include "menu_theme_ctl.h"
 #include "custom_palettes.h"
 #include "mutex.h"
 #include "sd_card.h"
@@ -57,6 +59,7 @@
 #include "pwrmgr.h"
 #include "rom_browser.h"
 #include "rom_browser_worker.h"
+#include "speed_memory.h"
 #include "virtual_cart.h"
 #include "diag_log.h"
 #include "boot_resume.h"
@@ -230,6 +233,7 @@ static void persist_storage_init(void)
         [kSettingKey_LynxStretch]      = LynxStretch_ApplySetting,
         [kSettingKey_StartUp]          = StartUp_ApplySetting,
         [kSettingKey_GameList]         = GameList_ApplySetting,
+        [kSettingKey_MenuTheme]        = MenuThemeCtl_ApplySetting,
         [kSettingKey_DPadCtl]          = DPadCtl_ApplySetting,
         [kSettingKey_LowBattIconCtl]   = LowBattIconCtl_ApplySetting,
         [kSettingKey_PaletteStyleID]   = Style_ApplySetting,
@@ -311,6 +315,22 @@ static uint8_t *LoadCardArt(const char *pRom)
     for (unsigned I = 0; I < PREVIEW_BYTES; I += 2)
         if (pArt[I] == 0x1f && pArt[I + 1] == 0xf8) pArt[I] = 0x1e;
     return pArt;
+}
+
+/* Halcyon fast forward: the GB/GBC core reads UART 0x14; other cores ignore it. */
+static bool FastForwardOnGbCore(void) { return CoreSwitch_IsCore(kCoreSystem_GB); }
+static void FastForwardToFpga(bool On)
+{
+    const esp_err_t Result = FPGA_Tx_Turbo(On);
+    printf("FAST_FORWARD %s result=%s\n", On ? "on" : "off", esp_err_to_name(Result));
+}
+/* UI task: the quick menu's Always, for the running game. */
+static bool KeepSpeed(bool Always)
+{
+    char Path[LAST_GAME_PATH_SIZE];
+    const esp_err_t Result = VirtualCart_ActiveRomPath(Path, sizeof(Path)) ? SpeedMemory_Keep(Path, Always) : ESP_ERR_INVALID_STATE;
+    if (Result != ESP_OK) printf("SPEED keep_error=%s\n", esp_err_to_name(Result));
+    return Result == ESP_OK;
 }
 
 void app_main(void)
@@ -493,6 +513,7 @@ void app_main(void)
     ESP_ERROR_CHECK(CartStore_RegisterConsoleCommands());
     ESP_ERROR_CHECK(VirtualCart_RegisterConsoleCommands());
     ESP_ERROR_CHECK(NativeStateControl_Init());
+    FastForwardUI_Register(FastForwardOnGbCore, FastForwardToFpga, KeepSpeed);
     ESP_ERROR_CHECK(PCBackup_RegisterConsoleCommand());
     ESP_ERROR_CHECK(PCConnect_RegisterConsoleCommands());
     DiagLog_RegisterConsoleCommand();
