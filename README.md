@@ -53,7 +53,7 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 - **Fast forward (2×)** for Game Boy and Game Boy Color games from the SD card: **2× speed** in the quick menu steps through Off, On (until you quit the game) and Always (remembered for that game), or hold Menu+B to speed through waits (game buttons are blocked while Menu is held). Since 0.3.0 it also works in Game Boy Color games that use double speed. Tested on hardware.
 
 **Screen**
-- **Colour temperature in every game, with night levels:** Settings → Colours & theme → Colour temperature. Classic 1 to 5 warms the whites, as before; the night levels, 5500K down to 2700K, warm the whole picture like a night light and leave black black. Works on every core: Game Boy (original games too, ported from Shiny Relay 18.33), Game Boy Color, Game Gear, NES and Atari Lynx.
+- **Colour temperature in every game, with night levels:** Settings → Colours & theme → Colour temperature. Classic 1 to 5 warms the whites, as before; the night levels, 5500K down to 2700K, warm the whole picture like a night light and leave black black. Works on every core: Game Boy (original games too, ported from Shiny Relay 18.33), Game Boy Color, Game Gear, NES and Atari Lynx. The menu warms with it, so it matches the game behind it; the boot intro stays as it is.
 
 **Build and install**
 - Builds with ESP-IDF v5.3 and carries its own version (`halcyon-1.0.0`, shown in Settings → About).
