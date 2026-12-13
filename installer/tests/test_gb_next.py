@@ -14,12 +14,17 @@ UPDATE = dict(layout='three-systems', app='1.0.0-beta', running=core.TARGET)
 
 
 class Bundling(unittest.TestCase):
-    def test_not_bundled_yet(self):
-        self.assertIsNone(core.OPTIONAL_IMAGES['fpga_gb_next'][1])
-        self.assertFalse(core.bundled('fpga_gb_next'))
-        self.assertEqual(core.gb_core_key(False), 'fpga_gb')
-        with self.assertRaises(ValueError):
-            core.gb_core_key(True)
+    def test_bundled_in_this_release(self):
+        self.assertIsNotNone(core.OPTIONAL_IMAGES['fpga_gb_next'][1])
+        self.assertTrue(core.bundled('fpga_gb_next'))
+        self.assertEqual(core.gb_core_key(True), 'fpga_gb_next')
+
+    def test_without_a_digest_it_is_never_offered(self):
+        with patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (NEXT_NAME, None)}):
+            self.assertFalse(core.bundled('fpga_gb_next'))
+            self.assertEqual(core.gb_core_key(False), 'fpga_gb')
+            with self.assertRaises(ValueError):
+                core.gb_core_key(True)
 
     def test_optional_images_are_not_required(self):
         self.assertNotIn('fpga_gb_next', core.IMAGES)
@@ -93,7 +98,8 @@ class Flows(unittest.TestCase):
         self.assertEqual(self.records, [OTHERS, ts.BOTH_CORES])
 
     def test_unbundled_next_writes_nothing(self):
-        with patch.object(core, 'install', functools.partial(core.install, gb_next=True)):
+        with patch.object(core, 'install', functools.partial(core.install, gb_next=True)), \
+                patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (NEXT_NAME, None)}):
             events, writes, error, stage = self.perform(**UPDATE)
         self.assertIsInstance(error, ValueError)
         self.assertEqual(writes, [])
@@ -102,3 +108,39 @@ class Flows(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class AppButton(unittest.TestCase):
+    """The Game Boy core card's buttons run the normal install with the chosen core."""
+    def begin(self, gb_next):
+        import app
+        calls, works = [], []
+        fake = type('Fake', (), {})()
+        fake.busy, fake.consent, fake.ports = False, True, ['COM9']
+        fake.log = lambda *a: None
+        fake.run = lambda operation, work, folder: works.append((operation, work))
+        with patch.object(app, 'ask_directory', return_value=tempfile.gettempdir()), \
+                patch.object(app.core, 'cloud_service', return_value=None), \
+                patch('app.messagebox', create=True) as box, \
+                patch.object(app.core, 'install', side_effect=lambda *a, **k: calls.append(k)):
+            box.askyesno.return_value = True
+            asked = box.askyesno
+            app.App.begin(fake, 'install', gb_next=gb_next)
+            operation, work = works[0]
+            work()
+        return operation, calls[0], asked.call_args[0][1]
+
+    def test_experimental_installs_the_next_core(self):
+        operation, kwargs, question = self.begin(True)
+        self.assertEqual((operation, kwargs), ('install', {'gb_next': True}))
+        self.assertIn('experimental Game Boy core', question)
+
+    def test_standard_switches_back(self):
+        operation, kwargs, question = self.begin(False)
+        self.assertEqual((operation, kwargs), ('install', {}))
+        self.assertIn('standard Game Boy core', question)
+
+    def test_install_button_is_unchanged(self):
+        operation, kwargs, question = self.begin(None)
+        self.assertEqual(kwargs, {})
+        self.assertTrue(question.startswith('Install '))
