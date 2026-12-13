@@ -8,6 +8,10 @@ Project Halcyon plays your own Game Boy, Game Boy Color, NES, Game Gear, Master 
 
 Windows, Mac (Apple Silicon and Intel) and Linux. Then follow [Install](#install).
 
+![Demo of Halcyon 1.0.0: the seven systems, a folder of 603 games, search, the quick menu, 2× speed, save states, resuming a game and the seven themes](docs/images/demo/halcyon-demo.gif)
+
+*Menus drawn by the 1.0.0 firmware's own code on a computer, not filmed on a Chromatic. The games and covers are made up, loading is shortened and 2× speed is simulated.*
+
 ## The menu
 
 ![Six screens of the Halcyon menu: Home with the last game's cover, a game folder, the quick menu over a paused game, Favourites, Load state and Settings](docs/images/menu/screens.png)
