@@ -2,6 +2,10 @@
 
 Every change against the base, newest first. Base: Magic Trick `2ab9774c6d631f43ab5c763e54584b68abb9746b` (2026-12-05), itself based on ChroMagic and ModRetro's Chromatic MCU and FPGA releases. Upstream source pins are in `SOURCE_SNAPSHOT.json`.
 
+## 2026-12-14
+
+- **Installer: the firmware ID it expects now follows the release version (installer).** After installing, the installer checks the "chromatic" value the firmware reports (`CONFIG_CHROMATIC_FW_ID_STR`). It was written out as `Halcyon 1.0.0 (ChroMagic)`, so any other release or test build (such as `halcyon-1.2.0-test.1`) would install and then fail the check unless that line was edited by hand. `TARGET` in `installer/core.py` now builds it from `RELEASE`: "Halcyon " + the version + " (ChroMagic)", which gives the same value as before for 1.0.0. It refuses to load if the value goes over the 32 characters ChroMagician accepts. New tests in `installer/tests/test_halcyon_mcu.py` check that it follows `RELEASE` and that `mcu/sdkconfig.wifi.defaults` reports the same version and ID, so the two cannot drift apart; the comment there now gives the form to use.
+
 ## 2026-12-13
 
 - **Version 1.0.0.** New: the full-screen menu (Home, quick menu, Games, Favourites and Settings), 2× speed remembered per game, auto save in the Save state and Load state menus, and quitting a game on the first try. The MCU firmware is `halcyon-1.0.0`, built with ESP-IDF v5.3 as `installer/firmware/halcyon-1.0.0-mcu.bin` and pinned in `installer/core.py`. After the last build used on a Chromatic (`halcyon-1.0.0-test.3`), only menu text, the version and a memory log line changed. FPGA cores unchanged from 0.3.0.
