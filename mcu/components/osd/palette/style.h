@@ -32,10 +32,9 @@ enum {
 enum { kStyle_MaxPalettes = kNumPalettes + 16 };
 unsigned Style_Count(void);
 
-OSD_Result_t Style_Draw(void* arg);
 void Style_Update(const StyleID_t NewID);
-OSD_Result_t Style_OnButton(const Button_t Button, const ButtonState_t State, void* arg);
-OSD_Result_t Style_OnTransition(void* arg);
+/* Keeps the palette in use for the next power-on. */
+void Style_Save(void);
 StyleID_t Style_GetCurrID(void);
 OSD_Result_t Style_ApplySetting(const SettingValue_t* pValue);
 void Style_RegisterOnUpdateCb(fnOnUpdateCb_t fnOnUpdate);

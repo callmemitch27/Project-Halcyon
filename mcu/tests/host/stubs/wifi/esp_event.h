@@ -10,6 +10,7 @@ typedef void *esp_event_handler_instance_t;
 #define IP_EVENT_STA_GOT_IP 2
 #define IP_EVENT_STA_LOST_IP 3
 esp_err_t esp_event_loop_create_default(void);
+esp_err_t esp_event_loop_delete_default(void);
 esp_err_t esp_event_handler_instance_register(esp_event_base_t,int32_t,void (*)(void *,esp_event_base_t,int32_t,void *),void *,esp_event_handler_instance_t *);
 esp_err_t esp_event_handler_instance_unregister(esp_event_base_t,int32_t,esp_event_handler_instance_t);
 

@@ -81,6 +81,16 @@ void Button_UpdateRouted(uint16_t NewButtons, uint16_t RoutedButtons)
             {
                 _Ctx[b].State = kButtonState_None;
             }
+            else if (!PrevState && CurrState &&
+                     (mask & (kButtonBits_Left | kButtonBits_Right)) &&
+                     ((NewButtons | _PrevButtons) & (kButtonBits_Up | kButtonBits_Down)))
+            {
+                /* Halcyon: a thumb rolling on the D-pad while pressing Up or
+                 * Down also closes Left or Right. Up/Down held now or at the
+                 * last update makes that horizontal edge a stray: drop it, so
+                 * menus don't switch tab or jump a letter mid-scroll. */
+                _Ctx[b].State = kButtonState_None;
+            }
             else if (!PrevState && CurrState)
             {
                 // Button was not pressed, now pressed

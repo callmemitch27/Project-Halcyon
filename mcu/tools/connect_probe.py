@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Talk to a Chromatic the way the web ChroMagician does (connect.js of
-ChroMagic 2), to test Magic Trick's side of the "connect" protocol.
+ChroMagic 2), to test Halcyon's side of the "connect" protocol.
 
   connect_probe.py PORT status|info|wifi
   connect_probe.py PORT ls PATH

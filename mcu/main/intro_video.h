@@ -1,5 +1,5 @@
 #pragma once
-/* Built-in power-on intro (tools/intro/encode_intro.py). 160x144 RGB565
+/* Built-in power-on intro (tools/intro/make_hud_intro.py). 160x144 RGB565
  * frames, delta + run-length coded against one global palette. */
 #include <stdbool.h>
 #include <stddef.h>

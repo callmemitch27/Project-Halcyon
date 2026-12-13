@@ -48,7 +48,9 @@ add_file -type verilog "../../esp32t/src/rtl/USB/USBUVCUART/sync_fifo/sync_tx_pk
 
 add_file -type verilog "../../esp32t/src/gowin_pll_preevt/gowin_pll.v"
 add_file -type verilog "src/top.v"
-set_option -place_option 3
+# Placement 2: with option 1 the Color Temp change (#8) left pclk 0.8 MHz short
+# (32.79 MHz against 33.55); option 2 meets timing on every clock, option 0 does not route.
+set_option -place_option 2
 set_option -opt_goal area
 set_option -enable_dsrm 1
 set_option -map_option 2

@@ -8,6 +8,8 @@
 esp_err_t VirtualCart_Start(const char *pPath);
 esp_err_t VirtualCart_Stop(void);
 bool VirtualCart_IsActive(void);
+/* Halcyon: the running SD game's ROM path (false when no SD game runs). */
+bool VirtualCart_ActiveRomPath(char *pPath, size_t Size);
 bool VirtualCart_IsBusy(void);
 
 esp_err_t VirtualCart_RegisterConsoleCommands(void);

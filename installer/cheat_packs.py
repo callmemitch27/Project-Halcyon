@@ -166,7 +166,7 @@ def get_cheats(target, replace=False, log=print, packer=None):
             failed.append(path); log('Couldn\'t add cheats for %s: %s' % (path, exc))
         library.progress(i + 1, len(todo), 'games')
     if written:
-        summary = 'Added cheats for %s (%s in all). On the Chromatic, press SELECT on a game to pick them.' % (
+        summary = 'Added cheats for %s (%s in all). On the Chromatic, press Select on a game to pick them.' % (
             library.plural(written, 'game'), library.plural(total, 'cheat'))
     else:
         summary = 'No cheats were added.'

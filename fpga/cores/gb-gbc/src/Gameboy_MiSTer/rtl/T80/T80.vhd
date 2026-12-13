@@ -738,7 +738,10 @@ begin
 					end if;
 				end if;
 
-				if ADDSPdd = '1' and TState = 2 then
+				-- Halcyon: only on the T2 clock that ends the wait. A wait state
+				-- (virtual cart cache lookup, every access in double speed fast
+				-- forward) holds TState at 2, and SP must not be added twice.
+				if ADDSPdd = '1' and TState = 2 and Wait_n = '1' then
 				   TmpAddr<=std_logic_vector(SP);
 					SP <= unsigned(signed(SP)+signed(Save_Mux));
 				end if;

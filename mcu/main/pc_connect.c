@@ -82,7 +82,7 @@ static const char *VersionString(void)
     if (Version[0] == '\0')
     {
         const esp_app_desc_t *pDesc = esp_app_get_description();
-        snprintf(Version, sizeof(Version), "MagicTrick-%s", pDesc->version);
+        snprintf(Version, sizeof(Version), "%s", pDesc->version);
         for (char *p = Version; *p; ++p) if (*p == ' ') *p = '-';
     }
     return Version;
@@ -477,7 +477,7 @@ static int ConnectCommand(int argc, char **argv)
         return Finish(ESP_OK, NULL);
     }
     if (strcmp(pSub, "writerom") == 0)
-        return Finish(ESP_ERR_NOT_SUPPORTED, "Writing homebrew is not available in Magic Trick yet");
+        return Finish(ESP_ERR_NOT_SUPPORTED, "Writing homebrew is not available in Halcyon yet");
     /* Nothing touches the card while USB TRANSFERS is on. */
     if (strcmp(pSub, "sdhold") == 0) return Finish(ESP_OK, NULL);
     /* "resync" lands here on purpose: the page expects UNKNOWN COMMAND. */
@@ -505,7 +505,7 @@ static int WifiCommand(int argc, char **argv)
     {
         WifiCredentials Saved = {0};
         const bool Have = WifiCredentials_Read(&Saved) == ESP_OK && WifiCredentials_Valid(&Saved);
-        /* Magic Trick turns Wi-Fi on only on its Wi-Fi transfer screen. */
+        /* Halcyon turns Wi-Fi on only on its Wi-Fi transfer screen. */
         printf("> wifi setting=off state=off ssid=%s ip=- rssi=0\n", Have ? Saved.SSID : "-");
         return Reply(true, NULL);
     }
@@ -520,7 +520,7 @@ static int WifiCommand(int argc, char **argv)
     }
     if (argc == 2 && strcmp(argv[1], "off") == 0) return Reply(true, NULL);
     if (argc == 2 && strcmp(argv[1], "on") == 0)
-        return Reply(false, "error=Magic Trick turns Wi-Fi on from its Wi-Fi transfer screen; the network is saved");
+        return Reply(false, "error=Halcyon turns Wi-Fi on from its Wi-Fi transfer screen; the network is saved");
     return Reply(false, "error=unsupported");
 #else
     (void)argc; (void)argv;
@@ -531,8 +531,8 @@ static int WifiCommand(int argc, char **argv)
 static int UnsupportedCommand(int argc, char **argv)
 {
     (void)argc;
-    if (strcmp(argv[0], "tabs") == 0) return Reply(false, "error=Magic Trick has its own menu");
-    return Reply(false, "error=RetroAchievements is not supported by Magic Trick");
+    if (strcmp(argv[0], "tabs") == 0) return Reply(false, "error=Halcyon has its own menu");
+    return Reply(false, "error=RetroAchievements is not supported by Halcyon");
 }
 
 esp_err_t PCConnect_RegisterConsoleCommands(void)

@@ -1,7 +1,6 @@
 #include "osd.h"
 
 #include "button.h"
-#include "color.h"
 #include "dlist.h"
 #include "osd_shared.h"
 
@@ -14,6 +13,7 @@
 typedef struct OSD {
     sys_dlist_t WidgetList;
     bool IsVisible;
+    unsigned Openings;
 } OSD_t;
 
 static const char* TAG = "OSD";
@@ -24,8 +24,6 @@ OSD_Result_t OSD_Initialize(void)
     memset(&OSD, 0x0, sizeof(OSD));
 
     sys_dlist_init(&OSD.WidgetList);
-
-    OSD_Common_Init();
 
     return kOSD_Result_Ok;
 }
@@ -125,5 +123,11 @@ bool OSD_IsVisible(void)
 
 void OSD_SetVisiblityState(const bool IsVisible)
 {
+    if (IsVisible && !OSD.IsVisible) ++OSD.Openings;
     OSD.IsVisible = IsVisible;
+}
+
+unsigned OSD_Openings(void)
+{
+    return OSD.Openings;
 }
