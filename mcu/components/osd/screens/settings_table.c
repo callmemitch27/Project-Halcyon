@@ -44,7 +44,8 @@ CHOICE(LowBattIconCtl, LowBattIconCtl_GetState(), "Always", "Blink", "Hide")
 CHOICE(SilentMode, SilentMode_GetState(), "Off", "On")
 CHOICE(DPadCtl, DPadCtl_GetState(), "Allow", "Ignore")
 CHOICE(MenuThemeCtl, MenuTheme_Get(), "Classic", "Soft Tabs", "Kingfisher", "Mono", "Amber", "Pocket LCD", "Grape")
-CHOICE(GBCColorTemp, GBCColorTemp_GetLevel(), "Neutral", "Warm 1", "Warm 2", "Warm 3", "Warm 4", "Warm 5")
+CHOICE(GBCColorTemp, GBCColorTemp_GetLevel(), "Neutral", "Classic 1", "Classic 2", "Classic 3", "Classic 4", "Classic 5",
+       "5500K", "5000K", "4500K", "4000K", "3500K", "3000K", "2700K")
 CHOICE(GameList, GameList_IsListOnly(), "Covers", "List only")
 CHOICE(StartUp, StartUp_GetMode(), "Last game", "Home")
 CHOICE(PCBackupMode, PCBackupMode_GetState(), "Off", "On")
@@ -63,7 +64,6 @@ static unsigned BrightnessLevel(unsigned *Max)
 }
 static const char *BrightnessBlocked(void) { return Brightness_IsOverridden() ? "Power save mode is on.\nReplace the batteries." : NULL; }
 static const char *PaletteBlocked(void) { return Style_IsGBCMode() ? "Only for Game Boy games." : NULL; }
-static const char *TemperatureBlocked(void) { return Style_IsGBCMode() ? NULL : "Not for Game Boy games."; }
 
 static bool ShortcutsOn(void)
 {
@@ -93,7 +93,8 @@ static const SettingItem_t Controls[] = {
 static const SettingItem_t Colours[] = {
     {"Menu theme", "Colours of the menu.", MenuThemeCtl_Value, MenuThemeCtl_Step},
     {"Game Boy palette", "Colours for Game Boy games.", PaletteUI_CurrentName, .Blocked = PaletteBlocked, .Opens = &PaletteUI},
-    {"Colour temperature", "Makes colour games warmer.", GBCColorTemp_Value, GBCColorTemp_Step, .Blocked = TemperatureBlocked},
+    /* Every game: the GB/GBC core warms Game Boy games too (Shiny Relay FPGA 18.33). */
+    {"Colour temperature", "Classic 1 to 5, or a night\nlight from 5500K to 2700K.", GBCColorTemp_Value, GBCColorTemp_Step},
 };
 static const SettingItem_t Library[] = {
     {"Game list", "Show covers, or just names.", GameList_Value, GameList_Step},

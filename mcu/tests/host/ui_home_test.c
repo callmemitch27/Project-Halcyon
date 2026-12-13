@@ -39,9 +39,13 @@ static bool LastGame(char *Title, size_t Size, bool *Running, bool *Auto)
 static bool LastGameArt(char *Path, size_t Size, RomPlatform_t *P) { *P = Platform; snprintf(Path, Size, "/art/%s.cma", LastTitle); return HasArt; }
 static bool IsPlaying(void) { return Playing; }
 static bool IsCartPlaying(void) { return CartPlaying; }
+static bool CartWaits;
+static bool IsCartWaiting(void) { return CartWaits; }
+static bool CartTitle(char *Title, size_t Size) { snprintf(Title, Size, "Tetris"); return true; }
 static unsigned Resumes;
 static void Resume(void) { ++Resumes; }
-static const RomBrowserDataSource_t Source = {.Resume = Resume, .LastGame = LastGame, .LastGameArt = LastGameArt, .Running = IsPlaying, .CartridgePlaying = IsCartPlaying};
+static const RomBrowserDataSource_t Source = {.Resume = Resume, .LastGame = LastGame, .LastGameArt = LastGameArt, .Running = IsPlaying, .CartridgePlaying = IsCartPlaying,
+    .CartridgeWaiting = IsCartWaiting, .CartridgeTitle = CartTitle};
 
 static char Asked[320];
 static unsigned Requests, Cancels;
@@ -181,6 +185,28 @@ static void TestCartridge(void)
     Playing = false; Tick(); assert(Here() == &HomeUI && !HomeUI_GameRunning());
 }
 
+/* Power-on with Start-up Home and a cartridge in: Home, Continue is the last game
+ * played, and the cartridge is a row by its title. Once played, its own menu. */
+static void TestCartridgeAtPowerOn(void)
+{
+    CartPlaying = CartWaits = true; Resumes = 0; Continue = -1; Reopen();
+    assert(Here() == &HomeUI && CardSelected() && HomeUI_GameRunning());
+    MUST_SHOW("Continue\nCastle Quest\nGame Boy\n  Play cartridge  Tetris\n  Games"); Picture("home-cartridge");
+    Press(kButton_A); assert(Continue == 0 && Here() == &Loading && !Resumes);
+    Continue = -1; Reopen(); Press(kButton_Down); Picture("home-cartridge-row");
+    assert(HostPixel(5, 80) == Bar()); Press(kButton_A); assert(Resumes == 1 && Continue == -1);
+    /* The other rows keep their places below it, and the list wraps over four. */
+    Reopen(); Press(kButton_Down); Press(kButton_Down); Press(kButton_A); assert(Here() == &Games);
+    Reopen(); Press(kButton_Up); Press(kButton_A); assert(Here() == &Settings);
+    Reopen(); Press(kButton_Up); Press(kButton_Up); Press(kButton_A); assert(Here() == &Favourites);
+    /* No last game: the row is first and selected. */
+    HasLast = false; Resumes = 0; Reopen(); assert(Here() == &HomeUI && HostPixel(5, 22) == Bar());
+    Press(kButton_A); assert(Resumes == 1 && Continue == -1); HasLast = true;
+    /* Played: the cartridge's menu, Resume first. */
+    CartWaits = false; Reopen(); assert(Here() == &CartridgeUI);
+    CartPlaying = false; Reopen(); assert(Here() == &HomeUI); MUST_SHOW("Game Boy\n  Games");
+}
+
 int main(void)
 {
     Screen = HostScreen();
@@ -196,11 +222,13 @@ int main(void)
     TestCover();
     TestNoLastGame();
     TestCartridge();
+    TestCartridgeAtPowerOn();
     for (unsigned T = 0; T < kNumMenuThemes; ++T) {
         MenuTheme_Set((MenuTheme_t)T);
         HasAuto = true; Reopen(); assert(CardSelected()); Picture("home");
         Press(kButton_Down); Picture("home-games");
-        CartPlaying = true; Reopen(); Picture("cartridge"); CartPlaying = false;
+        CartPlaying = true; Reopen(); Picture("cartridge");
+        CartWaits = true; Reopen(); Picture("home-cartridge"); CartWaits = CartPlaying = false;
     }
     puts("ui home: ok");
     return 0;

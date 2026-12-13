@@ -61,6 +61,10 @@ typedef struct RomBrowserDataSource {
     bool (*LastGameArt)(char *Path, size_t Size, RomPlatform_t *Platform);
     bool (*Running)(void);
     bool (*CartridgePlaying)(void);
+    /* Halcyon (optional): the cartridge only runs under the menu opened at
+     * power-on, not played yet (Home then offers it as a row), and its title. */
+    bool (*CartridgeWaiting)(void);
+    bool (*CartridgeTitle)(char *Title, size_t Size);
     /* Halcyon: a big folder listed from its index keeps only the names near the
      * selection (all optional, together). NameAt is NULL for a game whose name
      * is not read yet. NamesWanted, TakeNames and JumpLetter run on the UI task
