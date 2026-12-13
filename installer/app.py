@@ -35,9 +35,9 @@ if tk:
     messagebox, filedialog = Modal(messagebox), Modal(filedialog)
 
 APP_NAME = 'Project Halcyon Installer'
-# The one place the version lives. It matches the MCU image version halcyon-1.0.0 (mcu/sdkconfig.wifi.defaults).
-# core.RELEASE is the MCU image it installs (installer/firmware/halcyon-1.0.0-mcu.bin).
-APP_VERSION = '1.0.0'
+# The one place the version lives. It matches the MCU image version halcyon-1.2.0 (mcu/sdkconfig.wifi.defaults).
+# core.RELEASE is the MCU image it installs (installer/firmware/halcyon-1.2.0-mcu.bin).
+APP_VERSION = '1.2.0'
 PRODUCT = 'Project Halcyon ' + APP_VERSION
 DOCS = 'https://github.com/callmemitch27/Project-Halcyon/blob/main/docs/recovery.md'
 ASSETS = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'assets'
@@ -819,6 +819,16 @@ class App:
                                          'minutes.', wrap=620)
         self.tiles['install'] = self.button(buttons, 'Install', lambda: self.begin('install'), 'primary')
         self.tiles['install'].pack(side='right')
+        if core.bundled('fpga_gb_next'):
+            _, buttons, _ = self.action_card(self.screen, 'Game Boy core', 'Switch Game Boy and Game Boy Color games '
+                                             'to the experimental core with MiSTer fixes, or back to the standard '
+                                             'one. In-game saves work on both; save states only load on the core '
+                                             'that made them. Only the Game Boy core is rewritten if the rest is '
+                                             'up to date.', wrap=560)
+            self.tiles['gb_next'] = self.button(buttons, 'Experimental', lambda: self.begin('install', gb_next=True))
+            self.tiles['gb_next'].pack(side='right')
+            self.tiles['gb_standard'] = self.button(buttons, 'Standard', lambda: self.begin('install', gb_next=False))
+            self.tiles['gb_standard'].pack(side='right', padx=(0, 8))
         self.tiles.update(self.column_cards(self.screen, [
             ('uninstall', 'Uninstall', 'Puts back the firmware you had before your first install. ModRetro\'s '
              'updater can then take you to stock.', 'Uninstall', lambda: self.begin('uninstall')),
@@ -1209,8 +1219,9 @@ class App:
         else:
             role, text = 'flag', 'Plug in and switch on your Chromatic'
         self.set_status(role, text)
-        for key in ('install', 'uninstall'):
-            self.tiles[key].set_enabled(len(ports) == 1)
+        for key in ('install', 'uninstall', 'gb_standard', 'gb_next'):
+            if key in self.tiles:
+                self.tiles[key].set_enabled(len(ports) == 1)
         self.tiles['restore'].set_enabled(len(ports) <= 1)
         if not getattr(self, 'refresh_pending', False):
             self.refresh_pending = True
@@ -1221,7 +1232,8 @@ class App:
         self.refresh_device()
 
     # ---------- starting an operation ----------
-    def begin(self, operation):
+    def begin(self, operation, gb_next=None):
+        """gb_next: None for the Install button; True or False for the Game Boy core card."""
         if self.busy:
             return
         if not self.consent:
@@ -1240,7 +1252,13 @@ class App:
                 'including any saved Wi-Fi password, and would be uploaded there. A folder that stays on this '
                 'computer (or a USB drive) is safer.\n\nUse this folder anyway?')):
             return
-        if operation == 'install':
+        if operation == 'install' and gb_next is not None:
+            core_name = 'the experimental Game Boy core' if gb_next else 'the standard Game Boy core'
+            question = ('Switch to ' + core_name + '?\n\nThe installer backs up your MCU first, then installs '
+                        + PRODUCT + ' with ' + core_name + '. If the rest is already up to date, only the Game Boy '
+                        'core is rewritten. Save states made on the other Game Boy core won\'t load on this one; '
+                        'in-game saves are kept. Keep the Chromatic on and plugged in. Your SD card isn\'t touched.')
+        elif operation == 'install':
             question = ('Install ' + PRODUCT + '?\n\nThe installer backs up your MCU first, then writes the new '
                         'firmware. It takes about 15 minutes. Some steps retry a few times; that\'s normal. Keep '
                         'the Chromatic on and plugged in. Your SD card isn\'t touched.')
@@ -1252,7 +1270,10 @@ class App:
             return
         port = self.ports[0]
         folder = Path(parent) / ('Halcyon-backup-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
-        self.run(operation, lambda: getattr(core, operation)(port, folder, self.log), folder)
+        if operation == 'install' and gb_next:
+            self.run(operation, lambda: core.install(port, folder, self.log, gb_next=True), folder)
+        else:
+            self.run(operation, lambda: getattr(core, operation)(port, folder, self.log), folder)
 
     def begin_restore(self):
         """Recovery: put back the backup made before the first install. Works without
