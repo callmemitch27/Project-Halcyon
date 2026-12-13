@@ -51,7 +51,10 @@ add_file -type verilog "../../esp32t/src/rtl/USB/USBUVCUART/sync_fifo/sync_tx_pk
 
 add_file -type verilog "../../esp32t/src/gowin_pll_preevt/gowin_pll.v"
 add_file -type verilog "../gb-gbc/src/top.v"
-set_option -place_option 1
+# Placement 3 meets timing both on its own (pclk 39.16 MHz against 33.55) and with the night colour
+# temperature levels from #8 in the shared video path (pclk 36.02 MHz). With #8, options 0, 1 and 2
+# leave nets unrouted (option 1 had been used until then).
+set_option -place_option 3
 set_option -opt_goal area
 set_option -enable_dsrm 1
 set_option -map_option 2
