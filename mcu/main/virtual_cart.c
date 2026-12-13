@@ -214,6 +214,9 @@ enum { kStateSlots = 3 };
 static char ActiveStatePath[kStateSlots][kPathSize];
 static uint8_t StateOnSdMask, FpgaStateOwner;
 static bool LastStateSdFailed;
+/* The last load found a Game Boy state from a core with another state layout (the
+ * standard core's state on gb-gbc-next, or the other way round): not damaged. */
+static bool LastStateOtherCore;
 static uint32_t ActiveRtcPersistedState;
 static bool ActiveRtcPersistedValid;
 static bool ActiveRtcSupported;
@@ -2601,6 +2604,17 @@ static void ActiveStateGame(StateFileGame_t *pGame)
     }
 }
 
+/* Game Boy: the running core reports its save-state layout in native status
+ * bits 11..8; the state file header records it so another layout is refused. */
+static esp_err_t ActiveStateLayout(StateFileGame_t *pGame)
+{
+    if (pGame->Engine != kStateEngine_GameBoy) return ESP_OK;
+    uint32_t Status = 0;
+    ESP_RETURN_ON_ERROR(ReadNativeStatus(&Status), TAG, "state layout");
+    pGame->Layout = (uint8_t)((Status >> 8) & 15u);
+    return ESP_OK;
+}
+
 static esp_err_t WaitNativeIdle(uint32_t *pStatus)
 {
     for (unsigned Poll = 0; Poll < 200; ++Poll)
@@ -2620,6 +2634,7 @@ static esp_err_t ExportStateToSd(unsigned Slot)
     if (!pPath[0]) return ESP_ERR_INVALID_STATE;
     StateFileGame_t Game;
     ActiveStateGame(&Game);
+    ESP_RETURN_ON_ERROR(ActiveStateLayout(&Game), TAG, "state layout");
     const uint32_t Length = StateFile_GamePayloadLength(&Game);
     char Temp[kPathSize];
     ESP_RETURN_ON_ERROR(MakeSidecarPath(pPath, ".tmp", Temp), TAG,
@@ -2691,6 +2706,11 @@ static esp_err_t ImportStateFromSd(unsigned Slot)
 
     StateFileGame_t Game;
     ActiveStateGame(&Game);
+    if (ActiveStateLayout(&Game) != ESP_OK)
+    {
+        (void)fclose(pFile);
+        return ESP_FAIL;
+    }
     uint8_t Header[kStateFileHeaderSize];
     uint32_t Length = 0, Expected = 0, Crc = 0;
     esp_err_t Result = ESP_OK;
@@ -2706,6 +2726,7 @@ static esp_err_t ImportStateFromSd(unsigned Slot)
         {
             printf("STATE_FILE_REJECT=%s path=%s\n", StateFile_ResultName(Check),
                    pPath);
+            LastStateOtherCore = Check == kStateFile_BadLayout;
             Result = ESP_ERR_INVALID_VERSION;
         }
     }
@@ -2756,6 +2777,7 @@ static esp_err_t ImportStateFromSd(unsigned Slot)
 }
 
 bool VirtualCart_LastStateSdFailed(void) { return LastStateSdFailed; }
+bool VirtualCart_LastStateOtherCore(void) { return LastStateOtherCore; }
 
 esp_err_t VirtualCart_NativeInfo(bool *Supported,bool *Valid,bool *Uncertain,uint32_t *Session)
 {
@@ -3080,6 +3102,7 @@ cleanup:
 esp_err_t VirtualCart_StateCaptureSlot(bool load,unsigned slot,uint32_t Session)
 {
     FastForwardUI_Hold();
+    LastStateOtherCore=false;
     const esp_err_t result=StateCapture(load,slot,Session);
     FastForwardUI_Release();
     return result;

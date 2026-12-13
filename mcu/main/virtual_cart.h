@@ -18,6 +18,9 @@ esp_err_t VirtualCart_StateCapture(bool load);
 
 /* True when the last successful native save could not be written to the SD card. */
 bool VirtualCart_LastStateSdFailed(void);
+/* After a failed load: the state was saved by the other Game Boy core (its state layout
+ * differs), not damaged. Reset by every VirtualCart_StateCaptureSlot. */
+bool VirtualCart_LastStateOtherCore(void);
 esp_err_t VirtualCart_NativeInfo(bool *Supported, bool *Valid, bool *Uncertain, uint32_t *Session);
 void VirtualCart_RegisterStateWait(void (*Callback)(void));
 
