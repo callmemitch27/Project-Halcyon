@@ -4,7 +4,7 @@ Every change against the base, newest first. Base: Magic Trick `2ab9774c6d631f43
 
 ## 2026-12-14
 
-- **Home with a cartridge left in (MCU).** With Start-up set to Home, a cartridge in the slot no longer takes over the menu at power-on. Home opens as usual: the Continue card is still the last game you played, and a new row, **Play cartridge**, shows the cartridge's game by its header title ("Tetris") and starts it with A. Once the cartridge has been played (that first menu closed, or the row chosen), the menu while it runs is the Cartridge menu as before, with Resume first. Start-up set to Last game still boots an inserted cartridge. The title is read from the header the power-on check already reads (no extra cartridge access). Tests: `ui_home_test` and `boot_resume_test` cover the new row, the title and when the cartridge counts as played.
+- **Home with a cartridge left in (MCU).** With Start-up set to Home, a cartridge in the slot no longer takes over the menu at power-on. Home opens as usual: the Continue card is still the last game you played, and a new row, **Play cartridge**, shows the cartridge's game by its header title ("Tetris") and starts it with A. Once the cartridge has been played (that first menu closed, or the row chosen), the menu while it runs is the Cartridge menu as before, with Resume first. Start-up set to Last game still boots an inserted cartridge. The title is read from the header the power-on check already reads (no extra cartridge access). Tests: `ui_home_test` and `boot_resume_test` cover the new row, the title and when the cartridge counts as played. README: the Start-up line says so.
 
 ## 2026-12-13
 
