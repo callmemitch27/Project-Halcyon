@@ -67,6 +67,30 @@ static bool MagicTrickHeader(const uint8_t *Block)
  * ~10 s idle watchdog releases it if the MCU never does. */
 static bool HeldForIntro;
 static bool PlaysCartridge;
+/* The cartridge's header title, for the menu ("Play cartridge"). */
+static char CartTitle[17];
+/* Start-up Home opened the menu over the cartridge: until that menu closes, the
+ * cartridge only runs under it and has not been played (BootResume_CartridgeWaiting). */
+static enum { kCartWaitNo, kCartWaitArmed, kCartWaitOpen } CartWait;
+static unsigned CartWaitOpening;
+
+/* Header bytes 0x134-0x143 (0x134-0x142 on a Game Boy Color cart), printable
+ * ASCII up to the first zero, in title case ("TETRIS" -> "Tetris"). */
+static void ReadCartTitle(const uint8_t *Block)
+{
+    const unsigned Length = (Block[0x143] & 0x80) ? 15 : 16;
+    unsigned N = 0;
+    bool WordStart = true;
+    for (unsigned I = 0; I < Length && Block[0x134 + I]; ++I) {
+        char C = (char)Block[0x134 + I];
+        if (C < 0x20 || C > 0x7e) break;
+        if (C >= 'A' && C <= 'Z' && !WordStart) C = (char)(C - 'A' + 'a');
+        WordStart = !((C >= 'A' && C <= 'Z') || (C >= 'a' && C <= 'z') || (C >= '0' && C <= '9') || C == '\'');
+        CartTitle[N++] = C;
+    }
+    while (N && CartTitle[N - 1] == ' ') --N;
+    CartTitle[N] = '\0';
+}
 
 static esp_err_t CheckPhysicalHeader(bool *Present, bool *pMagicTrick, bool HoldCartridge)
 {
@@ -95,6 +119,7 @@ static esp_err_t CheckPhysicalHeader(bool *Present, bool *pMagicTrick, bool Hold
             else *Present = false;
         }
     }
+    if (Result == ESP_OK && *Present) ReadCartTitle(Block);
     /* Release the physical bus even if an enter/read reply timed out. No mapper,
      * RAM, or flash writes are performed by this probe. A plain cartridge that
      * read cleanly may stay held for the intro. */
@@ -164,6 +189,26 @@ bool BootResume_CartridgePlaying(void)
 }
 
 void BootResume_GameStarted(void) { PlaysCartridge = false; }
+
+bool BootResume_CartridgeTitle(char *Title, size_t Size)
+{
+    if (!Title || !Size) return false;
+    snprintf(Title, Size, "%s", CartTitle);
+    return Title[0] != '\0';
+}
+
+bool BootResume_CartridgeWaiting(void)
+{
+    if (CartWait == kCartWaitNo) return false;
+    if (!BootResume_CartridgePlaying()) { CartWait = kCartWaitNo; return false; }
+    if (!OSD_IsVisible()) {
+        if (CartWait == kCartWaitOpen) CartWait = kCartWaitNo;   /* closed: now it is played */
+        return false;
+    }
+    if (CartWait == kCartWaitArmed) { CartWait = kCartWaitOpen; CartWaitOpening = OSD_Openings(); }
+    else if (OSD_Openings() != CartWaitOpening) { CartWait = kCartWaitNo; return false; }
+    return true;
+}
 
 bool BootResume_TakeHeldCartridge(void)
 {
@@ -458,6 +503,7 @@ void BootResume_Run(const BootResumeCartridge_t *Cartridge)
     goto Done;
 Fallback:
     BootResume_ReleaseCartridge();
+    if (PlaysCartridge) CartWait = kCartWaitArmed;
     if (!EndCard(false)) OpenMenu();
 Done:
     (void)EndCard(true);

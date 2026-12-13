@@ -24,6 +24,8 @@ static struct {
     uint32_t Token;
     bool Asked, Shown;
     UiList_t List;             /* row 0 is the card, with a last game */
+    bool CartRow;              /* "Play cartridge", while the cartridge waits */
+    char CartTitle[24];
 } H;
 
 static bool Ask(bool (*Fn)(void)) { return Fn && Fn(); }
@@ -32,7 +34,14 @@ bool HomeUI_GameRunning(void)
     const RomBrowserDataSource_t *S = RomBrowserUI_GetSource();
     return Ask(S->Running) || Ask(S->CartridgePlaying);
 }
-const UiScreen_t *HomeUI_Pick(void) { return Ask(RomBrowserUI_GetSource()->CartridgePlaying) ? &CartridgeUI : &HomeUI; }
+/* At power-on with a cartridge in and Start-up Home, the menu is Home: Continue is
+ * still the last game played, and the cartridge is a row. Once the cartridge has been
+ * played, its own menu (Resume first) takes over. */
+static bool CartWaiting(void) { return Ask(RomBrowserUI_GetSource()->CartridgeWaiting); }
+const UiScreen_t *HomeUI_Pick(void)
+{
+    return Ask(RomBrowserUI_GetSource()->CartridgePlaying) && !CartWaiting() ? &CartridgeUI : &HomeUI;
+}
 
 static void ReadLastGame(void)
 {
@@ -86,6 +95,9 @@ static void HomeOpen(void)
     H.Platform = kRomPlatformUnknown;
     if (H.HasLast && RomBrowserUI_GetSource()->LastGameArt) (void)RomBrowserUI_GetSource()->LastGameArt(Path, sizeof(Path), &H.Platform);
     H.Token |= 0x80000000u;   /* apart from the Games screen's own requests */
+    const RomBrowserDataSource_t *S = RomBrowserUI_GetSource();
+    H.CartRow = Ask(S->CartridgePlaying) && CartWaiting();
+    if (!H.CartRow || !S->CartridgeTitle || !S->CartridgeTitle(H.CartTitle, sizeof(H.CartTitle))) H.CartTitle[0] = '\0';
     LibraryCounts_Want();
     UiList_Select(&H.List, 0);
 }
@@ -106,32 +118,36 @@ static void PaintCard(UiPaint_t *P, bool Selected)
 
 static const struct { const char *Name; unsigned Main; } kHomeRows[] = {{"Games", kUiMain_Games}, {"Favourites", kUiMain_Favourites}, {"Settings", kUiMain_Settings}};
 enum { kNumHomeRows = sizeof(kHomeRows) / sizeof(kHomeRows[0]) };
+static unsigned Rows(void) { return kNumHomeRows + (H.CartRow ? 1 : 0); }
 static void GetHomeRow(unsigned Index, UiRow_t *Row)
 {
     static char Number[16];
     Number[0] = '\0';
+    if (H.CartRow && Index-- == 0) { *Row = (UiRow_t){.Name = "Play cartridge", .Value = H.CartTitle}; return; }
     if (kHomeRows[Index].Main == kUiMain_Games) LibraryCounts_Total(Number);
     else if (kHomeRows[Index].Main == kUiMain_Favourites && LibraryCounts()->Favorites) (void)LibraryCounts_Text(LibraryCounts()->Favorites, Number);
     *Row = (UiRow_t){.Name = kHomeRows[Index].Name, .Value = Number};
 }
 static bool OnCard(void) { return H.HasLast && !H.List.Selected; }
+static bool OnCartRow(void) { return H.CartRow && H.List.Selected == (H.HasLast ? 1u : 0u); }
 
 static void HomePaint(UiPaint_t *P)
 {
-    static const UiHint_t CardHints[] = {{"A", "Continue"}, {"St", "Auto save"}}, RowHints[] = {{"A", "Open"}};
+    static const UiHint_t CardHints[] = {{"A", "Continue"}, {"St", "Auto save"}}, RowHints[] = {{"A", "Open"}}, CartHints[] = {{"A", "Play"}};
     const unsigned Card = H.HasLast ? 1 : 0;
     UiPaint_Title(P, "Halcyon", true);
     if (Card) PaintCard(P, OnCard());
-    UiPaint_List(P, Card ? 76 : kUiListY + 2, kUiRowH, kNumHomeRows, kNumHomeRows, H.List.Selected - Card, H.List.SinceMs, GetHomeRow);
+    UiPaint_List(P, Card ? 76 : kUiListY + 2, kUiRowH, Rows(), Rows(), H.List.Selected - Card, H.List.SinceMs, GetHomeRow);
     if (OnCard()) UiPaint_Hints(P, CardHints, H.HasAuto ? 2 : 1);
-    else UiPaint_Hints(P, RowHints, 1);
+    else UiPaint_Hints(P, OnCartRow() ? CartHints : RowHints, 1);
 }
 static bool HomeButton(Button_t B)
 {
     const unsigned Card = H.HasLast ? 1 : 0;
-    if (UiList_Move(&H.List, B, kNumHomeRows + Card)) return true;
+    if (UiList_Move(&H.List, B, Rows() + Card)) return true;
     if (OnCard() && (B == kButton_A || (B == kButton_Start && H.HasAuto))) { FreeCover(); LoadingUI_Continue(B == kButton_Start, H.Title); }
-    else if (B == kButton_A) UiNav_GoMain(kHomeRows[H.List.Selected - Card].Main);
+    else if (OnCartRow() && B == kButton_A) RomBrowserUI_Resume();   /* the cartridge runs under the menu */
+    else if (B == kButton_A) UiNav_GoMain(kHomeRows[H.List.Selected - Card - (H.CartRow ? 1 : 0)].Main);
     else return false;
     return true;
 }

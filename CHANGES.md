@@ -2,6 +2,10 @@
 
 Every change against the base, newest first. Base: Magic Trick `2ab9774c6d631f43ab5c763e54584b68abb9746b` (2026-12-05), itself based on ChroMagic and ModRetro's Chromatic MCU and FPGA releases. Upstream source pins are in `SOURCE_SNAPSHOT.json`.
 
+## 2026-12-14
+
+- **Home with a cartridge left in (MCU).** With Start-up set to Home, a cartridge in the slot no longer takes over the menu at power-on. Home opens as usual: the Continue card is still the last game you played, and a new row, **Play cartridge**, shows the cartridge's game by its header title ("Tetris") and starts it with A. Once the cartridge has been played (that first menu closed, or the row chosen), the menu while it runs is the Cartridge menu as before, with Resume first. Start-up set to Last game still boots an inserted cartridge. The title is read from the header the power-on check already reads (no extra cartridge access). Tests: `ui_home_test` and `boot_resume_test` cover the new row, the title and when the cartridge counts as played.
+
 ## 2026-12-13
 
 - **Version 1.0.0.** New: the full-screen menu (Home, quick menu, Games, Favourites and Settings), 2× speed remembered per game, auto save in the Save state and Load state menus, and quitting a game on the first try. The MCU firmware is `halcyon-1.0.0`, built with ESP-IDF v5.3 as `installer/firmware/halcyon-1.0.0-mcu.bin` and pinned in `installer/core.py`. After the last build used on a Chromatic (`halcyon-1.0.0-test.3`), only menu text, the version and a memory log line changed. FPGA cores unchanged from 0.3.0.
