@@ -66,18 +66,33 @@ void LinkMode_CableStep(int Direction)
 
 const char *LinkMode_ChoiceBlocked(void) { return Now().On ? "Turn the link cable\noff first." : NULL; }
 
-/* The six modes in the order A goes through them: players, then direct before Wi-Fi. */
-enum { kNumModes = kNumLinkPlayers * kNumLinkBy };
-const char *LinkMode_ModeValue(void)
+const char *LinkMode_PlayersValue(void)
 {
-    static const char *const Names[kNumModes] = {"2, direct", "2, Wi-Fi", "Host, direct", "Host, Wi-Fi",
-                                                 "Join, direct", "Join, Wi-Fi"};
-    return Names[(Players * kNumLinkBy + By) % kNumModes];
+    static const char *const Names[kNumLinkPlayers] = {"2", "4: host", "4: join"};
+    return Names[Players % kNumLinkPlayers];
 }
-void LinkMode_ModeStep(int Direction)
+const char *LinkMode_PlayersHelp(void)
 {
-    const unsigned Mode = (Players * kNumLinkBy + By + (Direction < 0 ? kNumModes - 1 : 1)) % kNumModes;
-    Players = (LinkPlayers_t)(Mode / kNumLinkBy);
-    By = (LinkBy_t)(Mode % kNumLinkBy);
+    static const char *const Help[kNumLinkPlayers] = {
+        "Two Chromatics, like a\nlink cable. Both pick 2.",
+        "4-player games. Only one\nChromatic hosts.",
+        "4-player games. The others\njoin the one hosting.",
+    };
+    return Help[Players % kNumLinkPlayers];
+}
+void LinkMode_PlayersStep(int Direction)
+{
+    Players = (LinkPlayers_t)((Players + (Direction < 0 ? kNumLinkPlayers - 1 : 1)) % kNumLinkPlayers);
+    Save();
+}
+const char *LinkMode_ByValue(void) { return By == kLinkBy_Network ? "Wi-Fi" : "Direct"; }
+const char *LinkMode_ByHelp(void)
+{
+    return By == kLinkBy_Network ? "Over your Wi-Fi network.\nAll on the same one." : "Straight to each other, no\nrouter. All pick Direct.";
+}
+void LinkMode_ByStep(int Direction)
+{
+    (void)Direction;
+    By = By == kLinkBy_Network ? kLinkBy_Direct : kLinkBy_Network;
     Save();
 }
