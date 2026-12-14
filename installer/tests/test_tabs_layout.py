@@ -74,7 +74,7 @@ class TabsLayout(unittest.TestCase):
 
     def setUp(self):
         a = self.app
-        a.busy, a.cart, a.device_wait = False, None, None
+        a.busy, a.cart, a.device_wait, a.route = False, None, None, 'folder'
         for name in [k for k in vars(a) if k in self.patched]:
             delattr(a, name)
 
@@ -98,6 +98,7 @@ class TabsLayout(unittest.TestCase):
         a.root.update_idletasks()
         shown = texts(a.screen)
         self.assertIn('SD card', shown)
+        self.assertIn('Nothing on the card is deleted unless you use Remove games.', shown)
         for title in ('Add games', 'Box art', 'Cheats', 'Gameplay clips', 'Remove games'):
             self.assertIn(title, shown)
         for _, call in actions(a.screen):
@@ -113,7 +114,7 @@ class TabsLayout(unittest.TestCase):
         self.assertIn('Wi-Fi', a.route_note.cget('text'))
         a.route_switch.command('folder')
         # The replace tick.
-        self.assertEqual(a.replace_box.text.cget('text'), 'Replace box art and cheats that are already there')
+        self.assertEqual(a.replace_box.text.cget('text'), 'Replace box art, clips and cheats that are already there')
         before = a.replace
         a.toggle_replace()
         self.assertEqual(a.replace, not before)
@@ -127,13 +128,31 @@ class TabsLayout(unittest.TestCase):
         (card / 'CHROMAGIC/BACKUPS/GB/Kirby.gb').write_bytes(b'x')
         (card / 'CHROMAGIC/ART/GB').mkdir(parents=True, exist_ok=True)
         (card / 'CHROMAGIC/ART/GB/Tetris.gb.cma').write_bytes(b'x')
-        a.card_root = card
+        line = '2 games · 1 with box art · 0 with cheats · 0 clips'
+        a.card_root, a.counts_cache, a.route = card, None, 'folder'
         try:
-            a.show_library()
-            self.assertIn('2 games · 1 with box art · 0 with cheats · 0 clips', texts(a.screen))
-            self.assertIn('Get 1', [text for text, _ in actions(a.screen)])
+            with patch.object(a, 'card_counts', wraps=a.card_counts) as counted:
+                a.show_library()
+                self.assertIn(line, texts(a.screen))
+                self.assertIn('Get 1', [text for text, _ in actions(a.screen)])
+                self.assertEqual(a.status[1], 'SD card: %s' % card)
+                a.show_library()   # the card isn't walked again for every redraw
+                self.assertEqual(counted.call_count, 1)
+                # Wi-Fi and USB reach whatever card is in the Chromatic: no card reader counts.
+                a.route_switch.command('wifi')
+                self.assertNotIn(line, texts(a.screen))
+                self.assertEqual(a.status[1], 'SD card library')
+                a.route_switch.command('folder')
+                self.assertIn(line, texts(a.screen))
+                # A finished Library job counts the card again.
+                (card / 'CHROMAGIC/ART/GB/Kirby.gb.cma').write_bytes(b'x')
+                a.operation, a.folder, a.history, a.library_result = 'covers', None, [], 'Added box art.'
+                a.finished(None)
+                a.show_library()
+                self.assertEqual(counted.call_count, 2)
+                self.assertIn('2 games · 2 with box art · 0 with cheats · 0 clips', texts(a.screen))
         finally:
-            a.card_root = None
+            a.card_root = a.counts_cache = None
 
     def test_cartridge_has_every_action(self):
         a = self.app
@@ -211,6 +230,64 @@ class TabsLayout(unittest.TestCase):
         a.begin_library('covers', None)
         a.run.assert_called_once()
         self.assertIsNone(a.run.call_args.kwargs.get('lock'))
+
+    def test_switching_route_drops_a_waiting_library_job(self):
+        a = self.app
+        a.show_library()
+        a.route = 'usb'
+        self.mock('run', 'library_target')
+        a.library_target.return_value = ((lambda: None), None)
+        core.DEVICE_LOCK.try_take('inspect')
+        a.begin_library('covers', None)
+        wait = a.device_wait
+        a.route_switch.command('wifi')
+        core.DEVICE_LOCK.release('inspect')
+        a.retry_device_job(wait)
+        a.run.assert_not_called()
+        a.route_switch.command('folder')
+
+    def editor(self):
+        a = self.app
+        image = gb_rom() + b'\xff' * ((2 << 20) - 0x40000)
+        a.cart = {'image': image, 'info': cartridge.parse(image), 'backup': Path(self.tmp.name) / 'cart.bin',
+                  'port': ('usb', 'COM9'), 'save': b'', 'mode': 'keep', 'own_art': None,
+                  'games': [cartridge.Game('Shinobi.gg', b'\x01' * 0x20000)]}
+        a.show_cartridge()
+        a.root.update_idletasks()
+        return a
+
+    def test_a_waiting_cart_write_is_dropped_by_close_cart_and_edits(self):
+        a = self.editor()
+        self.mock('run', 'cart_connection')
+        a.cart_connection.return_value = ('usb', 'COM9')
+        core.DEVICE_LOCK.try_take('inspect')
+        with patch.object(app, 'messagebox') as box:
+            box.askyesno.return_value = True
+            a.begin_cart_write()
+        wait = a.device_wait
+        self.assertIsNotNone(wait)
+        self.assertEqual(a.wait_line.cget('text'), WAITING)
+        a.cart_forget()   # Close cart: the write was for that cart
+        self.assertIsNone(a.device_wait)
+        core.DEVICE_LOCK.release('inspect')
+        a.retry_device_job(wait)
+        a.run.assert_not_called()
+        self.assertIsNone(core.DEVICE_LOCK.owner())
+
+        a = self.editor()
+        core.DEVICE_LOCK.try_take('inspect')
+        with patch.object(app, 'messagebox') as box:
+            box.askyesno.return_value = True
+            a.begin_cart_write()
+        wait = a.device_wait
+        a.cart_set_mode('magic')   # an edit while waiting: the waiting write is for the cart as it was
+        self.assertIsNone(a.device_wait)
+        self.assertEqual(a.wait_line.cget('text'), '')
+        core.DEVICE_LOCK.release('inspect')
+        a.retry_device_job(wait)
+        a.run.assert_not_called()
+        self.assertEqual(a.cart['mode'], 'magic')
+        a.cart = None
 
     def test_waiting_retries_every_half_second_and_stops_when_the_tab_changes(self):
         a = self.app

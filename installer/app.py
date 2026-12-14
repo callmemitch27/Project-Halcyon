@@ -738,7 +738,8 @@ class App:
         self.consent = demo is not None or settings.consented(APP_VERSION)
         self.device, self.choice, self.read_port, self.read_error, self.reading = None, plan.Choice(), None, None, False
         self.ports, self.row_widgets, self.update_plan, self.tab = [], {}, None, 'Update'
-        self.device_wait, self.card_root = None, None   # a Library or Cartridge job waiting for the device
+        self.device_wait = None   # a Library or Cartridge job waiting for the device
+        self.card_root = self.counts_cache = None   # the card reader's card, and what is on it
         self.has_next = core.bundled('fpga_gb_next')
         core.EVENT_HOOK = lambda kind, data: self.events.put(('event', (kind, data)))
 
@@ -1382,9 +1383,8 @@ class App:
         self.clear(); self.mode = 'library'; self.set_tab('Library')
         self.route = getattr(self, 'route', 'folder')
         self.replace = getattr(self, 'replace', False)
-        root = getattr(self, 'card_root', None)
-        counts = self.card_counts(root) if root else None
-        self.set_status('mid', 'SD card: %s' % root if counts else 'SD card library')
+        counts = self.library_counts()
+        self.set_status('mid', 'SD card: %s' % self.card_root if counts else 'SD card library')
         top = tk.Frame(self.screen, bg=T.bg); top.pack(fill='x', pady=(6, 0))
         self.route_switch = Segmented(top, [(key, name) for key, name, _ in ROUTES], self.route, self.pick_route,
                                       font=self.f_small)
@@ -1396,6 +1396,8 @@ class App:
             self.label(words, '%s · %d with box art · %d with cheats · %s' % (
                 library.plural(games, 'game'), art, cheats, library.plural(clips, 'clip')),
                 self.f_small, T.dim).pack(anchor='w', pady=(2, 0))
+        self.label(words, 'Nothing on the card is deleted unless you use Remove games.', self.f_small,
+                   T.dim).pack(anchor='w', pady=(2, 0))
         self.route_note = self.label(self.screen, '', self.f_small, T.dim, wrap=820)
         self.route_note.pack(anchor='w', pady=(8, 0))
         self.wait_line = self.label(self.screen, '', self.f_small, T.flag, wrap=820)
@@ -1421,11 +1423,22 @@ class App:
         self.ruled_row(self.screen, 'Remove games', 'Deletes them with their box art and clips. Saves and save '
                        'states stay on the card.', [('Choose…', play('remove'), 'secondary')])
         self.rule(self.screen)
-        self.replace_box = CheckRow(self, self.screen, 'Replace box art and cheats that are already there',
+        self.replace_box = CheckRow(self, self.screen, 'Replace box art, clips and cheats that are already there',
                                     self.toggle_replace, font=self.f_body)
         self.replace_box.pack(anchor='w', pady=(14, 4))
         self.draw_replace()
         self.fit_window()
+
+    def library_counts(self):
+        """card_counts for the card chosen in the card reader, read once per card and again after a Library
+        job (finished clears counts_cache). None on Wi-Fi and USB, which reach whatever card is in the Chromatic."""
+        root = getattr(self, 'card_root', None)
+        if root is None or self.route != 'folder':
+            return None
+        cached = getattr(self, 'counts_cache', None)
+        if cached is None or cached[0] != root:
+            cached = self.counts_cache = (root, self.card_counts(root))
+        return cached[1]
 
     @staticmethod
     def card_counts(root):
@@ -1462,8 +1475,11 @@ class App:
             webbrowser.open('https://emumovies.com')
 
     def pick_route(self, key):
+        """A job waiting for the device was for the old route (its Next: text too), so it goes; the tab is
+        drawn again, as the card reader's counts show only on that route."""
+        self.drop_device_job()
         self.route = key
-        self.draw_routes()
+        self.show_library()
 
     def draw_routes(self):
         self.route_switch.set(self.route)
@@ -1536,14 +1552,20 @@ class App:
         """Start a Library or Cartridge job that uses the Chromatic once core.DEVICE_LOCK is free. While another
         job holds it (usually the Update tab reading the Chromatic) say so, and try again every 500 ms; leaving
         the tab drops the job. start() passes the lock on to run (lock=owner), which frees it when the job ends."""
-        self.device_wait = {'owner': owner, 'start': start, 'mode': self.mode}
+        self.device_wait = {'owner': owner, 'start': start, 'mode': self.mode, 'cart': getattr(self, 'cart', None)}
         self.retry_device_job(self.device_wait)
+
+    def drop_device_job(self):
+        """Forget a job waiting for the device (the user changed what it was for)."""
+        if self.device_wait is not None:
+            self.device_wait = None
+            self.show_wait('')
 
     def retry_device_job(self, wait):
         if wait is not self.device_wait:
             return   # started already, or replaced by a newer job
-        if self.busy or self.mode != wait['mode']:
-            self.device_wait = None   # the user moved on
+        if self.busy or self.mode != wait['mode'] or getattr(self, 'cart', None) is not wait['cart']:
+            self.device_wait = None   # the user moved on (another tab, or another cart)
             return
         if core.DEVICE_LOCK.try_take(wait['owner']):
             self.device_wait = None
@@ -2476,14 +2498,21 @@ class App:
         self.fit_window()
 
     def cart_forget(self):
+        self.drop_device_job()
         self.cart = None
         self.show_cartridge()
+
+    def cart_changed(self):
+        """After an edit in the cart editor: a job waiting for the device was for the cart as it was, so it is
+        dropped (the user presses Write again), then the editor is drawn."""
+        self.drop_device_job()
+        self.draw_cart()
 
     def cart_set_mode(self, mode):
         self.cart['mode'] = mode
         if mode == 'replace' and not self.cart.get('own_rom'):
             self.cart_pick_own()
-        self.draw_cart()
+        self.cart_changed()
         self.cart_drop_first_copies()
 
     def cart_pick_own(self):
@@ -2505,7 +2534,7 @@ class App:
         self.cart['own_art'] = None   # the old game's box art doesn't fit the new one
         self.cart['mode'] = 'replace'
         self.cart.setdefault('clear_save', True)
-        self.draw_cart()
+        self.cart_changed()
         self.cart_drop_first_copies()
 
     def cart_first(self):
@@ -2526,14 +2555,14 @@ class App:
         copies = [g for g in self.cart['games'] if self.cart_is_first(g.data)]
         if copies:
             self.cart['games'] = [g for g in self.cart['games'] if g not in copies]
-            self.draw_cart()
+            self.cart_changed()
             messagebox.showinfo('Already the cart\'s own game', '%s is the game that goes first on the cart, so it '
                                 'was taken out of the added games (it would be on the cart twice).' %
                                 ', '.join(g.name for g in copies))
 
     def cart_toggle_clear(self):
         self.cart['clear_save'] = not self.cart.get('clear_save', True)
-        self.draw_cart()
+        self.cart_changed()
 
     def cart_save_size(self):
         return len(self.cart.get('save') or b'') or 32768
@@ -2697,7 +2726,7 @@ class App:
                     continue
                 self.cart['games'].append(cartridge.Game(name, data))
                 have.add(name.lower()); added += 1
-        self.draw_cart()
+        self.cart_changed()
         if refused:
             messagebox.showinfo('Not added', 'The Chromatic can\'t run these NES games:\n\n' + '\n'.join(refused[:10]))
         if skipped:
@@ -2754,7 +2783,7 @@ class App:
                 keep = True
             if keep is not None:
                 state.update(own_rom=draft['own_rom'], mode='replace', clear_save=not keep)
-                self.draw_cart()
+                self.cart_changed()
             return
         self.cart_back_up_replacement(game, replacement)
 
@@ -2843,7 +2872,7 @@ class App:
             resets[game.name] = (clear_files, backup)
         else:
             resets.pop(game.name, None)
-        self.draw_cart()
+        self.cart_changed()
         self.cart_list.selection_set(i + self.cart_list_offset)
         self.cart_list.see(i + self.cart_list_offset)
 
@@ -2870,7 +2899,7 @@ class App:
         resets = self.cart.get('game_save_resets', {})
         for game in chosen:
             resets.pop(game.name, None)
-        self.draw_cart()
+        self.cart_changed()
 
     def cart_pick_art(self):
         chosen = self.cart_selected()
@@ -2891,14 +2920,14 @@ class App:
         except Exception as exc:
             messagebox.showinfo('That image didn\'t work', 'It couldn\'t be read as an image: %s' % exc)
             return
-        self.draw_cart()
+        self.cart_changed()
 
     def cart_clear_art(self):
         if self.cart_own_selected():
             self.cart['own_art'] = None
         for g in self.cart_selected():
             g.art = None
-        self.draw_cart()
+        self.cart_changed()
 
     def cart_find_art(self):
         chosen = self.cart_selected()
@@ -2927,7 +2956,7 @@ class App:
                         self.cart['own_art'] = found[g.name]
                     else:
                         g.art = found[g.name]
-            self.draw_cart()
+            self.cart_changed()
             missing = [g.name for g in todo if g.name not in found]
             if '_error' in found:
                 messagebox.showinfo('Box art', 'Couldn\'t reach the box art catalogue: %s' % found['_error'])
@@ -3147,6 +3176,8 @@ class App:
             # The Chromatic may have changed: the Update tab reads it again rather than show the old rows.
             self.device = self.read_port = self.read_error = None
             self.choice, self.reading = plan.Choice(), False
+        if self.operation in LIBRARY:
+            self.counts_cache = None   # count the card again
         if self.operation in CART_OPS:
             return self.cart_finished(error)
         stage = None
