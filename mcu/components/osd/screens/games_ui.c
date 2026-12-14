@@ -19,7 +19,7 @@
 
 enum {
     kGamesCoverX = 4, kGamesCoverY = 16, kDetailX = 73, kDetailW = 86, kNamesY = 65, kNameH = 13, kNames = 5,
-    kRestMs = 150, kClipMs = 1500, kSayReadingMs = 250,
+    kRestMs = 150, kClipMs = 1500, kSayReadingMs = 250, kStartWaitMs = 1000,
 };
 
 GamesState_t G;
@@ -78,9 +78,9 @@ static void ForgetMedia(bool KeepCover)
     if (G.Asked) {
         if (Worker()->RequestArt) Worker()->RequestArt(NULL, G.Token);
         if (Worker()->RequestVideo) Worker()->RequestVideo(NULL, G.Token);
-        if (Worker()->RequestDetails) Worker()->RequestDetails(NULL, G.Token);
     }
-    G.Asked = G.Resolved = G.ClipAsked = G.ClipPlays = G.HasDetails = false;
+    if (G.DetailsAsked && Worker()->RequestDetails) Worker()->RequestDetails(NULL, G.Token);
+    G.Asked = G.Resolved = G.ClipAsked = G.ClipPlays = G.HasDetails = G.DetailsAsked = G.StartWaiting = false;
     if (!KeepCover) G.HasCover = false;
 }
 /* For another screen or the game itself; the next tick here asks for the cover again. */
@@ -89,6 +89,13 @@ static void FreeMedia(void)
     ForgetMedia(false);
     free(G.Pixels);
     G.Pixels = NULL;
+}
+static void AskDetails(void)
+{
+    char Path[320];
+    if (G.DetailsAsked || IsFolder(G.Selected) || !NameRead(G.Selected)) return;
+    G.DetailsAsked = true;
+    if (Worker()->RequestDetails && Lib()->RomPath && Lib()->RomPath(G.Selected, Path, sizeof(Path))) Worker()->RequestDetails(Path, G.Token);
 }
 static void NewPicture(void) { ++G.Version; Cover_SetImage(&G.Image, G.Pixels); G.HasCover = true; }
 static void TickMedia(void)
@@ -105,9 +112,8 @@ static void TickMedia(void)
         const bool Cover = G.Pixels && W->RequestArt && W->CopyArtHalf && Lib()->ArtPath && Lib()->ArtPath(G.Selected, Path, sizeof(Path));
         if (Cover) W->RequestArt(Path, G.Token);
         else { G.Resolved = true; G.HasCover = false; G.CoverMs = Now; }
-        if (W->RequestDetails && Lib()->RomPath && Lib()->RomPath(G.Selected, Path, sizeof(Path))) W->RequestDetails(Path, G.Token);
+        AskDetails();
     }
-    if (W->CopyDetails && W->CopyDetails(G.Token, &G.Details)) G.HasDetails = true;
     if (!G.Pixels) return;
     if (W->CopyArtHalf && W->CopyArtHalf(G.Token, G.Pixels, &Valid)) {
         G.Resolved = true;
@@ -294,6 +300,7 @@ static void LetGo(void)
     G.State = kGamesIdle;
     G.Saving = false;
 }
+static void TickStart(void);
 static void GamesTick(void)
 {
     if (RomBrowserUI_Blocked()) { LetGo(); return; }
@@ -304,6 +311,27 @@ static void GamesTick(void)
     TickNames();
     if (HasList()) TickScroll();
     if (HasList()) TickMedia();
+    if (HasList()) TickStart();
+}
+
+static const char *TitleOf(size_t Index);
+static void StartGame_Open(size_t Index, const char *Title, const RomDetails_t *D);
+/* A on a game: with an auto save, ask how to start; else start it. */
+static void StartSelected(void)
+{
+    if (G.HasDetails && G.Details.Auto) { StartGame_Open(G.Selected, TitleOf(G.Selected), &G.Details); return; }
+    char Title[128];
+    snprintf(Title, sizeof(Title), "%s", TitleOf(G.Selected));
+    FreeMedia();
+    LoadingUI_Start(G.Selected, Title);
+}
+static void TickStart(void)
+{
+    if (Worker()->CopyDetails && Worker()->CopyDetails(G.Token, &G.Details)) G.HasDetails = true;
+    if (!G.StartWaiting) return;
+    if (!G.HasDetails && lv_tick_get() - G.StartSinceMs < kStartWaitMs) return;
+    G.StartWaiting = false;   /* the details came, or start without them */
+    StartSelected();
 }
 
 static const char *TitleOf(size_t Index)
@@ -445,13 +473,8 @@ static void ListButton(Button_t B)
         case kButton_Left: case kButton_Right: Letter(B == kButton_Right ? 1 : -1); break;
         case kButton_A:
             if (Folder) Read(kRomActionEnter, G.Selected);
-            else if (Game && G.HasDetails && G.Details.Auto) StartGame_Open(G.Selected, TitleOf(G.Selected), &G.Details);
-            else if (Game) {
-                char Title[128];
-                snprintf(Title, sizeof(Title), "%s", TitleOf(G.Selected));
-                FreeMedia();
-                LoadingUI_Start(G.Selected, Title);
-            }
+            else if (Game && G.HasDetails) StartSelected();
+            else if (Game && !G.StartWaiting) { AskDetails(); G.StartWaiting = true; G.StartSinceMs = lv_tick_get(); }
             break;
         case kButton_Select: if (Game && Lib()->Cheats) { FreeMedia(); CheatsUI_Open(G.Selected); } break;
         case kButton_Start:
@@ -464,6 +487,7 @@ static void ListButton(Button_t B)
 static bool GamesButton(Button_t B)
 {
     G.Note = NULL;
+    if (B != kButton_A) G.StartWaiting = false;   /* another button: forget the early A */
     if (RomBrowserUI_Blocked()) return false;
     /* Leaving would drop the star that is being written. */
     if (G.Saving) { if (B == kButton_Up || B == kButton_Down) ListButton(B); return true; }
