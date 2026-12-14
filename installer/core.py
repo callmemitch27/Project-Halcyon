@@ -1,7 +1,7 @@
 """Project Halcyon installer (built on Magic Trick's): three-system firmware install, upgrade and uninstall with backup gates."""
 import hashlib, json, os, re, struct, subprocess, sys, threading, time
 from pathlib import Path
-import fpga
+import fpga, plan
 
 RELEASE = 'halcyon-1.3.0'          # MCU firmware this installer installs
 INSTALLER_VERSION = '1.3.0'
@@ -299,20 +299,16 @@ def read_installed_cores(port, folder, log=print):
 
 def fpga_plan(layout, running, record, gb_key='fpga_gb'):
     """Which FPGA writes an install needs:
-    (write ChroMagic first, write Game Gear, write NES, write Lynx, write Game Boy)."""
-    multiboot_in_slot0 = layout == 'three-systems' or (running is not None and running.get('fpga', '').startswith('50.'))
+    (write ChroMagic first, write Game Gear, write NES, write Lynx, write Game Boy).
+    A wrapper over plan.make_plan, which decides it."""
+    p = plan.make_plan(plan.Device(layout, running, record, None, None),
+                       plan.Choice(gb='experimental' if gb_key == 'fpga_gb_next' else 'standard'))
+    # The planner writes Game Gear and NES together; install() keeps its per-slot behaviour until it runs a Plan.
     trusted = layout == 'three-systems' and running is not None and running.get('fpga', '').startswith('50.')
-    gg_current = trusted and record.get(SLOT_GG) == IMAGES['fpga_gg'][1]
-    lynx_current = trusted and record.get(SLOT_LYNX) == IMAGES['fpga_lynx'][1]
-    nes_current = trusted and record.get(SLOT_NES) == IMAGES['fpga_nes'][1]
-    gb_current = trusted and record.get(SLOT_GB) == digest(gb_key)
-    write_gg = not gg_current
-    write_lynx = not lynx_current
-    write_nes = not nes_current
-    # Writing another slot needs a non-multiboot core in slot 0 first, which then has to be replaced.
-    temporary = (write_gg or write_nes or write_lynx) and multiboot_in_slot0
-    write_gb = temporary or not gb_current
-    return temporary, write_gg, write_nes, write_lynx, write_gb
+    def differs(slot, key):
+        return not trusted or record.get(slot) != digest(key)
+    return (p.temporary, 'fpga_gg' in p.steps and differs(SLOT_GG, 'fpga_gg'),
+            'fpga_nes' in p.steps and differs(SLOT_NES, 'fpga_nes'), 'fpga_lynx' in p.steps, 'fpga_gb' in p.steps)
 
 
 def app_info(data, offset):

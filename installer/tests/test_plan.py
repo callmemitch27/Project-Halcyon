@@ -1,0 +1,226 @@
+"""The planner: defaults, locks, warnings, step order and estimate."""
+import unittest
+from unittest.mock import patch
+import core, plan
+from plan import Choice, Device
+import test_safety as ts
+
+GB, GG, NES, LYNX = ts.GB, ts.GG, ts.NES, ts.LYNX
+OLD_GB = 'a' * 64
+NEXT = 'b' * 64
+NEXT_NAME = core.OPTIONAL_IMAGES['fpga_gb_next'][0]
+CURRENT = {core.SLOT_GB: GB, core.SLOT_GG: GG, core.SLOT_NES: NES, core.SLOT_LYNX: LYNX}
+OLD_RELEASE = {'mcu': 'vhalcyon-1.2.0', 'fpga': '50.1', 'chromatic': 'Halcyon 1.2.0 (ChroMagic)'}
+DAY = '14 Dec'
+
+
+def device(layout='three-systems', running=core.TARGET, record=CURRENT, earlier=DAY):
+    return Device(layout, running, dict(record), 'aa:bb:cc:dd:ee:ff', earlier)
+
+
+def ticks(*keys):
+    return Choice(ticks=frozenset(keys))
+
+
+class Defaults(unittest.TestCase):
+    def test_update_from_previous_release_ticks_mcu_and_gb(self):
+        p = plan.make_plan(device(running=OLD_RELEASE, record={**CURRENT, core.SLOT_GB: OLD_GB}))
+        self.assertEqual({r.key: r.ticked for r in p.rows},
+                         {'backup': True, 'mcu': True, 'gb': True, 'ggnes': False, 'lynx': False})
+        self.assertEqual((p.row('ggnes').status, p.row('lynx').status), ('current', 'current'))
+        self.assertEqual(p.row('gb').status, 'rebuilt')
+        self.assertEqual(p.row('mcu').status, '1.2.0 \u2192 1.3.0')
+        self.assertEqual(p.row('backup').status, f'reuse {DAY}')
+        self.assertEqual(p.steps, ['check', 'backup', 'mcu', 'fpga_gb', 'confirm'])
+        self.assertFalse(p.temporary)
+        self.assertFalse(any(r.locked for r in p.rows))
+
+    def test_current_unit_ticks_nothing_but_the_backup(self):
+        p = plan.make_plan(device())
+        self.assertEqual([r.key for r in p.rows if r.ticked], ['backup'])
+        self.assertEqual(p.row('mcu').status, 'current')
+        self.assertEqual(p.writes, [])
+
+    def test_stock_layout_locks_everything(self):
+        p = plan.make_plan(device(layout='stock', running=ts.STOCK, record={}))
+        self.assertTrue(all(r.locked and r.ticked for r in p.rows))
+        self.assertEqual(p.row('mcu').reason, 'Needed for the first install')
+        self.assertEqual(p.steps, ['check', 'backup', 'mcu', 'fpga_gg', 'fpga_nes', 'fpga_lynx', 'fpga_gb',
+                                   'table', 'confirm'])
+        self.assertTrue(p.table)
+
+    def test_untrusted_record_locks_all_cores(self):
+        for running in (ts.MB1 | {'fpga': '18.38'}, None):
+            p = plan.make_plan(device(running=running))
+            for key in ('gb', 'ggnes', 'lynx'):
+                self.assertEqual((p.row(key).ticked, p.row(key).locked, p.row(key).reason),
+                                 (True, True, "Your Chromatic's cores can't be checked, so all are written"))
+            self.assertFalse(p.row('mcu').locked)
+
+    def test_multiboot_without_record_writes_through_chromagic(self):
+        p = plan.make_plan(device(running=ts.MB1, record={}))
+        self.assertEqual(p.steps, ['check', 'backup', 'mcu', 'fpga_chromagic', 'fpga_gg', 'fpga_nes', 'fpga_lynx',
+                                   'fpga_gb', 'confirm'])
+        self.assertTrue(p.temporary)
+
+    def test_unknown_record_defaults_standard_visible(self):
+        d = device(record={})
+        self.assertEqual(plan.installed_gb(d), 'unknown')
+        p = plan.make_plan(d)
+        self.assertEqual(p.row('gb').status, 'unknown')
+        self.assertEqual(p.gb_key, 'fpga_gb')
+        self.assertTrue(p.row('gb').ticked)
+
+    def test_cleared_record_slots_pre_ticked(self):
+        p = plan.make_plan(device(record={core.SLOT_GG: GG, core.SLOT_NES: NES}))
+        self.assertTrue(p.row('gb').ticked and p.row('lynx').ticked)
+        self.assertFalse(p.row('ggnes').ticked)
+        self.assertEqual(p.row('lynx').status, 'unknown')
+        self.assertEqual(p.steps, ['check', 'backup', 'fpga_chromagic', 'fpga_lynx', 'fpga_gb', 'confirm'])
+
+    def test_first_backup_locked_fresh(self):
+        p = plan.make_plan(device(earlier=None))
+        row = p.row('backup')
+        self.assertEqual((row.locked, row.reason), (True, 'First backup of this Chromatic'))
+        self.assertEqual(p.estimate_s, 180 + 30)
+
+    def test_fresh_backup_choice_is_not_locked(self):
+        p = plan.make_plan(device(), Choice(fresh_backup=True))
+        self.assertFalse(p.row('backup').locked)
+        self.assertEqual(p.estimate_s, 180 + 30)
+
+
+class Locks(unittest.TestCase):
+    def test_ggnes_forces_gb_and_temporary(self):
+        p = plan.make_plan(device(running=OLD_RELEASE), ticks('mcu', 'ggnes'))
+        self.assertEqual((p.row('gb').ticked, p.row('gb').locked, p.row('gb').reason),
+                         (True, True, 'Needed after writing other cores'))
+        self.assertTrue(p.temporary)
+        self.assertEqual(p.steps, ['check', 'backup', 'mcu', 'fpga_chromagic', 'fpga_gg', 'fpga_nes', 'fpga_gb',
+                                   'confirm'])
+        self.assertLess(p.steps.index('fpga_chromagic'), p.steps.index('fpga_gg'))
+
+    def test_lynx_forces_gb_too(self):
+        p = plan.make_plan(device(), ticks('lynx'))
+        self.assertEqual(p.steps, ['check', 'backup', 'fpga_chromagic', 'fpga_lynx', 'fpga_gb', 'confirm'])
+
+    def test_gb_switch_locks_gb(self):
+        with patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (NEXT_NAME, NEXT)}):
+            p = plan.make_plan(device(), Choice(gb='experimental'))
+        self.assertEqual((p.row('gb').ticked, p.row('gb').locked, p.row('gb').reason),
+                         (True, True, 'Switching the Game Boy core'))
+        self.assertEqual(p.gb_key, 'fpga_gb_next')
+        self.assertEqual(p.steps, ['check', 'backup', 'fpga_gb', 'confirm'])
+
+    def test_installed_experimental_stays_chosen_by_default(self):
+        with patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (NEXT_NAME, NEXT)}), \
+                patch.object(core, 'bundled', return_value=True):
+            d = device(record={**CURRENT, core.SLOT_GB: NEXT})
+            self.assertEqual(plan.installed_gb(d), 'experimental')
+            p = plan.make_plan(d)
+        self.assertEqual(p.gb_key, 'fpga_gb_next')
+        self.assertFalse(p.row('gb').locked)
+
+    def test_experimental_not_bundled_is_kept(self):
+        reason = "Your Experimental core is kept: this download doesn't include it"
+        with patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (NEXT_NAME, None)}):
+            d = device(running=OLD_RELEASE, record={**CURRENT, core.SLOT_GB: NEXT})
+        with patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (NEXT_NAME, NEXT)}), \
+                patch.object(core, 'bundled', return_value=False):
+            p = plan.make_plan(d, ticks('gb', 'ggnes', 'lynx'))
+        for key in ('gb', 'ggnes', 'lynx'):
+            self.assertEqual((p.row(key).ticked, p.row(key).locked, p.row(key).reason), (False, True, reason))
+        self.assertFalse([s for s in p.steps if s.startswith('fpga_')])
+
+    def test_choosing_standard_overrides_keep(self):
+        with patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (NEXT_NAME, NEXT)}), \
+                patch.object(core, 'bundled', return_value=False):
+            p = plan.make_plan(device(record={**CURRENT, core.SLOT_GB: NEXT}), Choice(gb='standard'))
+        self.assertEqual(p.steps, ['check', 'backup', 'fpga_gb', 'confirm'])
+
+    def test_nothing_ticked_has_no_steps(self):
+        p = plan.make_plan(device(), Choice(ticks=frozenset()))
+        self.assertEqual(p.steps, ['check', 'backup', 'confirm'])
+        self.assertEqual(p.writes, [])
+
+    def test_locked_rows_survive_empty_ticks(self):
+        p = plan.make_plan(device(layout='stock', running=ts.STOCK, record={}), Choice(ticks=frozenset()))
+        self.assertEqual(len(p.writes), 6)
+
+
+class Warnings(unittest.TestCase):
+    def test_untick_mcu_only_gb(self):
+        p = plan.make_plan(device(running=OLD_RELEASE), ticks('gb'))
+        self.assertEqual(p.steps, ['check', 'backup', 'fpga_gb', 'confirm'])
+        self.assertEqual(p.row('mcu').warning, 'Mixing releases is untested')
+
+    def test_mcu_only_warns_about_link(self):
+        p = plan.make_plan(device(running=OLD_RELEASE, record={**CURRENT, core.SLOT_GB: OLD_GB}), ticks('mcu'))
+        self.assertEqual(p.steps, ['check', 'backup', 'mcu', 'confirm'])
+        self.assertEqual(p.row('gb').warning, 'The link cable needs the 1.3.0 Game Boy core')
+
+    def test_mcu_only_with_current_gb_has_no_warning(self):
+        p = plan.make_plan(device(running=OLD_RELEASE), ticks('mcu'))
+        self.assertEqual(p.row('gb').warning, '')
+
+    def test_current_item_ticked_warns(self):
+        p = plan.make_plan(device(), ticks('mcu'))
+        self.assertEqual(p.row('mcu').warning, 'Already current, rewriting anyway')
+
+    def test_no_warning_by_default(self):
+        p = plan.make_plan(device(running=OLD_RELEASE, record={**CURRENT, core.SLOT_GB: OLD_GB}))
+        self.assertEqual([r.warning for r in p.rows], [''] * 5)
+
+
+class Outcome(unittest.TestCase):
+    def test_estimate_sums_ticked(self):
+        p = plan.make_plan(device(running=OLD_RELEASE, record={**CURRENT, core.SLOT_GB: OLD_GB}))
+        self.assertEqual(p.estimate_s, 10 + 60 + 150 + 30)
+
+    def test_stock_estimate_counts_every_core_and_the_table(self):
+        p = plan.make_plan(device(layout='stock', running=ts.STOCK, record={}, earlier=None))
+        self.assertEqual(p.estimate_s, 180 + 60 + 4 * 150 + 10 + 30)
+
+    def test_record_after_has_written_slots_only_changed(self):
+        p = plan.make_plan(device(running=OLD_RELEASE, record={core.SLOT_GG: GG, core.SLOT_GB: OLD_GB}),
+                           ticks('gb'))
+        self.assertEqual(p.record_after, {core.SLOT_GG: GG, core.SLOT_GB: GB})
+
+    def test_record_after_for_everything(self):
+        p = plan.make_plan(device(layout='stock', running=ts.STOCK, record={}))
+        self.assertEqual(p.record_after, CURRENT)
+
+
+class MatchesFpgaPlan(unittest.TestCase):
+    """Hard-coded expectations (from test_gb_next and test_safety), not core.fpga_plan, which wraps make_plan."""
+    def writes(self, d, gb='standard'):
+        p = plan.make_plan(d, Choice(gb=gb))
+        return (p.temporary, 'fpga_gg' in p.steps, 'fpga_nes' in p.steps, 'fpga_lynx' in p.steps,
+                'fpga_gb' in p.steps)
+
+    def test_matches_fpga_plan(self):
+        with patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (NEXT_NAME, NEXT)}), \
+                patch.object(core, 'bundled', return_value=False):
+            stock, nxt = device(), device(record={**CURRENT, core.SLOT_GB: NEXT})
+            self.assertEqual(self.writes(stock), (False, False, False, False, False))
+            self.assertEqual(self.writes(stock, 'experimental'), (False, False, False, False, True))
+            self.assertEqual(self.writes(nxt, 'experimental'), (False, False, False, False, False))
+            self.assertEqual(self.writes(nxt), (False, False, False, False, True))
+
+    def test_upgrade_cases_from_test_safety(self):
+        for running in (ts.MB1, None):
+            self.assertEqual(self.writes(device(running=running, record={})), (True, True, True, True, True))
+        self.assertEqual(self.writes(device(layout='stock', running=ts.STOCK, record={})),
+                         (False, True, True, True, True))
+        self.assertEqual(self.writes(device(record={core.SLOT_NES: NES, core.SLOT_LYNX: LYNX})),
+                         (True, True, True, False, True))   # Game Gear and NES go together
+        self.assertEqual(self.writes(device(record={core.SLOT_GG: GG, core.SLOT_NES: NES})),
+                         (True, False, False, True, True))
+
+    def test_core_fpga_plan_wrapper(self):
+        self.assertEqual(core.fpga_plan('three-systems', core.TARGET, CURRENT), (False, False, False, False, False))
+        self.assertEqual(core.fpga_plan('three-systems', ts.MB1, {}), (True, True, True, True, True))
+
+
+if __name__ == '__main__':
+    unittest.main()
