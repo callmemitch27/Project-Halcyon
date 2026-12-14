@@ -168,6 +168,28 @@ class ProgrammerFree(unittest.TestCase):
         reset.assert_not_called()
         self.assertEqual(str(caught.exception), core.NOT_BACK)
 
+    def backup_only_without_programmer(self, **kwargs):
+        clock = [0.0]
+        ports = iter([['test']])
+
+        def sleep(seconds):
+            clock[0] += seconds
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(core, 'read_flash', side_effect=ValueError('Failed to connect to ESP32')), \
+                patch.object(core, 'run_tool', return_value=''), \
+                patch.object(core, 'device_ports', side_effect=lambda: next(ports, [])), \
+                patch.object(core.time, 'monotonic', side_effect=lambda: clock[0]), \
+                patch.object(fpga, 'tool', return_value=Path(tmp) / 'no-programmer'), \
+                patch.object(fpga, 'reset', side_effect=AssertionError('FPGA reset')) as reset:
+            with self.assertRaises(ValueError) as caught:
+                core.backup_only('test', Path(tmp) / 'b', lambda s: None, sleep=sleep, **kwargs)
+        reset.assert_not_called()
+        self.assertEqual(str(caught.exception), core.NOT_BACK)
+
+    def test_backup_only_without_programmer_fails_plainly(self):
+        self.backup_only_without_programmer(programmer=False)
+        self.backup_only_without_programmer()   # no programmer bundled
+
     def test_mcu_only_run_makes_a_programmer_free_session(self):
         made = []
         real = core.Session

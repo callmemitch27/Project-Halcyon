@@ -58,7 +58,6 @@ class Settings(Home):
         self.assertEqual(settings.known_roots(), [default, other])
 
 
-
 class AppAlias(unittest.TestCase):
     def test_app_keeps_documents_folder_alias(self):
         import app

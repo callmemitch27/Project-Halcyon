@@ -56,7 +56,8 @@ def the_port():
 def read_device(port, root):
     """core.inspect, with the tools' chatter sent to stderr so stdout stays the report."""
     with contextlib.redirect_stdout(sys.stderr):
-        return core.inspect(port, Path(root) / ('Halcyon-backup-' + stamp()), log=lambda *_: None)
+        return core.inspect(port, Path(root) / ('Halcyon-backup-' + stamp()), log=lambda *_: None,
+                            roots=settings.known_roots())
 
 
 def gb_core(device):
@@ -110,20 +111,17 @@ def parse_only(text):
 def local_images(args):
     """Check --mcu and --gb-image before the Chromatic is touched. Returns ({step: Path} or None, notes)."""
     images, notes = {}, {}
-    if args.mcu:
-        try:
-            info = halcyon_mcu.check_image(args.mcu)
-        except (OSError, ValueError) as exc:
-            raise Usage(str(exc)) from exc
-        images['mcu'] = Path(args.mcu)
-        notes['mcu'] = f'local build {info[1]}'
+    try:
+        if args.mcu:
+            info = core.check_mcu_image(args.mcu)
+            images['mcu'] = Path(args.mcu)
+            notes['mcu'] = f'local build {info[1]}'
+        if args.gb_image:
+            core.check_core_image(args.gb_image)
+    except (OSError, ValueError) as exc:
+        raise Usage(str(exc)) from exc
     if args.gb_image:
-        path, slot = Path(args.gb_image), core.SLOT_GG - core.SLOT_GB
-        if path.suffix.lower() != '.fs' or not path.is_file():
-            raise Usage(f'{path} is not a Gowin .fs file.')
-        size = path.stat().st_size
-        if not size or size > slot:
-            raise Usage(f'{path} is {size} bytes; a core slot holds {slot} (0x{slot:x}).')
+        path = Path(args.gb_image)
         images['fpga_gb'] = path
         notes['gb'] = f'local build {path.name}'
     return images or None, notes
@@ -150,6 +148,13 @@ def update(args):
         for row in p.rows:
             if row.key in ITEMS and row.locked and row.ticked and row.key not in asked:
                 print(f'+ {row.label}: {row.reason}')
+    if 'fpga_gb' in (images or {}) and not p.row('gb').ticked:
+        reason = p.row('gb').reason or 'it is not ticked'
+        raise Stop(f'The Game Boy core is not written in this plan ({reason}), so --gb-image would be ignored. '
+                   'Nothing was written.')
+    if args.mcu_alias and p.writes != ['mcu']:
+        raise Stop('This Chromatic needs more than the MCU firmware, so halcyon_mcu.py stops here. To see and write '
+                   'the whole plan, run: python halcyon.py update. Nothing was written.')
     if not p.writes:
         return 0
     if args.no_backup and p.writes != ['mcu']:
@@ -159,14 +164,14 @@ def update(args):
         return 1
     folder = root / ('Halcyon-backup-' + stamp())
     core.run(port, folder, print, choice=choice, sleep=sleep, expect=device, images=images,
-             backup=not args.no_backup)
+             backup=not args.no_backup, roots=settings.known_roots())
     return 0
 
 
 def backup(args):
     port = the_port()
     root = Path(args.backup_dir) if args.backup_dir else settings.backups_root()
-    core.backup_only(port, root / ('Halcyon-backup-' + stamp()), print, sleep=sleep)
+    core.backup_only(port, root / ('Halcyon-backup-' + stamp()), print, sleep=sleep, programmer=False)
     return 0
 
 
@@ -215,6 +220,7 @@ def parser():
                       help='read only the partition table (MCU-only updates; keep an earlier backup)')
     u.add_argument('--backup-dir', metavar='DIR', help='the backups folder (default: the installer\'s)')
     u.add_argument('--yes', action='store_true', help='don\'t ask before writing')
+    u.add_argument('--mcu-alias', action='store_true', help=argparse.SUPPRESS)   # halcyon_mcu.py: MCU-only or refuse
     u.set_defaults(func=update)
 
     b = sub.add_parser('backup', help='a full, verified MCU backup; nothing is written')
@@ -243,7 +249,7 @@ def main(argv=None):
     except Usage as exc:
         print('halcyon.py: ' + str(exc), file=sys.stderr)
         return 2
-    except (Stop, ValueError) as exc:
+    except (Stop, ValueError, OSError) as exc:
         print('STOPPED: ' + str(exc))
         return 1
 

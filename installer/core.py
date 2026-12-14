@@ -684,11 +684,12 @@ class Session:
             part.unlink()
         return bytes(data)
 
-    def backup(self, reuse=False):
+    def backup(self, reuse=False, roots=None):
+        """roots: more backups folders to look in for an earlier full backup (settings.known_roots())."""
         emit('step', key='backup')
         self.folder.mkdir(parents=True, exist_ok=False)
         mac = read_mac(self.port)
-        earlier = earlier_backup(self.folder, mac) if reuse else None
+        earlier = earlier_backup(self.folder, mac, roots) if reuse else None
         if earlier:
             data = self.quick_read()
             if classify(parse_table(data[TABLE_OFFSET:TABLE_OFFSET + 0xC00])) != 'stock':
@@ -852,10 +853,10 @@ def earlier_label(folder):
     return f'{day.day} {day:%b}'
 
 
-def inspect(port, folder, log=print):
+def inspect(port, folder, log=print, roots=None):
     """What the Chromatic has, for the pick list: versions, layout, core record, MAC and an earlier backup.
     About 8 KiB is read (the partition table and the core record sector); nothing is written.
-    folder is the run's backup folder; it is not created. Earlier backups are looked for next to it."""
+    folder is the run's backup folder; it is not created. Earlier backups are looked for next to it and in roots."""
     import tempfile
     try:
         running = version(port)
@@ -870,7 +871,7 @@ def inspect(port, folder, log=print):
         read_flash(port, CORE_RECORD_OFFSET, CORE_RECORD_SIZE, sector, log)
         record = parse_core_sector(sector.read_bytes()) if layout == 'three-systems' else {}
     mac = read_mac(port)
-    earlier = earlier_backup(folder, mac)
+    earlier = earlier_backup(folder, mac, roots)
     return plan.Device(layout, running, record, mac, earlier_label(earlier[0]) if earlier else None)
 
 
@@ -884,19 +885,42 @@ NO_BACKUP_CORES = ('Skipping the backup (--no-backup) is only for an update that
 LOCAL_STEPS = ('mcu', 'fpga_gb')   # the steps whose image a local build can replace (run's images=)
 
 
+MAGIC_TRICK_RELEASE = '1.0.0-beta.17'   # installer/firmware/magic-trick-1.0.0-beta.17-mcu.bin, the way back
+
+
+def check_mcu_image(path):
+    """A local MCU build: an ESP-IDF mcu_fw app that fits the slot and is a Halcyon build or Magic Trick
+    1.0.0-beta.17. Returns (project, version). (halcyon_mcu.check_image.)"""
+    data = Path(path).read_bytes()
+    if len(data) > THREE_SYSTEMS_APP[1]:
+        raise ValueError(f'{path} is {len(data)} bytes; the MCU app slot holds {THREE_SYSTEMS_APP[1]}.')
+    info = app_info(data, 0) if data else None
+    if not known_app(info):
+        raise ValueError(f'{path} is not an mcu_fw app with a version the installer recognises ({info}).')
+    if not info[1].startswith('halcyon-') and info[1] != MAGIC_TRICK_RELEASE:
+        raise ValueError(f'{path} reports version {info[1]}: not a Halcyon build or Magic Trick {MAGIC_TRICK_RELEASE}.')
+    return info
+
+
+def check_core_image(path):
+    """A local Game Boy core: a Gowin .fs file that fits slot 0. Returns its size."""
+    path, slot = Path(path), SLOT_GG - SLOT_GB
+    if path.suffix.lower() != '.fs' or not path.is_file():
+        raise ValueError(f'{path} is not a Gowin .fs file.')
+    size = path.stat().st_size
+    if not size or size > slot:
+        raise ValueError(f'{path} is {size} bytes; a core slot holds {slot} (0x{slot:x}).')
+    return size
+
+
 def check_local_images(images):
-    """Sanity checks for local builds given to run (halcyon.py checks them more strictly first).
-    Returns {step: Path}; the MCU app must be a recognised mcu_fw app, the core a Gowin .fs that fits slot 0."""
+    """Checks the local builds given to run. Returns {step: Path}."""
     images = {step: Path(path) for step, path in (images or {}).items()}
     for step, path in images.items():
         if step not in LOCAL_STEPS:
             raise ValueError(f'Only the MCU firmware and the Game Boy core can come from a local build, not {step}. '
                              'Nothing was written.')
-        data = path.read_bytes()
-        if step == 'mcu' and (len(data) > THREE_SYSTEMS_APP[1] or not known_app(app_info(data, 0) if data else None)):
-            raise ValueError(f'{path} is not an MCU app the installer recognises. Nothing was written.')
-        if step == 'fpga_gb' and (path.suffix.lower() != '.fs' or not data or len(data) > SLOT_GG - SLOT_GB):
-            raise ValueError(f'{path} is not a Gowin .fs core that fits slot 0. Nothing was written.')
+        (check_mcu_image if step == 'mcu' else check_core_image)(path)
     return images
 
 
@@ -913,12 +937,13 @@ def confirm_without_programmer(expected, log, sleep, window=CONFIRM_WINDOW):
 
 
 def run(port, backup_dir, log, choice=plan.Choice(), sleep=time.sleep, expect=None, *, images=None, backup=True,
-        _install=False):
+        roots=None, _install=False):
     """Write the ticked items of a pick list plan (plan.make_plan), with the install's own write calls.
     expect is the Device the plan was shown for: if the Chromatic answers differently now, or its plan
     changed, nothing is written. A plan writing only the MCU never runs the FPGA programmer.
     images replaces the bundled file of a step with a local build: {'mcu': app.bin, 'fpga_gb': core.fs}.
     backup=False reads only the partition table instead of backing up, and only for an MCU-only plan.
+    roots: more backups folders where an earlier full backup of this unit may be reused from.
     _install is install(): the MCU app is always written and the final check restarts the FPGA, as before."""
     images = check_local_images(images)
     shown = plan.make_plan(expect, choice) if expect is not None else None
@@ -947,7 +972,7 @@ def run(port, backup_dir, log, choice=plan.Choice(), sleep=time.sleep, expect=No
         raise ValueError(DEVICE_CHANGED)
     s = Session(port, backup_dir, log, 'install' if _install else 'update', sleep, programmer=programmer)
     if backup:
-        data, layout, app = s.backup(reuse=not choice.fresh_backup)
+        data, layout, app = s.backup(reuse=not choice.fresh_backup, roots=roots)
         port = s.port   # can change if the backup had to restart the FPGA
         record = parse_core_record(data) if layout == 'three-systems' else {}
     else:
@@ -1085,14 +1110,18 @@ def install(port, backup_dir, log, sleep=time.sleep, gb_next=False):
     run(port, backup_dir, log, plan.Choice(gb='experimental' if gb_next else 'standard'), sleep, _install=True)
 
 
-def backup_only(port, backup_dir, log, sleep=time.sleep):
-    """A full, verified MCU backup into backup_dir, and nothing written. Returns the backup file."""
+def backup_only(port, backup_dir, log, sleep=time.sleep, programmer=None):
+    """A full, verified MCU backup into backup_dir, and nothing written. Returns the backup file.
+    programmer=False (the default when no FPGA programmer is bundled): if the Chromatic doesn't come back
+    during the read, the backup fails with NOT_BACK instead of restarting the FPGA."""
+    if programmer is None:
+        programmer = fpga.tool().is_file()
     emit('step', key='check')
     if device_ports() != [port]:
         raise ValueError('Connect exactly one Chromatic and select its USB port. Nothing was written.')
     check_port_access(port)
     emit('plan', steps=['check', 'backup'])
-    s = Session(port, backup_dir, log, 'backup', sleep)
+    s = Session(port, backup_dir, log, 'backup', sleep, programmer=programmer)
     s.backup()
     s.checkpoint('complete')
     path = s.folder / 'mcu-backup.bin'

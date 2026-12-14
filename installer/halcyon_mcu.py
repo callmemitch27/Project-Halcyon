@@ -3,7 +3,8 @@
     python3 halcyon_mcu.py IMAGE [--backup-dir DIR] [--no-backup] [--yes]
 
 runs python3 halcyon.py update --only mcu --mcu IMAGE (with the same options): a verified MCU backup
-first, then write and verify the app at 0x260000. Run halcyon.py directly; this alias is removed one
+first, then write and verify the app at 0x260000. It stays MCU-only: a Chromatic that would need cores
+as well (stock layout, an FPGA that isn't 50.x) is refused, as before, and pointed at halcyon.py update. Run halcyon.py directly; this alias is removed one
 release later. check_image (Halcyon builds and Magic Trick 1.0.0-beta.17, the way back) and the
 --read-flash child entry stay here.
 Needs only esptool (pip install esptool==4.13.0) for an MCU-only update; it never runs the FPGA programmer.
@@ -13,19 +14,8 @@ from pathlib import Path
 
 import core
 
-MAGIC_TRICK_RELEASE = '1.0.0-beta.17'   # installer/firmware/magic-trick-1.0.0-beta.17-mcu.bin, for going back
-
-def check_image(path):
-    """Refuse anything that isn't an ESP-IDF mcu_fw app the installer recognises and that fits the slot."""
-    data = Path(path).read_bytes()
-    if len(data) > core.THREE_SYSTEMS_APP[1]:
-        raise ValueError(f'{path} is {len(data)} bytes; the MCU app slot holds {core.THREE_SYSTEMS_APP[1]}.')
-    info = core.app_info(data, 0) if data else None
-    if not core.known_app(info):
-        raise ValueError(f'{path} is not an mcu_fw app with a version the installer recognises ({info}).')
-    if not info[1].startswith('halcyon-') and info[1] != MAGIC_TRICK_RELEASE:
-        raise ValueError(f'{path} reports version {info[1]}: not a Halcyon build or Magic Trick {MAGIC_TRICK_RELEASE}.')
-    return info
+MAGIC_TRICK_RELEASE = core.MAGIC_TRICK_RELEASE   # installer/firmware/magic-trick-1.0.0-beta.17-mcu.bin, for going back
+check_image = core.check_mcu_image   # Halcyon builds and Magic Trick 1.0.0-beta.17, that fit the slot
 
 
 def reader_command():
@@ -60,7 +50,7 @@ def main(argv):
     args = parser.parse_args(argv[1:])
     print('halcyon_mcu.py is now: python halcyon.py update --only mcu --mcu IMAGE')
     import halcyon
-    return halcyon.main(['update', '--only', 'mcu', '--mcu', args.image] +
+    return halcyon.main(['update', '--only', 'mcu', '--mcu', args.image, '--mcu-alias'] +
                         ['--backup-dir', args.backup_dir] * bool(args.backup_dir) +
                         ['--no-backup'] * args.no_backup + ['--yes'] * args.yes)
 

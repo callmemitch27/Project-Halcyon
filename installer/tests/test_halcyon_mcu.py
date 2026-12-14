@@ -98,14 +98,17 @@ class Install(unittest.TestCase):
         _, code, stage = self.perform(after=MT)
         self.assertEqual(code, 1); self.assertEqual(stage, 'all_images_verified')
 
-    def test_stock_layout_and_old_firmware_need_the_cores_too(self):
-        # Writing the MCU alone would leave these units without matching cores, so the plan adds them, says
-        # why and asks; declining writes nothing.
+    def test_stock_layout_and_old_firmware_are_refused(self):
+        # The alias stays MCU-only: a Chromatic that would need cores is refused before any question, even with
+        # --yes, and pointed at halcyon.py update.
         for layout, running in (('stock', MT), ('three-systems', {'mcu': 'v0.13.4', 'fpga': '18.37', 'chromatic': 'v4.2'})):
-            chromatic, code, _ = self.perform(layout=layout, running=running, answer='n')
-            self.assertEqual(code, 1); self.assertEqual(chromatic.writes(), [])
-            self.assertIn('+ Game Boy core: ', self.output)
-            self.assertIn('Nothing was written.', self.output)
+            for answer in (None, 'y'):
+                chromatic, code, _ = self.perform(layout=layout, running=running, answer=answer)
+                self.assertEqual(code, 1); self.assertEqual(chromatic.writes(), [])
+                self.assertNotIn((0, 0x400000), chromatic.reads)
+                self.assertNotIn('Write this?', self.output)
+                self.assertIn('python halcyon.py update', self.output)
+                self.assertIn('Nothing was written.', self.output)
 
 
 if __name__ == '__main__':

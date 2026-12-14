@@ -2,7 +2,7 @@
 import contextlib, io, json, os, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch
-import core, fpga, halcyon, halcyon_mcu, halcyon_versions, plan
+import core, fpga, halcyon, halcyon_mcu, halcyon_versions, plan, settings
 from plan import Device
 import test_safety as ts
 
@@ -10,6 +10,22 @@ OLD_RELEASE = {'mcu': 'vhalcyon-1.2.0', 'fpga': '50.1', 'chromatic': 'Halcyon 1.
 CURRENT = ts.BOTH_CORES
 TEST_BUILD = 'halcyon-1.3.1-test.1'
 SILENT = 'silent'   # Chromatic(after=SILENT): no version answer after the write
+
+
+_home = None
+
+
+def setUpModule():
+    """Keep the tests out of the real backups folders and settings file."""
+    global _home
+    _home = tempfile.TemporaryDirectory()
+    root = Path(_home.name) / 'backups'
+    root.mkdir()
+    for name, value in (('backups_root', root), ('known_roots', [root])):
+        patcher = patch.object(settings, name, return_value=value)
+        patcher.start()
+        unittest.addModuleCleanup(patcher.stop)
+    unittest.addModuleCleanup(_home.cleanup)
 
 
 def local_image(path, version=TEST_BUILD):
@@ -39,7 +55,9 @@ def one_device():
 class Chromatic:
     """A simulated Chromatic for whole-command tests: reads return its flash, writes are recorded, and the
     FPGA programmer must never be used."""
-    def __init__(self, layout='three-systems', app='halcyon-1.2.0', running=OLD_RELEASE, record=CURRENT, after=None):
+    def __init__(self, layout='three-systems', app='halcyon-1.2.0', running=OLD_RELEASE, record=CURRENT, after=None,
+                 mac=None):
+        self.mac = mac
         flash = ts.backup(layout, app)
         if record is not None:
             flash[core.CORE_RECORD_OFFSET:core.CORE_RECORD_OFFSET + core.CORE_RECORD_SIZE] = core.core_record(record)
@@ -48,6 +66,8 @@ class Chromatic:
 
     def tool(self, port, args, idle_timeout=None):
         if args[:1] == ['read_mac']:
+            if self.mac:
+                return 'MAC: ' + self.mac + '\n'
             raise ValueError('The MCU tool failed: no answer')
         if args[0] == 'verify_flash':
             self.events.append(('verify', int(args[1], 16))); return ''
@@ -157,6 +177,18 @@ class Update(unittest.TestCase):
                 code, out = cli('update', '--gb-image', str(path), '--yes')
                 self.assertEqual(code, 2, out)
 
+    def test_gb_image_refused_when_the_gb_core_is_kept(self):
+        name = core.OPTIONAL_IMAGES['fpga_gb_next'][0]
+        device = Device('three-systems', OLD_RELEASE, {**CURRENT, core.SLOT_GB: 'c' * 64}, None, '1 Dec')
+        with tempfile.TemporaryDirectory() as tmp, one_device(), patch.object(core, 'check_port_access'), \
+                patch.object(core, 'inspect', return_value=device), patch.object(core, 'run', side_effect=AssertionError('ran')), \
+                patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (name, 'c' * 64)}):
+            image = Path(tmp) / 'core.fs'; image.write_bytes(b'gowin')
+            code, out = cli('update', '--gb-image', str(image), '--yes')
+        self.assertEqual(code, 1)
+        self.assertIn('--gb-image', out)
+        self.assertIn(plan.KEPT, out)
+
     def test_update_refuses_unknown_only_key(self):
         with patch.object(core, 'inspect', side_effect=AssertionError('read')), \
                 patch.object(core, 'run', side_effect=AssertionError('ran')):
@@ -218,6 +250,43 @@ class Update(unittest.TestCase):
         self.assertEqual(chromatic.writes(), [('write', core.THREE_SYSTEMS_APP[0], 'local.bin')])
 
 
+class EarlierBackups(unittest.TestCase):
+    """status, update and the backup reuse all look in every backups folder the installer has used."""
+    def roots(self, tmp):
+        mine, other = Path(tmp) / 'mine', Path(tmp) / 'other'
+        mine.mkdir(); other.mkdir()
+        ts.earlier_backup(app='halcyon-1.2.0')(other)
+        return mine, other
+
+    def test_status_finds_a_backup_in_another_root(self):
+        chromatic = Chromatic(mac=ts.MAC)
+        with tempfile.TemporaryDirectory() as tmp, chromatic.connected():
+            mine, other = self.roots(tmp)
+            with patch.object(settings, 'backups_root', return_value=mine), \
+                    patch.object(settings, 'known_roots', return_value=[mine, other]):
+                code, out = cli('status')
+        self.assertEqual(code, 0, out)
+        self.assertIn('[x] Backup  reuse 1 Dec', out)
+
+    def test_update_reuses_a_backup_in_another_root(self):
+        chromatic = Chromatic(mac=ts.MAC, after={**OLD_RELEASE, 'mcu': 'v' + TEST_BUILD})
+        with tempfile.TemporaryDirectory() as tmp, chromatic.connected():
+            mine, other = self.roots(tmp)
+            image = local_image(Path(tmp) / 'local.bin')
+            with patch.object(settings, 'known_roots', return_value=[mine, other]):
+                code, out = cli('update', '--only', 'mcu', '--mcu', image, '--yes', '--backup-dir', str(mine))
+        self.assertEqual(code, 0, out)
+        self.assertNotIn((0, 0x400000), chromatic.reads)
+        self.assertEqual(chromatic.reads[-len(core.QUICK_REGIONS):], core.QUICK_REGIONS)
+
+    def test_inspect_takes_roots(self):
+        chromatic = Chromatic(mac=ts.MAC)
+        with tempfile.TemporaryDirectory() as tmp, chromatic.connected():
+            mine, other = self.roots(tmp)
+            self.assertIsNone(core.inspect('test', mine / 'new', lambda s: None).earlier)
+            self.assertEqual(core.inspect('test', mine / 'new', lambda s: None, roots=[other]).earlier, '1 Dec')
+
+
 class Backup(unittest.TestCase):
     def test_backup_goes_into_a_new_folder(self):
         with tempfile.TemporaryDirectory() as tmp, one_device(), patch.object(core, 'backup_only') as backup_only:
@@ -225,6 +294,7 @@ class Backup(unittest.TestCase):
         self.assertEqual(code, 0, out)
         port, folder, _ = backup_only.call_args.args
         self.assertEqual(port, 'test')
+        self.assertIs(backup_only.call_args.kwargs['programmer'], False)
         self.assertEqual(Path(folder).parent, Path(tmp))
         self.assertTrue(Path(folder).name.startswith('Halcyon-backup-'))
 
@@ -248,6 +318,13 @@ class Restore(unittest.TestCase):
             chosen = restore.call_args.args[0]
             self.assertEqual(Path(chosen), roots[1] / 'Halcyon-backup-20261201-120000' / 'mcu-backup.bin')
 
+    def test_missing_backup_file_is_reported_plainly(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(core, 'restore', side_effect=AssertionError('ran')):
+            code, out = cli('restore', str(Path(tmp) / 'nothing.bin'), '--yes')
+        self.assertEqual(code, 1)
+        self.assertIn('STOPPED: ', out)
+        self.assertNotIn('Traceback', out)
+
     def test_restore_named_backup_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
             ts.earlier_backup(layout='stock', app='0.13.4-art31')(Path(tmp))
@@ -263,9 +340,10 @@ class OldScripts(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), patch.object(halcyon, 'main', return_value=0) as main:
             self.assertEqual(halcyon_mcu.main(['halcyon_mcu.py', 'build.bin', '--yes', '--backup-dir', 'D']), 0)
-            main.assert_called_with(['update', '--only', 'mcu', '--mcu', 'build.bin', '--backup-dir', 'D', '--yes'])
+            main.assert_called_with(['update', '--only', 'mcu', '--mcu', 'build.bin', '--mcu-alias',
+                                     '--backup-dir', 'D', '--yes'])
             self.assertEqual(halcyon_mcu.main(['halcyon_mcu.py', 'build.bin', '--no-backup']), 0)
-            main.assert_called_with(['update', '--only', 'mcu', '--mcu', 'build.bin', '--no-backup'])
+            main.assert_called_with(['update', '--only', 'mcu', '--mcu', 'build.bin', '--mcu-alias', '--no-backup'])
             self.assertEqual(halcyon_versions.main(['halcyon_versions.py']), 0)
             main.assert_called_with(['status'])
         self.assertIn('halcyon_mcu.py is now: python halcyon.py update --only mcu --mcu IMAGE', out.getvalue())
