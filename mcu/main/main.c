@@ -1,6 +1,7 @@
 #include "native_state_control.h"
 #include "fast_forward_ui.h"
 #include "wifi_files.h"
+#include "wifi_link.h"
 #include <stdio.h>
 
 #include "driver/gpio.h"
@@ -50,6 +51,7 @@
 #include "lynx_stretch.h"
 #include "startup_mode.h"
 #include "play_time.h"
+#include "link_mode.h"
 #include "game_list_mode.h"
 #include "menu_theme_ctl.h"
 #include "custom_palettes.h"
@@ -246,6 +248,7 @@ static void persist_storage_init(void)
         [kSettingKey_StartUp]          = StartUp_ApplySetting,
         [kSettingKey_GameList]         = GameList_ApplySetting,
         [kSettingKey_MenuTheme]        = MenuThemeCtl_ApplySetting,
+        [kSettingKey_LinkMode]         = LinkMode_ApplySetting,
         [kSettingKey_DPadCtl]          = DPadCtl_ApplySetting,
         [kSettingKey_LowBattIconCtl]   = LowBattIconCtl_ApplySetting,
         [kSettingKey_PaletteStyleID]   = Style_ApplySetting,
@@ -476,6 +479,7 @@ void app_main(void)
     OSD_Default_Init(scr);
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES
     WifiFiles_Init();
+    WifiLink_Init();
 #endif
     register_update_callbacks();
     Style_ReapplySaved();
@@ -531,6 +535,7 @@ void app_main(void)
     DiagLog_RegisterConsoleCommand();
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES
     WifiFiles_RegisterConsoleCommands();
+    WifiLink_RegisterConsoleCommands();
 #endif
     // All commands must be registered prior to starting the REPL
     ESP_ERROR_CHECK(esp_console_start_repl(pRepl));

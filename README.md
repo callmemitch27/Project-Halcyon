@@ -53,6 +53,7 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 - Quit is off on the Atari Lynx and NES cores (it froze the screen there); pick another game in Games to switch.
 
 **Gameplay**
+- **Wireless link cable (experimental):** Game Boy link games between Chromatics without a cable, direct or over Wi-Fi, two players (also with Shiny Relay units) or up to four through a stand-in for the four-player adapter. Settings > Wi-Fi & USB > Link cable. See [docs/link-cable.md](docs/link-cable.md).
 - **Fast forward (2×)** for Game Boy and Game Boy Color games from the SD card: **2× speed** in the quick menu steps through Off, On (until you quit the game) and Always (remembered for that game), or hold Menu+B to speed through waits (game buttons are blocked while Menu is held). Since 0.3.0 it also works in Game Boy Color games that use double speed. Tested on hardware.
 
 **Screen**

@@ -38,6 +38,7 @@ idf_component_register(SRCS
                         "system/player_num.c"
                         "system/pc_backup_mode.c"
                         "system/startup_mode.c"
+                        "system/link_mode.c"
                         "system/game_list_mode.c"
                         "system/native_state_ui.c"
                         "system/fast_forward_ui.c"

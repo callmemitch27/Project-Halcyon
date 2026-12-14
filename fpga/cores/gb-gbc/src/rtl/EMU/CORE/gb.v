@@ -107,6 +107,8 @@ module gb (
     output serial_clk_out,
     input  serial_data_in,
     output serial_data_out,
+    input  [22:0] link_net_ctl,   // wireless link cable (link.v)
+    output [14:0] link_net_sts,
     output reg boot_rom_enabled = 1'd1,
     // savestates
     input        increaseSSHeaderCount,
@@ -355,7 +357,11 @@ wire cpu_mreq_n;
 wire ce_cpu = cpu_speed ? ce_2x:ce;
 // when hdma is enabled stop CPU (GBC). Finish read/write before stopping CPU
 wire hdma_cpu_stop = (isGBC & hdma_active & cpu_rd_n & cpu_wr_n);
-wire cpu_clken = ~hdma_cpu_stop & ce_cpu;
+// The wireless link cable stalls the CPU like a GDMA (link.v net_cpu_stop),
+// after the current read or write.
+wire link_cpu_stop;
+wire link_cpu_stop_g = link_cpu_stop & cpu_rd_n & cpu_wr_n;
+wire cpu_clken = ~hdma_cpu_stop & ~link_cpu_stop_g & ce_cpu;
 wire dma_cart_wait = cart_wait & DMA_on;
 wire ce_cpu_dma_ready = ce_cpu & ~dma_cart_wait;
 wire cpu_cart_owned_by_dma = virtual_cart_mode && DMA_on &&
@@ -550,6 +556,11 @@ link link (
   .serial_irq(serial_irq),
   .sc_start(sc_start),
   .sc_int_clock(sc_shiftclock),
+
+  .net_ctl(link_net_ctl),
+  .net_sts(link_net_sts),
+  .net_double_speed(cpu_speed),
+  .net_cpu_stop(link_cpu_stop),
     
   .SaveStateBus_Din  (SaveStateBus_Din ), 
   .SaveStateBus_Adr  (SaveStateBus_Adr ),

@@ -12,6 +12,7 @@
 #include "info_ui.h"
 #include "cart_backup_ui.h"
 #include "low_batt_icon_ctl.h"
+#include "link_mode.h"
 #include "lynx_stretch.h"
 #include "menu_theme.h"
 #include "menu_theme_ctl.h"
@@ -103,6 +104,8 @@ static const SettingItem_t Library[] = {
 static const SettingItem_t Connections[] = {
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES
     {"Wi-Fi", "Manage the SD card from a\nbrowser or Halcyon Installer.", .Opens = &WifiUI},
+    {"Link cable", "Game Boy games with other\nChromatics, without a cable.", LinkMode_CableValue, LinkMode_CableStep, .Blocked = LinkMode_CableBlocked},
+    {"Link mode", "2 players, or 4: one hosts.\nDirect needs no router.", LinkMode_ModeValue, LinkMode_ModeStep, .Blocked = LinkMode_ChoiceBlocked},
 #endif
     {"USB transfers", "Lets Halcyon Installer use\nthe SD card over USB.", PCBackupMode_Value, PCBackupMode_Step, .Blocked = PCBackupMode_Blocked},
     {"Player number", "Names this Chromatic's USB\nvideo if you stream several.", PlayerNum_Value, PlayerNum_Step},

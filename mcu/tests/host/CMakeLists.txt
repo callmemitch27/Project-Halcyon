@@ -35,7 +35,7 @@ set(SETTINGS_PARTS
   "${OSD}/controls/dpad_ctl.c" "${OSD}/palette/palette.c" "${OSD}/palette/style.c" "${OSD}/palette/custom_palettes.c" "${OSD}/palette/gbc_color_temp.c"
   "${OSD}/display/frameblend.c" "${OSD}/display/color_correct_usb.c" "${OSD}/display/low_batt_icon_ctl.c" "${OSD}/display/screen_transit_ctl.c"
   "${OSD}/display/lynx_stretch.c" "${OSD}/display/menu_theme_ctl.c" "${OSD}/status/brightness.c" "${OSD}/status/fw.c" "${OSD}/system/silent.c"
-  "${OSD}/system/serial_num.c" "${OSD}/system/player_num.c" "${OSD}/system/pc_backup_mode.c" "${OSD}/system/startup_mode.c" "${OSD}/system/game_list_mode.c"
+  "${OSD}/system/serial_num.c" "${OSD}/system/player_num.c" "${OSD}/system/pc_backup_mode.c" "${OSD}/system/startup_mode.c" "${OSD}/system/link_mode.c" "${OSD}/system/game_list_mode.c"
   "${FW_ROOT}/components/images/img_halcyon_emblem.c")
 add_executable(ui_settings_test ui_settings_test.c ${UI_PARTS} ${SETTINGS_PARTS})
 target_compile_definitions(ui_settings_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
@@ -300,6 +300,17 @@ target_link_libraries(nes_rom_test PRIVATE lvgl_host m)
 add_executable(rom_view_test rom_view_test.c "${FW_ROOT}/components/common/rom_view.c")
 target_include_directories(rom_view_test PRIVATE "${FW_ROOT}/components/common")
 add_test(NAME rom_view COMMAND rom_view_test)
+# Wireless link cable: the CWL2 protocol core (from Shiny Relay) and its glue.
+add_executable(cwl_proto_test cwl_proto_test.c "${FW_ROOT}/components/cwl/cwl_proto.c")
+target_include_directories(cwl_proto_test PRIVATE "${FW_ROOT}/components/cwl")
+add_test(NAME cwl_proto COMMAND cwl_proto_test)
+add_executable(cwl_bridge_test cwl_bridge_test.c "${FW_ROOT}/components/cwl/cwl_bridge.c" "${FW_ROOT}/components/cwl/cwl_proto.c")
+target_include_directories(cwl_bridge_test PRIVATE "${FW_ROOT}/components/cwl")
+add_test(NAME cwl_bridge COMMAND cwl_bridge_test)
+# The four-player adapter over a network: four simulated units and games.
+add_executable(dmg07_test dmg07_test.c "${FW_ROOT}/components/cwl/dmg07.c")
+target_include_directories(dmg07_test PRIVATE "${FW_ROOT}/components/cwl")
+add_test(NAME dmg07 COMMAND dmg07_test)
 add_executable(play_counts_test play_counts_test.c "${FW_ROOT}/main/play_counts.c" "${FW_ROOT}/components/common/rom_view.c")
 target_include_directories(play_counts_test PRIVATE "${FW_ROOT}/main" "${FW_ROOT}/components/common")
 target_compile_definitions(play_counts_test PRIVATE PLAY_COUNTS_FILE="${CMAKE_CURRENT_BINARY_DIR}/play-counts-test.bin")
