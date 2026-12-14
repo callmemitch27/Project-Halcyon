@@ -41,14 +41,14 @@ Note:Core Timing Report
 
 1. Timing Messages
 <Report Title>: Timing Analysis Report
-<Design File>: C:\Users\Mitchell\Project-Halcyon-ct\fpga\cores\game-gear\impl\gwsynthesis\magic_trick_game_gear.vg
-<Physical Constraints File>: C:\Users\Mitchell\Project-Halcyon-ct\fpga\cores\game-gear\src\board\evt1_x2\evt1_x2.cst
-<Timing Constraints File>: C:\Users\Mitchell\Project-Halcyon-ct\fpga\cores\game-gear\src\board\evt1_x2\gg_board.sdc
+<Design File>: C:\Users\Mitchell\Project-Halcyon-all\fpga\cores\game-gear\impl\gwsynthesis\magic_trick_game_gear.vg
+<Physical Constraints File>: C:\Users\Mitchell\Project-Halcyon-all\fpga\cores\game-gear\src\board\evt1_x2\evt1_x2.cst
+<Timing Constraints File>: C:\Users\Mitchell\Project-Halcyon-all\fpga\cores\game-gear\src\board\evt1_x2\gg_board.sdc
 <Tool Version>: V1.9.12.04 (64-bit)
 <Part Number>: GW5A-EV25UG256CC1/I0
 <Device>: GW5A-25
 <Device Version>: A
-<Created Time>: Sun Dec 13 23:56:17 2026
+<Created Time>: Mon Dec 14 00:23:33 2026
 
 
 2. Timing Summaries

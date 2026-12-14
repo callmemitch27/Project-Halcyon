@@ -3,24 +3,24 @@ import hashlib, json, os, re, struct, subprocess, sys, threading, time
 from pathlib import Path
 import fpga
 
-RELEASE = 'halcyon-1.0.0'          # MCU firmware this installer installs
-INSTALLER_VERSION = '1.0.0'
+RELEASE = 'halcyon-1.2.0'          # MCU firmware this installer installs
+INSTALLER_VERSION = '1.2.0'
 FIRMWARE_DIR = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'firmware'
 IMAGES = {
-    'mcu': ('halcyon-1.0.0-mcu.bin', 'a630952b12629bd09f9bebaf2ab1545075b3e8001d1f8dc0245cf9fd9711fc32'),
+    'mcu': ('halcyon-1.2.0-mcu.bin', '6d1f0eaf04c9f7d516dec952cb69b4c8a9f5ba759d520e4f4a70c1bc6bf661b0'),
     'table_three_systems': ('partition-table-three-systems.bin', '20e934b5a603f40f0851baf5e5037dd36f9f1c4c2f413f6ca47757de986203a6'),
     'table_stock': ('partition-table-stock.bin', '7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820'),
-    'fpga_gb': ('magic-trick-gb-gbc.fs', 'c5326635e6aa65dc4915c9b133f4afe31be6ba8a78544aadb05212e1ff1310f9'),
-    'fpga_gg': ('magic-trick-game-gear.fs', '90b14ff592ecd62a9b22463ad2f5395d62fe82b230223a7e449b656ab42e9bcb'),
-    'fpga_nes': ('magic-trick-nes.fs', 'b7cafbfb72855cf94b85f5e34d81f045f5ea8a30aca91f5fe4f190be0532c1fe'),
-    'fpga_lynx': ('magic-trick-lynx.fs', '9dc68edd11b90f21625764439e84c81f8eee1f69485b16faabbaf0b3653d9518'),
+    'fpga_gb': ('magic-trick-gb-gbc.fs', '957cc70290cc92db99d5b43713e51691d63aed2b5521a9dafa0b88c8dffedb4b'),
+    'fpga_gg': ('magic-trick-game-gear.fs', '608db6c515631d5f726310950e48426b85bcdbc3c9aa7e34689969f26c85e756'),
+    'fpga_nes': ('magic-trick-nes.fs', '51bf5d264c447e87f6f5e855c471e2537e0fbb7618fccce7c4b776f0437d1146'),
+    'fpga_lynx': ('magic-trick-lynx.fs', '94aa4d47b82825f4f3328c3d529fe8e41e1dcf7658765ea40e1f36f2313aaf71'),
     'fpga_chromagic': ('chromagic-1.0.1-fpga.fs', '79791d915060a9898c9be6adc7ab22f298cbea9619c6bb765b8667db62c337a2'),
 }
 # Images the installer can use only when the download bundles them. 'fpga_gb_next' is the opt-in
-# Halcyon GB/GBC core (fpga/cores/gb-gbc-next), written to slot 0 in place of 'fpga_gb'. Its
-# digest stays None until a Gowin build of it is bundled; until then it is never offered.
+# Halcyon GB/GBC core (fpga/cores/gb-gbc-next), written to slot 0 in place of 'fpga_gb'. A digest
+# of None means no Gowin build of it is bundled, and it is never offered.
 OPTIONAL_IMAGES = {
-    'fpga_gb_next': ('halcyon-gb-gbc-next.fs', None),
+    'fpga_gb_next': ('halcyon-gb-gbc-next.fs', '7c1c028b19ea2413b6e2ed0ec8d22bda76123f3fb919dbfe81ee314d59a872de'),
 }
 TABLE_OFFSET = 0x8000
 STOCK_APP = (0x10000, 0x100000)
@@ -251,7 +251,11 @@ def core_record(slots):
 
 def parse_core_record(flash):
     """Read the record from a full MCU flash image. Anything unexpected reads as 'nothing known'."""
-    sector = flash[CORE_RECORD_OFFSET:CORE_RECORD_OFFSET + CORE_RECORD_SIZE]
+    return parse_core_sector(flash[CORE_RECORD_OFFSET:CORE_RECORD_OFFSET + CORE_RECORD_SIZE])
+
+
+def parse_core_sector(sector):
+    """Read the record from its own flash sector (see parse_core_record)."""
     if not sector.startswith(CORE_RECORD_MAGIC):
         return {}
     size = int.from_bytes(sector[8:10], 'little')
@@ -266,6 +270,31 @@ def parse_core_record(flash):
         return {}
     return {int(k, 16): v for k, v in items.items()
             if re.fullmatch(r'0x[0-9a-f]{6}', k) and isinstance(v, str) and re.fullmatch(r'[0-9a-f]{64}', v)}
+
+
+def gb_core(record, running=None):
+    """Which Game Boy / Game Boy Color core slot 0 holds, from the core record: 'stock', 'opt-in'
+    or 'unknown'. Both report FPGA 50.1 (the minor number is the slot, which core switching relies
+    on), so the record is the only way to tell. A core written by another tool reads as 'unknown'
+    only if that tool also cleared the record; the installer's own writes always update it."""
+    if running is not None and not running.get('fpga', '').startswith('50.'):
+        return 'unknown'
+    written = record.get(SLOT_GB)
+    if written == IMAGES['fpga_gb'][1]:
+        return 'stock'
+    if written is not None and written == OPTIONAL_IMAGES['fpga_gb_next'][1]:
+        return 'opt-in'
+    return 'unknown'
+
+
+def read_installed_cores(port, folder, log=print):
+    """Read only the core record sector (4 KiB) and return {'gb': gb_core(...), 'record': {...}}.
+    Nothing is written. The read briefly resets the MCU, as the backup does."""
+    path = Path(folder) / 'core-record.bin'
+    running = version(port)
+    read_flash(port, CORE_RECORD_OFFSET, CORE_RECORD_SIZE, path, log)
+    record = parse_core_sector(path.read_bytes())
+    return {'gb': gb_core(record, running), 'record': record}
 
 
 def fpga_plan(layout, running, record, gb_key='fpga_gb'):
