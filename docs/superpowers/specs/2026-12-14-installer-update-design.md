@@ -183,6 +183,19 @@ python halcyon.py restore [BACKUP]
 - **`install`:** becomes `run(plan)`, using the same write calls. `install()` stays as `run(plan with everything that differs)`, so existing tests keep their meaning.
 - **Bug fix:** the GB core default comes from the record, not `gb_next=False`.
 
+## Decisions after the builder check (my calls, 2026-12-14)
+
+1. **`halcyon.py` keeps everything `halcyon_mcu.py` can do.** `--mcu PATH` accepts a Halcyon build or Magic Trick 1.0.0-beta.17, which is the way back. `--no-backup` stays. A plan with only the MCU ticked never touches the FPGA programmer: no `fpga.preflight`, and the version wait is the esptool-only one from `halcyon_mcu.wait_for_version`. Only plans that write a core run the programmer.
+2. **Experimental core installed, but this download doesn't bundle it.** The Game Boy row is locked unticked with "Your Experimental core is kept: this download doesn't include it". Writing other cores would need slot 0 rewritten, so in that case Game Gear + NES and Lynx are locked unticked too, with the same reason. The unit is never silently switched to Standard.
+3. **Game Boy choice when the record is unknown** (no record, an untrusted record, or a first install). The default is Standard, shown in the row's Standard / Experimental switch before Update, so it is never silent. The row reads "installed core unknown".
+4. **MCU "current"** means the version string from the console equals the bundled app's version. There is no hash read. A rebuilt app with the same version is written only if ticked (Reinstall everything, or tick it). The connect read stays about 8 KiB.
+5. **Connect read** runs only while the Update tab is showing and no other device job is running. One device lock is shared by Update, Library (USB and Wi-Fi modes) and Cartridge. A tab that needs the device while another job holds it waits and says so. The connect read is skipped, never forced, while Library or Cartridge work is running.
+6. **Spec over mockup:**
+   - Backup is a row in the list, as in the spec.
+   - First install shows the same separate rows, locked, not merged rows.
+   - "Back up only" stays in More. It is a small new operation: `Session.backup()` on its own, into the backups folder.
+7. **"Change folder" is remembered** in `~/.halcyon-installer.json`. `earlier_backup` and Restore search every backups folder the app has used (the default plus any chosen ones), so backups split across folders are still found by MAC.
+
 ## Constraints
 
 - **Hardware truths carried over:**
