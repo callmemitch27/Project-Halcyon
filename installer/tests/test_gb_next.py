@@ -111,36 +111,48 @@ if __name__ == '__main__':
 
 
 class AppButton(unittest.TestCase):
-    """The Game Boy core card's buttons run the normal install with the chosen core."""
-    def begin(self, gb_next):
-        import app
-        calls, works = [], []
-        fake = type('Fake', (), {})()
-        fake.busy, fake.consent, fake.ports = False, True, ['COM9']
-        fake.log = lambda *a: None
-        fake.run = lambda operation, work, folder: works.append((operation, work))
-        with patch.object(app, 'ask_directory', return_value=tempfile.gettempdir()), \
-                patch.object(app.core, 'cloud_service', return_value=None), \
-                patch('app.messagebox', create=True) as box, \
-                patch.object(app.core, 'install', side_effect=lambda *a, **k: calls.append(k)):
-            box.askyesno.return_value = True
-            asked = box.askyesno
-            app.App.begin(fake, 'install', gb_next=gb_next)
+    """The Update tab's Update runs core.run with the pick list's choice: the Game Boy core switch reaches it,
+    and an Experimental unit is never put back on Standard (the old Install did gb_next=False)."""
+    def begin(self, device, choice):
+        import app, plan, types
+        works = []
+        fake = types.SimpleNamespace(busy=False, consent=True, device=device, choice=choice, demo=None,
+                                     log=lambda *a: None, update_plan=None)
+        fake.current_plan = lambda: plan.make_plan(device, choice)
+        fake.one_port = lambda: 'COM9'
+        fake.take_device = lambda owner: True
+        fake.new_backup_folder = lambda: Path(tempfile.gettempdir()) / 'Halcyon-backup-test'
+        fake.run = lambda operation, work, folder, **kw: works.append((operation, work))
+        with patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (NEXT_NAME, NEXT_DIGEST)}), \
+                patch.object(app.settings, 'known_roots', return_value=[]), \
+                patch.object(app.core, 'install', side_effect=AssertionError('the Update tab never calls install')), \
+                patch.object(app.core, 'run') as run:
+            app.App.begin_update(fake)
             operation, work = works[0]
             work()
-        return operation, calls[0], asked.call_args[0][1]
+            kwargs = run.call_args.kwargs
+            gb_key = plan.make_plan(kwargs['expect'], kwargs['choice']).gb_key
+        self.assertEqual(operation, 'update')
+        return kwargs['choice'], gb_key
 
-    def test_experimental_installs_the_next_core(self):
-        operation, kwargs, question = self.begin(True)
-        self.assertEqual((operation, kwargs), ('install', {'gb_next': True}))
-        self.assertIn('experimental Game Boy core', question)
+    def device(self, gb_digest):
+        import plan
+        return plan.Device('three-systems', dict(core.TARGET), {**OTHERS, core.SLOT_GB: gb_digest}, 'aa:bb', '14 Dec')
 
-    def test_standard_switches_back(self):
-        operation, kwargs, question = self.begin(False)
-        self.assertEqual((operation, kwargs), ('install', {}))
-        self.assertIn('standard Game Boy core', question)
+    def test_experimental_installed_is_kept(self):
+        import plan
+        with patch.object(core, 'bundled', return_value=True):
+            choice, gb_key = self.begin(self.device(NEXT_DIGEST), plan.Choice(frozenset({'mcu'})))
+        self.assertIsNone(choice.gb)
+        self.assertEqual(gb_key, 'fpga_gb_next')
 
-    def test_install_button_is_unchanged(self):
-        operation, kwargs, question = self.begin(None)
-        self.assertEqual(kwargs, {})
-        self.assertTrue(question.startswith('Install '))
+    def test_switch_to_experimental(self):
+        import plan
+        with patch.object(core, 'bundled', return_value=True):
+            choice, gb_key = self.begin(self.device(GB), plan.Choice(gb='experimental'))
+        self.assertEqual((choice.gb, gb_key), ('experimental', 'fpga_gb_next'))
+
+    def test_switch_back_to_standard(self):
+        import plan
+        choice, gb_key = self.begin(self.device(NEXT_DIGEST), plan.Choice(gb='standard'))
+        self.assertEqual((choice.gb, gb_key), ('standard', 'fpga_gb'))

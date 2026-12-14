@@ -2,6 +2,7 @@
 Run this file directly to print the contrast table: python tests/test_theme.py"""
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -36,7 +37,6 @@ def pairs(T):
         ('Secondary button label', T.ink, T.surface, text),
         ('Secondary button label, hovered', T.ink, T.hover(T.surface), text),
         ('Secondary button label, pressed', T.ink, T.pressed(T.surface), text),
-        ('Secondary button outline', T.rule, T.bg, 1.0),
         ('Danger button label', T.on_accent, T.down, text),
         ('Danger button label, hovered', T.on_accent, T.hover(T.down), text),
         ('Danger button label, pressed', T.on_accent, T.pressed(T.down), text),
@@ -119,16 +119,31 @@ class LiveSwitch(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        # No Chromatic is ever read here, and the real settings file is never touched.
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.patches = [patch.object(app.core, 'device_ports', lambda: []),
+                       patch.object(app.settings, '_path', lambda: Path(cls.tmp.name) / 'settings.json'),
+                       patch.object(app.settings, 'default_root', lambda: Path(cls.tmp.name) / 'backups')]
+        for p in cls.patches:
+            p.start()
         try:
             with patch.dict(os.environ, {'HALCYON_THEME': 'light'}):
                 cls.app = app.App()
         except Exception as exc:   # no display (e.g. a headless CI runner)
+            cls.tearDownPatches()
             raise unittest.SkipTest('needs a display: %s' % exc)
+
+    @classmethod
+    def tearDownPatches(cls):
+        for p in reversed(cls.patches):
+            p.stop()
+        cls.tmp.cleanup()
 
     @classmethod
     def tearDownClass(cls):
         cls.app.root.destroy()
         app.T.use('light')
+        cls.tearDownPatches()
 
     def switch(self, mode):
         with patch.dict(os.environ, {'HALCYON_THEME': mode}):
@@ -139,7 +154,7 @@ class LiveSwitch(unittest.TestCase):
         a = self.app
         a.operation, a.folder, a.history = 'covers', None, []
         a.route, a.library_result = 'folder', 'Added box art for 3 games.'
-        for screen in (a.show_home, a.show_library, a.show_cartridge, lambda: a.finished(None)):
+        for screen in (a.show_update, a.show_library, a.show_cartridge, lambda: a.finished(None)):
             screen()
             mode = a.mode
             for theme in ('dark', 'light'):
@@ -150,7 +165,7 @@ class LiveSwitch(unittest.TestCase):
                 self.assertEqual(a.mode, mode)
 
     def test_a_switch_waits_for_an_open_dialog(self):
-        self.app.show_home()
+        self.app.show_update()
         with patch.object(app.Modal, 'depth', 1):
             self.switch('dark')
             self.assertEqual(app.T.mode, 'light')

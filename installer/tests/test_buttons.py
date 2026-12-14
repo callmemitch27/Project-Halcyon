@@ -76,8 +76,14 @@ class FlatWidgets(unittest.TestCase):
     def test_buttons_are_flat(self):
         b = app.PixelButton(self.frame, 'OK', lambda: None, self.FONT)
         self.assertFalse(hasattr(app.T, 'lip'))
+        self.assertEqual(b.RADIUS, 8)
         self.assertEqual(b.h, b.font.metrics('linespace') + 16)
         b.draw()
+        # No lip: one rounded face of radius 8 and the label, nothing drawn under or below the face.
+        face, label = b.find_all()
+        self.assertEqual(b.type(face), 'polygon')
+        self.assertEqual(b.coords(face), [float(c) for c in app.rounded_points(0, 0, b.w, b.h, 8)])
+        self.assertEqual(b.type(label), 'text')
 
     def test_segmented_and_tabs(self):
         got = []
