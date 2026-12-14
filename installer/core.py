@@ -76,6 +76,57 @@ assert len(TARGET['chromatic']) <= 32, TARGET['chromatic']
 # any core may be running (50.1 GB, 50.2 GG, 50.3 Lynx, 50.4 NES); a real power-on always starts the Game Boy core.
 INSTALLED = dict(TARGET, fpga=('50.1', '50.2', '50.3', '50.4'))
 
+# Online firmware (online.py): a newer release's images, downloaded and checked, replace the bundled ones.
+# A release whose firmware.json asks for a newer installer than MIN_INSTALLER allows is never used: raise
+# MIN_INSTALLER to the release's INSTALLER_VERSION when it changes what the installer must know (an image
+# key, the partition layout, the flashing steps, FPGA version numbers, the MCU version pattern).
+MIN_INSTALLER = '1.3.0'
+IMAGE_PATHS = {}               # key -> a downloaded image's path, in place of FIRMWARE_DIR / name
+FIRMWARE_SOURCE = 'bundled'    # or 'downloaded'
+_BUNDLED = dict(RELEASE=RELEASE, IMAGES=dict(IMAGES), OPTIONAL_IMAGES=dict(OPTIONAL_IMAGES),
+                PAST_GB_CORES=dict(PAST_GB_CORES))
+
+
+def _targets(release):
+    target = {'mcu': 'v' + release, 'fpga': '50.1',
+              'chromatic': 'Halcyon ' + release.removeprefix('halcyon-') + ' (ChroMagic)'}
+    if len(target['chromatic']) > 32:
+        raise ValueError(f'{release} is too long a release name for the Chromatic.')
+    return target, dict(target, fpga=('50.1', '50.2', '50.3', '50.4'))
+
+
+def use_firmware(release, images, optional, paths, past_gb_cores=None):
+    """Install from a downloaded release: images/optional are {key: (name, sha256)} like IMAGES, paths
+    {key: Path} for the files not bundled. The bundled Game Boy cores become past cores, so a unit on
+    them still reads as Standard or Experimental."""
+    global RELEASE, TARGET, INSTALLED, IMAGES, OPTIONAL_IMAGES, PAST_GB_CORES, IMAGE_PATHS, FIRMWARE_SOURCE
+    if set(images) != set(_BUNDLED['IMAGES']) or set(optional) != set(_BUNDLED['OPTIONAL_IMAGES']):
+        raise ValueError('That firmware has other images than this installer knows.')
+    target, installed = _targets(release)
+    past = dict(_BUNDLED['PAST_GB_CORES'])
+    past.update(past_gb_cores or {})
+    past[_BUNDLED['IMAGES']['fpga_gb'][1]] = 'stock'
+    if _BUNDLED['OPTIONAL_IMAGES']['fpga_gb_next'][1]:
+        past[_BUNDLED['OPTIONAL_IMAGES']['fpga_gb_next'][1]] = 'opt-in'
+    RELEASE, TARGET, INSTALLED = release, target, installed
+    IMAGES, OPTIONAL_IMAGES, PAST_GB_CORES = dict(images), dict(optional), past
+    IMAGE_PATHS, FIRMWARE_SOURCE = {k: Path(v) for k, v in paths.items()}, 'downloaded'
+
+
+def use_bundled():
+    """Back to the firmware in this download."""
+    global RELEASE, TARGET, INSTALLED, IMAGES, OPTIONAL_IMAGES, PAST_GB_CORES, IMAGE_PATHS, FIRMWARE_SOURCE
+    if FIRMWARE_SOURCE == 'bundled':
+        return   # already: keep the tables as they are (tests patch them in place)
+    RELEASE = _BUNDLED['RELEASE']
+    TARGET, INSTALLED = _targets(RELEASE)
+    IMAGES, OPTIONAL_IMAGES = dict(_BUNDLED['IMAGES']), dict(_BUNDLED['OPTIONAL_IMAGES'])
+    PAST_GB_CORES, IMAGE_PATHS, FIRMWARE_SOURCE = dict(_BUNDLED['PAST_GB_CORES']), {}, 'bundled'
+
+
+def bundled_release():
+    return _BUNDLED['RELEASE']
+
 # Applications this installer recognises in a backup. Anything else is refused.
 KNOWN_APP = re.compile(r'0\.13\.[0-8](?:-art\d+(?:-wifi\d+)?)?|three-systems-mb\d+|1\.0\.0-beta(?:\.\d+)?|'
                        r'halcyon-\d+\.\d+\.\d+(?:-[0-9a-z.]+)?')   # Project Halcyon builds
@@ -84,10 +135,13 @@ KNOWN_RUNNING_FPGA = re.compile(r'18\.\d+|50\.[1234]')
 
 
 def image(key):
-    """Return the path of a bundled image after checking its SHA-256."""
+    """Return the path of an image (bundled, or downloaded by online.py) after checking its SHA-256."""
     name, digest = IMAGES[key] if key in IMAGES else OPTIONAL_IMAGES[key]
-    path = FIRMWARE_DIR / name
+    path = IMAGE_PATHS.get(key, FIRMWARE_DIR / name)
     if digest is None or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        if key in IMAGE_PATHS:
+            raise ValueError(f'Downloaded firmware {name} is missing or damaged. Turn off "Check GitHub for new '
+                             'firmware" in More, or delete the folder ' + str(path.parent) + '. Nothing was written.')
         raise ValueError(f'Bundled firmware {name} is missing or damaged. Extract the complete download. Nothing was written.')
     return path
 

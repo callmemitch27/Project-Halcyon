@@ -6,7 +6,7 @@ try:
 except ImportError:   # command-line mode does not need a window
     tk = None
 from dataclasses import replace
-import core, fpga, library, cartridge, cart_backups, plan, settings
+import core, fpga, library, cartridge, cart_backups, online, plan, settings
 import cart_game_saves, cart_replacement, cheat_packs
 from settings import documents_folder
 
@@ -748,6 +748,7 @@ class App:
         self.device_wait = None   # a Library or Cartridge job waiting for the device
         self.card_root = self.counts_cache = None   # the card reader's card, and what is on it
         self.has_next = core.bundled('fpga_gb_next')
+        self.firmware_note, self.firmware_waiting, self.checking_firmware = None, None, False
         core.EVENT_HOOK = lambda kind, data: self.events.put(('event', (kind, data)))
 
         self.build_chrome()
@@ -1096,6 +1097,13 @@ class App:
                        wrap=640).pack(side='left')
             self.link(line, 'Change folder', self.change_backups_folder, T.accent, self.f_small,
                       T.ink).pack(side='left', padx=(8, 0))
+        if self.firmware_note:
+            text, link = self.firmware_note
+            line = tk.Frame(body, bg=T.bg); line.pack(fill='x', pady=(10, 0))
+            self.label(line, text, self.f_small, T.dim, wrap=640).pack(side='left')
+            if link:
+                self.link(line, 'Get the new installer', lambda: webbrowser.open(online.RELEASES_URL), T.accent,
+                          self.f_small, T.ink).pack(side='left', padx=(8, 0))
         bottom = tk.Frame(body, bg=T.bg); bottom.pack(fill='x', pady=(14, 0))
         self.more_link = self.link(bottom, 'More', lambda: self.more_menu(show=True), T.mid, self.f_small, T.accent)
         self.more_link.pack(side='left')
@@ -1145,7 +1153,8 @@ class App:
             self.draw_update()
 
     def more_menu(self, show=False):
-        """The rare actions: Reinstall everything, Restore a backup, Back up only and Uninstall (in red)."""
+        """The rare actions: Reinstall everything, Restore a backup, Back up only and Uninstall (in red), then
+        the "Check GitHub for new firmware" setting."""
         if getattr(self, 'more', None) is not None and self.more.winfo_exists():
             self.more.destroy()
         menu = self.more = tk.Menu(self.root, tearoff=0, bg=T.surface, fg=T.ink, activebackground=T.fill,
@@ -1155,10 +1164,88 @@ class App:
         menu.add_command(label='Back up only', command=self.begin_backup)
         menu.add_command(label='Uninstall (back to ChroMagic)', command=self.begin_uninstall, foreground=T.down,
                          activeforeground=T.down)
+        menu.add_separator()
+        self.firmware_var = tk.BooleanVar(menu, settings.check_firmware())
+        menu.add_checkbutton(label='Check GitHub for new firmware', command=self.toggle_firmware_check,
+                             variable=self.firmware_var, selectcolor=T.accent)
         if show:
             link = self.more_link
             menu.tk_popup(link.winfo_rootx(), link.winfo_rooty() + link.winfo_height())
         return menu
+
+    # ---------- newer firmware from GitHub (online.py) ----------
+    def start_firmware(self):
+        """At startup: use a complete, checked set downloaded earlier, then look on GitHub in the background."""
+        if self.demo is not None or not settings.check_firmware():
+            return
+        found = online.cached()
+        if found:
+            self.use_firmware(*found)
+        self.check_firmware()
+
+    def check_firmware(self):
+        if self.checking_firmware:
+            return
+        self.checking_firmware = True
+
+        def worker():
+            result, folder = online.check(), None
+            if result.status == 'ready' and (core.FIRMWARE_SOURCE != 'downloaded' or core.RELEASE != result.manifest.release):
+                try:
+                    folder = online.download(result.manifest)
+                except Exception as exc:
+                    result = online.Check('offline', result.manifest, str(exc) or exc.__class__.__name__)
+            self.events.put(('firmware', (result, folder)))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def firmware_checked(self, payload):
+        """A check finished: switch to the downloaded set when no job runs (else when it ends), or say that the
+        release needs the new installer. A failure is quiet: the firmware in use stays."""
+        self.checking_firmware = False
+        result, folder = payload
+        if not settings.check_firmware():
+            return
+        if result.status == 'needs_installer':
+            self.firmware_note = (result.manifest.label + ' is out and needs the new installer.', True)
+            self.draw_update()
+        elif folder is not None:
+            self.firmware_waiting = (result.manifest, folder)
+            self.apply_waiting_firmware()
+
+    def apply_waiting_firmware(self):
+        if self.firmware_waiting is None or self.busy or not self.can_repaint():
+            return   # never under an open question: what it asked about must be what gets written
+        m, folder = self.firmware_waiting
+        self.firmware_waiting = None
+        try:
+            self.use_firmware(m, folder)
+            online.prune(m.release)
+        except ValueError:
+            return
+        self.draw_update()
+
+    def use_firmware(self, m, folder):
+        online.use(m, folder)
+        self.has_next = core.bundled('fpga_gb_next')
+        self.firmware_note = ('Using %s firmware, downloaded from GitHub.' % m.label, False)
+
+    def toggle_firmware_check(self):
+        if self.busy:
+            messagebox.showinfo('Still working', 'Change this when the installer says Done or Stopped.')
+            return
+        on = not settings.check_firmware()
+        try:
+            settings.set_check_firmware(on)
+        except OSError as exc:
+            messagebox.showerror('Project Halcyon', str(exc))
+            return
+        if on:
+            self.start_firmware()
+        else:
+            core.use_bundled()
+            self.has_next = core.bundled('fpga_gb_next')
+            self.firmware_note = self.firmware_waiting = None
+            self.draw_update()
 
     def reinstall_everything(self):
         if self.device is not None and not self.busy:
@@ -3451,12 +3538,16 @@ class App:
                     self.cart_art_done()
             elif kind == 'inspected':
                 self.inspected(payload)
+            elif kind == 'firmware':
+                self.firmware_checked(payload)
             elif kind == 'recheck':
                 self.busy = False
                 if self.mode == 'finished':
                     self.rechecked(payload)
         if changed and self.mode == 'running':
             self.draw_steps(); self.draw_progress()
+        if self.firmware_waiting is not None and not self.busy:
+            self.apply_waiting_firmware()
 
     def animate(self):
         """The little bits of life: the pulsing step marker (twice a second), and the progress bar's swell and
@@ -3606,4 +3697,6 @@ if __name__ == '__main__':
             print('ERROR: ' + str(exc), flush=True)
             sys.exit(1)
     else:
-        App().root.mainloop()
+        window = App()
+        window.start_firmware()
+        window.root.mainloop()

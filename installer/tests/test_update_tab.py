@@ -62,6 +62,51 @@ class UpdateTab(unittest.TestCase):
         a.root.update_idletasks()
         return a
 
+    def downloaded(self):
+        """A newer release (1.4.0) downloaded into a temporary cache: (Check, folder)."""
+        import json, online
+        from test_online import Server, release
+        doc, files = release()
+        m = online.parse(json.dumps(doc).encode())
+        return online.Check('ready', m), online.download(m, Server(doc, files), Path(self.tmp.name) / 'fw')
+
+    def test_downloaded_firmware_waits_for_the_job_then_replans(self):
+        self.addCleanup(core.use_bundled)
+        a = self.show(OLD)
+        a.busy = True
+        a.firmware_checked(self.downloaded())
+        self.assertEqual(core.FIRMWARE_SOURCE, 'bundled')   # never under a running job
+        a.busy = False
+        with patch('online.prune'):
+            a.poll_events()
+        a.root.update_idletasks()
+        self.assertEqual(core.RELEASE, 'halcyon-1.4.0')
+        self.assertEqual(plan.make_plan(OLD).row('mcu').status, '1.2.0 \u2192 1.4.0')
+        self.assertEqual(a.firmware_note, ('Using Halcyon 1.4.0 firmware, downloaded from GitHub.', False))
+
+    def test_release_needing_a_new_installer_says_so(self):
+        import online
+        from test_online import release
+        import json
+        doc, _ = release(min_installer='9.0.0')
+        a = self.show(OLD)
+        a.firmware_checked((online.Check('needs_installer', online.parse(json.dumps(doc).encode())), None))
+        self.assertEqual(a.firmware_note, ('Halcyon 1.4.0 is out and needs the new installer.', True))
+        self.assertEqual(core.FIRMWARE_SOURCE, 'bundled')
+        a.firmware_note = None
+
+    def test_turning_the_check_off_goes_back_to_the_bundled_firmware(self):
+        self.addCleanup(core.use_bundled)
+        self.addCleanup(settings.set_check_firmware, True)
+        a = self.show(OLD)
+        with patch('online.prune'):
+            a.firmware_checked(self.downloaded())
+        self.assertEqual(core.FIRMWARE_SOURCE, 'downloaded')
+        a.toggle_firmware_check()
+        self.assertFalse(settings.check_firmware())
+        self.assertEqual(core.FIRMWARE_SOURCE, 'bundled')
+        self.assertIsNone(a.firmware_note)
+
     def test_rows_from_plan(self):
         a = self.show(OLD)
         shown = plan.make_plan(OLD)
@@ -382,7 +427,10 @@ class UpdateTab(unittest.TestCase):
     def test_more_menu_has_four_actions(self):
         a = self.show(UP_TO_DATE)
         menu = a.more_menu()
-        self.assertEqual([menu.entrycget(i, 'label') for i in range(menu.index('end') + 1)], MORE)
+        self.assertEqual([menu.entrycget(i, 'label') for i in range(4)], MORE)
+        self.assertEqual((menu.type(4), menu.type(5)), ('separator', 'checkbutton'))
+        self.assertEqual(menu.entrycget(5, 'label'), 'Check GitHub for new firmware')
+        self.assertEqual(menu.index('end'), 5)
         self.assertEqual(str(menu.entrycget(3, 'foreground')), app.T.down)
         menu.invoke(0)   # Reinstall everything ticks every row
         self.assertTrue(all(a.row_widgets[k].ticked for k in ('mcu', 'gb', 'ggnes', 'lynx')))

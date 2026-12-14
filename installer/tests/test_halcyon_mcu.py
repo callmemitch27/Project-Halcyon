@@ -4,6 +4,15 @@ from unittest.mock import patch
 import core, fpga, halcyon_mcu
 from test_safety import backup, put_app
 from test_halcyon_cli import Chromatic, SILENT
+import settings
+
+
+def setUpModule():
+    """Never look on GitHub for firmware here."""
+    patcher = patch.object(settings, 'check_firmware', return_value=False)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
 
 MT = {'mcu': 'v' + halcyon_mcu.MAGIC_TRICK_RELEASE, 'fpga': '50.1', 'chromatic': 'Magic Trick 1.0 beta (ChroMagic)'}
 HALCYON = {'mcu': 'v' + core.RELEASE, 'fpga': '50.1', 'chromatic': core.TARGET['chromatic']}

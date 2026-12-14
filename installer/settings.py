@@ -1,4 +1,4 @@
-"""What the installer remembers between runs: the risk-notice consent and where backups are kept."""
+"""What the installer remembers between runs: the risk-notice consent, where backups are kept and whether to check GitHub for firmware."""
 import json, os, sys, tempfile
 from pathlib import Path
 
@@ -105,3 +105,14 @@ def known_roots():
         if isinstance(k, str) and Path(k) not in roots:
             roots.append(Path(k))
     return roots
+
+
+def check_firmware():
+    """Whether to look on GitHub for newer firmware (on unless turned off)."""
+    return load().get('check_firmware', True) is not False
+
+
+def set_check_firmware(on):
+    data = load()
+    data['check_firmware'] = bool(on)
+    save(data)

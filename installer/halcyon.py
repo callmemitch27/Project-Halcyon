@@ -1,12 +1,14 @@
 """Project Halcyon from the command line: the installer's own update engine, without the window.
 
-    python halcyon.py status [--json]
+    python halcyon.py status [--json] [--online|--offline]
     python halcyon.py update [--only mcu,gb,ggnes,lynx] [--all] [--gb standard|experimental]
                              [--mcu PATH] [--gb-image PATH] [--fresh-backup] [--no-backup]
-                             [--backup-dir DIR] [--yes]
+                             [--backup-dir DIR] [--online|--offline] [--yes]
     python halcyon.py backup [--backup-dir DIR]
     python halcyon.py restore [BACKUP] [--yes]
 
+status and update first look on GitHub for newer firmware (online.py), as the window does, unless the
+setting is off: --online checks anyway, --offline uses only the firmware in this download.
 status shows what the connected Chromatic runs (as halcyon_versions.py did) and the pick list.
 update writes what differs, or the items in --only; a locked item is added with a line saying why.
 --mcu and --gb-image write a local build instead of the bundled image (this replaces halcyon_mcu.py;
@@ -21,7 +23,7 @@ Magic Trick's MCU app back first (update --only mcu --mcu installer/firmware/mag
 import argparse, contextlib, dataclasses, datetime, json, sys, time
 from pathlib import Path
 
-import core, plan, settings
+import core, online, plan, settings
 import halcyon_mcu
 
 ITEMS = ('mcu', 'gb', 'ggnes', 'lynx')
@@ -86,7 +88,23 @@ def print_plan(p, notes=None):
     print(f'About {plan.minutes(p)} min.' if p.writes else 'Nothing to write.')
 
 
+def firmware(args):
+    """Pick the firmware to write (online.prepare) and say which on stderr. Returns the Check."""
+    want = args.online or (not args.offline and settings.check_firmware())
+    result = online.prepare(online=want, log=lambda line: print(line, file=sys.stderr))
+    if result.status == 'needs_installer':
+        print(f'{result.manifest.label} is out, but it needs the new installer: {online.RELEASES_URL}',
+              file=sys.stderr)
+    if core.FIRMWARE_SOURCE == 'downloaded':
+        print(f'Using Halcyon {core.RELEASE.removeprefix("halcyon-")} firmware downloaded from GitHub.',
+              file=sys.stderr)
+    elif want and result.status == 'offline' and result.error != 'offline':
+        print(f"Couldn't check GitHub for new firmware ({result.error}). Using this download's.", file=sys.stderr)
+    return result
+
+
 def status(args):
+    checked = firmware(args)
     port = the_port()
     device = read_device(port, settings.backups_root())
     p = plan.make_plan(device)
@@ -95,7 +113,10 @@ def status(args):
         print(json.dumps({'versions': device.running, 'gb_core': gb_core(device), 'layout': device.layout,
                           'mac': device.mac, 'earlier_backup': device.earlier,
                           'rows': [dataclasses.asdict(r) for r in p.rows], 'steps': p.steps,
-                          'estimate_s': p.estimate_s}, indent=2))
+                          'estimate_s': p.estimate_s,
+                          'firmware': {'release': core.RELEASE, 'source': core.FIRMWARE_SOURCE},
+                          'needs_installer': checked.manifest.release if checked.status == 'needs_installer'
+                          else None}, indent=2))
         return 0
     print(json.dumps(versions))
     print(f'Layout: {device.layout}. This installer: Project Halcyon {core.INSTALLER_VERSION}.')
@@ -133,6 +154,7 @@ def local_images(args):
 
 def update(args):
     images, notes = local_images(args)
+    firmware(args)
     port = the_port()
     root = Path(args.backup_dir) if args.backup_dir else settings.backups_root()
     device = read_device(port, root)
@@ -203,11 +225,18 @@ def restore(args):
     return 0
 
 
+def online_flags(sub):
+    net = sub.add_mutually_exclusive_group()
+    net.add_argument('--online', action='store_true', help='check GitHub for newer firmware even if turned off')
+    net.add_argument('--offline', action='store_true', help="use only the firmware in this download")
+
+
 def parser():
     top = argparse.ArgumentParser(prog='halcyon.py', description=__doc__.split('\n\n')[0])
     sub = top.add_subparsers(dest='command', required=True)
     s = sub.add_parser('status', help="show the Chromatic's versions and what an update would write")
     s.add_argument('--json', action='store_true', help='print it as JSON')
+    online_flags(s)
     s.set_defaults(func=status)
 
     u = sub.add_parser('update', help='write what differs (or the items in --only)')
@@ -222,6 +251,7 @@ def parser():
     kind.add_argument('--no-backup', action='store_true',
                       help='read only the partition table (MCU-only updates; keep an earlier backup)')
     u.add_argument('--backup-dir', metavar='DIR', help='the backups folder (default: the installer\'s)')
+    online_flags(u)
     u.add_argument('--yes', action='store_true', help='don\'t ask before writing')
     u.add_argument('--mcu-alias', action='store_true', help=argparse.SUPPRESS)   # halcyon_mcu.py: MCU-only or refuse
     u.set_defaults(func=update)

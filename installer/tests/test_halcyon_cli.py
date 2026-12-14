@@ -21,7 +21,7 @@ def setUpModule():
     _home = tempfile.TemporaryDirectory()
     root = Path(_home.name) / 'backups'
     root.mkdir()
-    for name, value in (('backups_root', root), ('known_roots', [root])):
+    for name, value in (('backups_root', root), ('known_roots', [root]), ('check_firmware', False)):
         patcher = patch.object(settings, name, return_value=value)
         patcher.start()
         unittest.addModuleCleanup(patcher.stop)
@@ -127,6 +127,43 @@ class Status(unittest.TestCase):
         self.assertEqual(data['versions'], OLD_RELEASE)
         self.assertEqual(data['gb_core'], 'stock')
         self.assertEqual([r['key'] for r in data['rows'] if r['ticked'] and r['key'] != 'backup'], ['mcu'])
+
+    def test_online_uses_newer_firmware_from_github(self):
+        import online
+        from test_online import Server, release
+        device = Device('three-systems', OLD_RELEASE, dict(CURRENT), None, None)
+        doc, files = release()
+        self.addCleanup(core.use_bundled)
+        with tempfile.TemporaryDirectory() as tmp, one_device(), patch.object(core, 'inspect', return_value=device), \
+                patch.object(core, 'check_port_access'), patch.object(online, 'fetch', Server(doc, files)), \
+                patch.object(online, 'cache_root', return_value=Path(tmp)):
+            code, out = cli('status', '--online')
+            core.use_bundled()
+        self.assertEqual(code, 0)
+        self.assertIn('Using Halcyon 1.4.0 firmware downloaded from GitHub.', out)
+        self.assertIn('[x] MCU firmware  1.2.0 -> 1.4.0', out)
+
+    def test_release_needing_a_new_installer_is_named_not_used(self):
+        import online
+        from test_online import Server, release
+        device = Device('three-systems', OLD_RELEASE, dict(CURRENT), None, None)
+        doc, files = release(min_installer='9.0.0')
+        with tempfile.TemporaryDirectory() as tmp, one_device(), patch.object(core, 'inspect', return_value=device), \
+                patch.object(core, 'check_port_access'), patch.object(online, 'fetch', Server(doc, files)), \
+                patch.object(online, 'cache_root', return_value=Path(tmp)):
+            code, out = cli('status', '--online')
+        self.assertIn('Halcyon 1.4.0 is out, but it needs the new installer', out)
+        self.assertIn('[x] MCU firmware  1.2.0 -> 1.3.0', out)
+
+    def test_offline_never_fetches(self):
+        import online
+        device = Device('three-systems', OLD_RELEASE, dict(CURRENT), None, None)
+        with one_device(), patch.object(core, 'inspect', return_value=device), \
+                patch.object(core, 'check_port_access'), patch.object(settings, 'check_firmware', return_value=True), \
+                patch.object(online, 'fetch', side_effect=AssertionError('fetched')):
+            code, out = cli('status', '--json', '--offline')
+        self.assertEqual(json.loads(out)['firmware'], {'release': core.RELEASE, 'source': 'bundled'})
+        self.assertIsNone(json.loads(out)['needs_installer'])
 
     def test_locked_rows_show_their_reason(self):
         device = Device('three-systems', {**OLD_RELEASE, 'fpga': '18.38'}, {}, None, None)

@@ -6,7 +6,7 @@ The desktop app for Project Halcyon: it reads what your ModRetro Chromatic has, 
 
 > **Beta firmware, installed at your own risk.** Project Halcyon and Magic Trick are independent community projects, not made, endorsed or supported by ModRetro. The installer rewrites your Chromatic's MCU and FPGA firmware and may void your warranty. Read the [recovery guide](../docs/recovery.md) before you install.
 
-One app installs Project Halcyon 1.3.0 on a ModRetro Chromatic, updates an earlier install, or uninstalls it. It has three tabs: **Update**, **Library** (the SD card) and **Cartridge** (game carts). Python, esptool, openFPGALoader and all firmware are bundled. No internet connection is needed.
+One app installs Project Halcyon 1.3.0 on a ModRetro Chromatic, updates an earlier install, or uninstalls it. It has three tabs: **Update**, **Library** (the SD card) and **Cartridge** (game carts). Python, esptool, openFPGALoader and all firmware are bundled. No internet connection is needed; with one, the installer also picks up newer firmware from GitHub (see [Newer firmware](#newer-firmware-from-github)).
 
 **What you get:** Game Boy, Game Boy Color, Game Gear, Master System, NES and Atari Lynx on one device, switching cores automatically. Cover art and gameplay previews, Game Genie cheats, Recent games, last-game startup, native save states for all six systems (three slots per game, kept on the SD card), Game Gear in-game saves on the SD card, Wi-Fi file transfers, game carts that play without an SD card, and the Magic Trick boot animation.
 
@@ -60,15 +60,23 @@ What the installer does when you press Update, for the ticked rows:
 
 It never writes the SD card or the bootloader, and never erases the whole flash. When it says it's done, turn the Chromatic off and on once. Settings > About shows MCU **vhalcyon-1.3.0**. The tabs stay greyed out until a run finishes.
 
+## Newer firmware from GitHub
+
+When it opens, the installer checks the latest Project Halcyon release on GitHub. If it has newer MCU firmware or cores, they are downloaded to `~/.halcyon-installer-firmware`, each one checked against the SHA-256 the release lists, and used in place of the bundled ones: the Update tab then says **Using Halcyon X firmware, downloaded from GitHub** and ticks what changed. A file that fails its check is deleted and never written. Nothing switches while a job runs.
+
+Most releases only change firmware, so this installer keeps working. A release that needs installer changes too says **Halcyon X is out and needs the new installer** with a link, and the installer keeps offering the firmware it has. With no connection, it uses the newest complete download, or the bundled firmware.
+
+To use only the bundled firmware, untick **More > Check GitHub for new firmware**. The checksums come from the same release, so they catch a broken download, not a changed release.
+
 ## Command line: halcyon.py
 
 `installer/halcyon.py` runs the same engine without the window, for scripts and for checking a unit. It needs esptool (`pip install esptool==4.13.0`); only runs that write a core, and restore, also use the bundled FPGA programmer.
 
 ```sh
-python halcyon.py status [--json]
+python halcyon.py status [--json] [--online | --offline]
 python halcyon.py update [--only mcu,gb,ggnes,lynx] [--all] [--gb standard|experimental]
                          [--mcu PATH] [--gb-image PATH] [--fresh-backup | --no-backup]
-                         [--backup-dir DIR] [--yes]
+                         [--backup-dir DIR] [--online | --offline] [--yes]
 python halcyon.py backup [--backup-dir DIR]
 python halcyon.py restore [BACKUP] [--yes]
 ```
@@ -76,6 +84,7 @@ python halcyon.py restore [BACKUP] [--yes]
 - **status** prints what the connected Chromatic runs and the same pick list the Update tab shows (what an update would write). It replaces `halcyon_versions.py`, which is now an alias.
 - **update** writes what differs, or only the items in `--only`; `--all` writes every item. A locked item that has to come with another is added with a line saying why. Without `--yes` it shows the list and asks first.
 - **--mcu PATH** and **--gb-image PATH** write a local build instead of the bundled image. `--mcu` takes a Halcyon `mcu_fw` build, or `firmware/magic-trick-1.0.0-beta.17-mcu.bin`, the way back to Magic Trick.
+- **status** and **update** look on GitHub for newer firmware as the window does (stderr says which firmware is used), unless the window's setting is off. **--online** checks anyway; **--offline** uses only the bundled firmware. `status --json` adds `firmware` (`release`, `source`: `bundled` or `downloaded`) and `needs_installer`.
 - **--no-backup** reads only the partition table (for MCU-only updates, keeping an earlier backup); **--fresh-backup** forces a full one.
 - **backup** takes a verified backup and writes nothing else. **restore** takes an `mcu-backup.bin` or its folder; by default it picks the newest backup of the connected Chromatic from every backups folder the installer has used.
 - Backups go to the installer's backups folder (`Documents/Project Halcyon/backups`, or the folder chosen in the app) unless `--backup-dir` says otherwise.
