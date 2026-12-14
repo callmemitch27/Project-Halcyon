@@ -337,6 +337,10 @@ static void RunJob(const Job_t *Job)
             free(Worker.Pixels); Worker.Pixels = NULL;
             Result.Error = S->Continue ? S->Continue() : ESP_ERR_NOT_SUPPORTED;
             break;
+        case kRomActionStartAuto:
+            free(Worker.Pixels); Worker.Pixels = NULL;
+            Result.Error = S->StartAutoIndex ? S->StartAutoIndex(Job->Index) : ESP_ERR_NOT_SUPPORTED;
+            break;
         case kRomActionContinueAuto:
             free(Worker.Pixels); Worker.Pixels = NULL;
             Result.Error = S->ContinueAuto ? S->ContinueAuto() : ESP_ERR_NOT_SUPPORTED;
@@ -438,6 +442,21 @@ static void ProcessOne(void)
         if (HaveArt && !Worker.Pixels) Worker.Pixels = AllocatePixels();
         if (Worker.Pixels || HaveDetails) Result = HaveArt ? SDCard_MountArt(&Card) : SDCard_MountPreview(&Card);
     }
+    if (HaveDetails && Result != ESP_ERR_INVALID_STATE) {   /* else it stays asked for */
+        /* First: A in the list may be waiting for it (auto save); the cover takes longer. */
+        RomDetails_t Details = {0};
+        portENTER_CRITICAL(&Lock);
+        const bool Wanted = Worker.Generation == Generation && Worker.DetailsPending;
+        const uint32_t Asked = Worker.DetailsToken;   /* Token is the cover's */
+        static char Rom[sizeof(Worker.DetailsPath)];   /* Path holds the cover's */
+        if (Wanted) { strcpy(Rom, Worker.DetailsPath); Worker.DetailsPending = false; }
+        portEXIT_CRITICAL(&Lock);
+        const RomBrowserDataSource_t *S = RomBrowser_GetDataSource();
+        if (Wanted && Result == ESP_OK && S->Details) S->Details(Rom, &Details);
+        portENTER_CRITICAL(&Lock);
+        if (Wanted && Worker.Generation == Generation && Worker.DetailsToken == Asked) { Worker.Details = Details; Worker.DetailsReady = true; }
+        portEXIT_CRITICAL(&Lock);
+    }
     if (HaveArt) {
         bool Valid = false;
         FILE *File = Result == ESP_OK && Worker.Pixels ? fopen(Path, "rb") : NULL;
@@ -451,20 +470,6 @@ static void ProcessOne(void)
             Worker.ArtValid = Valid;
             Worker.ArtReady = !Worker.ArtPending;
         }
-        portEXIT_CRITICAL(&Lock);
-    }
-    if (HaveDetails && Result != ESP_ERR_INVALID_STATE) {   /* else it stays asked for */
-        /* The newest request, which may have come while the cover was read. */
-        RomDetails_t Details = {0};
-        portENTER_CRITICAL(&Lock);
-        const bool Wanted = Worker.Generation == Generation && Worker.DetailsPending;
-        Token = Worker.DetailsToken;
-        if (Wanted) { strcpy(Path, Worker.DetailsPath); Worker.DetailsPending = false; }
-        portEXIT_CRITICAL(&Lock);
-        const RomBrowserDataSource_t *S = RomBrowser_GetDataSource();
-        if (Wanted && Result == ESP_OK && S->Details) S->Details(Path, &Details);
-        portENTER_CRITICAL(&Lock);
-        if (Wanted && Worker.Generation == Generation && Worker.DetailsToken == Token) { Worker.Details = Details; Worker.DetailsReady = true; }
         portEXIT_CRITICAL(&Lock);
     }
     if (Result == ESP_OK) (void)SDCard_Unmount(Card);

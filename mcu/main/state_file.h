@@ -88,6 +88,13 @@ bool StateFile_PayloadSignatureOk(const uint8_t *pPayload, size_t Size);
 bool StateFile_GamePayloadSignatureOk(const StateFileGame_t *pGame,
                                       const uint8_t *pPayload, size_t Size);
 
+/* Halcyon: the play time in the game when the state was made, and for auto saves
+ * which one is newer. In header bytes 48 to 59, which earlier firmware leaves at
+ * zero and ignores. GetStamp on a header without one: not timed, order 0. */
+typedef struct { bool Timed; uint32_t Seconds, Order; } StateFileStamp_t;
+void StateFile_SetStamp(uint8_t Header[kStateFileHeaderSize], const StateFileStamp_t *pStamp);
+void StateFile_GetStamp(const uint8_t Header[kStateFileHeaderSize], StateFileStamp_t *pStamp);
+
 uint32_t StateFile_Crc32(uint32_t Crc, const uint8_t *pData, size_t Size);
 
 const char *StateFile_ResultName(StateFileResult_t Result);

@@ -13,7 +13,12 @@ typedef enum { kRomPlatformUnknown, kRomPlatformGB, kRomPlatformGBC, kRomPlatfor
                kRomPlatformCart /* the library root's "Cartridge" folder */ } RomPlatform_t;
 
 /* Beside the selected game. */
-typedef struct { uint32_t Plays; bool Save; CheatBadge_t Cheats; } RomDetails_t;
+typedef struct {
+    uint32_t Plays; bool Save; CheatBadge_t Cheats;
+    /* Halcyon: an auto save to carry on from (not for the game that runs), and the
+     * time played when it was made (AutoTimed: the auto save recorded one). */
+    bool Auto, AutoTimed; uint32_t AutoSeconds;
+} RomDetails_t;
 /* Numbers for the list of systems and the first menu. Listed: the system has a folder
  * (or a cartridge with games is in). Known: its number of games is. Favorites counts
  * the lines of the favourites file, so games that are gone are included. */
@@ -29,6 +34,7 @@ typedef struct RomBrowserDataSource {
     void (*Close)(void);
     esp_err_t (*Start)(const char *pName);
     esp_err_t (*StartIndex)(size_t Index);
+    esp_err_t (*StartAutoIndex)(size_t Index);   /* Halcyon: start, then load its auto save */
     bool (*IsDirectory)(size_t Index);
     esp_err_t (*Enter)(size_t Index, size_t *pCount);
     esp_err_t (*Parent)(size_t *pCount, size_t *pSelected);
@@ -92,7 +98,7 @@ typedef enum {
     kRomActionOpen, kRomActionEnter, kRomActionParent, kRomActionStart, kRomActionClose,
     kRomActionView, kRomActionFavorite,   /* Halcyon; must stay before the cheat actions */
     kRomActionContinue, kRomActionStop, kRomActionActiveCheats, kRomActionContinueAuto,   /* Halcyon */
-    kRomActionOpenTop, kRomActionOpenFavorites,
+    kRomActionOpenTop, kRomActionOpenFavorites, kRomActionStartAuto,   /* Halcyon */
     kRomActionCheatsOpen, kRomActionCheatsView, kRomActionCheatsToggle, kRomActionCheatsDisableAll
 } RomBrowserAction_t;
 typedef struct {

@@ -79,7 +79,7 @@ esp_err_t SDCard_Unmount(sdmmc_card_t *Card) { assert(Mounted); Mounted=false; +
 static void CancelDuringIO(void);
 static void ReplaceDetails(void) { Backend.RequestDetails("new.gb",99); }
 static void CancelDuringIO(void) { Backend.Cancel(); }
-static void CoverIsReady(void) { assert(Worker.ArtReady); }
+static void CoverNotYet(void) { assert(!Worker.ArtReady); }
 static void LaunchDuringIO(void) { assert(Backend.Begin(kRomActionStart,1)==ESP_OK); }
 static void RequestNewToken(void) { Backend.RequestArt(NULL,99); }
 int main(void) {
@@ -175,10 +175,10 @@ int main(void) {
     assert(Backend.Poll(&result) && result.Cheats.Selected==2 && CheatCalls==2);
     Backend.Begin(kRomActionCheatsView,3); Backend.Cancel(); ProcessOne();
     assert(!Backend.Poll(&result) && CheatCalls==2 && CheatCloses>0);
-    /* Details come after the cover, in the same visit to the card. */
+    /* Details come before the cover (A may be waiting for them), in the same visit to the card. */
     RomDetails_t details;
     unsigned BeforeDetails=Mounts;
-    DuringDetails=CoverIsReady;
+    DuringDetails=CoverNotYet;
     Backend.RequestDetails("game.gb",20); Backend.RequestArt("/no-cover.cma",20); ProcessOne(); DuringDetails=NULL;
     assert(Mounts==BeforeDetails+1 && Backend.CopyDetails(20,&details) && details.Plays==12 && details.Save && details.Cheats.Available);
     assert(!Backend.CopyDetails(20,&details) && Backend.CopyArtHalf(20,half,&valid) && !valid);

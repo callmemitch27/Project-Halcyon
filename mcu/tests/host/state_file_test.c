@@ -22,6 +22,15 @@ int main(void)
     assert(StateFile_DecodeHeader(Header, &Game, &Length, &Crc) == kStateFile_Ok);
     assert(Length == 83240 && Crc == 0xdeadbeef);
 
+    /* A stamp changes nothing for the checks, and a header without one says so. */
+    StateFileStamp_t Stamp = {true, 5, 5};
+    StateFile_GetStamp(Header, &Stamp); assert(!Stamp.Timed && Stamp.Seconds == 0 && Stamp.Order == 0);
+    StateFile_SetStamp(Header, &(StateFileStamp_t){true, 45600, 12});
+    assert(StateFile_DecodeHeader(Header, &Game, &Length, &Crc) == kStateFile_Ok && Length == 83240 && Crc == 0xdeadbeef);
+    StateFile_GetStamp(Header, &Stamp); assert(Stamp.Timed && Stamp.Seconds == 45600 && Stamp.Order == 12);
+    StateFile_SetStamp(Header, &(StateFileStamp_t){false, 9, 13});
+    StateFile_GetStamp(Header, &Stamp); assert(!Stamp.Timed && Stamp.Seconds == 0 && Stamp.Order == 13);
+
     /* Every identity field and the header checksum are enforced. */
     StateFileGame_t Other = Game;
     Other.GlobalChecksum ^= 1;

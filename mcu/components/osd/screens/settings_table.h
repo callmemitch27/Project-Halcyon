@@ -14,6 +14,7 @@ typedef struct SettingItem {
     unsigned (*Level)(unsigned *Max);        /* shown as a bar instead of Value */
     const char *(*Blocked)(void);            /* why it cannot change now, or NULL */
     const UiScreen_t *Opens;                 /* a screen instead of Step */
+    const char *(*HelpNow)(void);            /* instead of Help: for the value it has now */
 } SettingItem_t;
 
 typedef struct SettingPage {
@@ -28,4 +29,5 @@ typedef struct SettingPage {
 } SettingPage_t;
 
 extern const SettingPage_t SettingPages[];
+extern const SettingPage_t LinkCablePage;   /* opened from Wi-Fi & USB > Link cable */
 extern const unsigned SettingPageCount;

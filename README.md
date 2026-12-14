@@ -47,13 +47,13 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 - **Four menus side by side:** Home (or the quick menu while a game runs), Games, Favourites and Settings. Left and Right change menu, A opens, B goes back.
 - **Home:** the last game you played, with its cover. A continues it.
 - **Quick menu:** what Menu opens during a game: Resume, 2× speed, Save state, Load state, Cheats and Quit game. Resume or B goes back to the game; Right goes to Games, to switch game without quitting.
-- **Auto save (a save state of its own):** saved for you when you quit or switch game. Start on Home picks up exactly where you left off; A starts from the game's own save instead. Slots 1 and 2 stay manual.
+- **Auto save (a save state of its own):** saved for you when you quit or switch game. Start on Home picks up exactly where you left off; A starts from the game's own save instead. Slots 1 and 2 stay manual. Load state > Auto save lists the last five, each with the time played when it was made. In Games and Favourites, A on a game with an auto save asks whether to carry on from it or start with the game's own save.
 - **Boot intro, "Halcyon dawn":** the sun comes up over a still sea and a kingfisher (a halcyon) dives in before HALCYON rises. Any button skips it.
 - **Start-up:** with Settings → Game library → Start-up set to Home, the Chromatic opens Home at power-on even with a cartridge in. Continue is still your last game, and a **Play cartridge** row (with the cartridge's game name) starts the cartridge.
 - Quit is off on the Atari Lynx and NES cores (it froze the screen there); pick another game in Games to switch.
 
 **Gameplay**
-- **Wireless link cable (experimental):** Game Boy link games between Chromatics without a cable, direct or over Wi-Fi, two players (also with Shiny Relay units) or up to four through a stand-in for the four-player adapter. Settings > Wi-Fi & USB > Link cable. See [docs/link-cable.md](docs/link-cable.md).
+- **Wireless link cable (experimental):** Game Boy link games between Chromatics without a cable, direct or over Wi-Fi, two players (also with Shiny Relay units) or up to four through a stand-in for the four-player adapter. Settings > Wi-Fi & USB > Link cable, where you pick the players and how to connect. See [docs/link-cable.md](docs/link-cable.md).
 - **Fast forward (2×)** for Game Boy and Game Boy Color games from the SD card: **2× speed** in the quick menu steps through Off, On (until you quit the game) and Always (remembered for that game), or hold Menu+B to speed through waits (game buttons are blocked while Menu is held). Since 0.3.0 it also works in Game Boy Color games that use double speed. Tested on hardware.
 
 **Screen**
@@ -79,11 +79,11 @@ Browser controls: [docs/game-browser.md](docs/game-browser.md).
 
 ![Six screens of the Halcyon menu: Home with the last game's cover, a game folder, the quick menu over a paused game, Favourites, Load state and Settings](docs/images/menu/screens.png)
 
-New in 1.0.0: one full-screen menu for everything. Home continues your last game, the quick menu opens over the paused game, and Left and Right go to Games, Favourites and Settings. It comes in seven themes:
+New in 1.0.0: one full-screen menu for everything. Home continues your last game, the quick menu opens over the paused game, and Left and Right go to Games, Favourites and Settings. It comes in fourteen themes:
 
-![Home in each of the seven themes](docs/images/menu/themes.png)
+![Home in each of the fourteen themes](docs/images/menu/themes.png)
 
-*Top: Classic, Soft Tabs, Kingfisher (also used in the pictures above), Mono. Bottom: Amber, Pocket LCD, Grape.*
+*By row: Classic, Soft Tabs, Kingfisher (also used in the pictures above), Mono; Amber, Pocket LCD, Grape, Sakura; Midnight, Mint, Sunset, Crimson; Slate, Forest.*
 
 *Drawn by the firmware's own menu code on a computer. The games and covers shown are made up.*
 
