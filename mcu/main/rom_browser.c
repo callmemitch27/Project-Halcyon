@@ -16,6 +16,7 @@
 #include "last_game.h"
 #include "core_switch.h"
 #include "auto_state.h"
+#include "state_file.h"
 #include "boot_resume.h"
 #include "native_state_control.h"
 
@@ -1563,6 +1564,22 @@ static esp_err_t ContinueAuto(void)
     return Result;
 }
 
+static bool AutoStatePath(const char *pRom, char *Path, size_t Size);
+
+/* From Games or Favourites: the game, then its auto save once it runs (as ContinueAuto). */
+static esp_err_t StartAutoIndex(size_t Index)
+{
+    char Path[kPathSize], State[kPathSize];
+    if (!RomPath(Index, Path, sizeof(Path))) return ESP_ERR_INVALID_ARG;
+    if (!AutoStatePath(Path, State, sizeof(State)) || !FileExists(State)) return ESP_ERR_NOT_FOUND;
+    printf("ROM_BROWSER_START_AUTO path=\"%s\"\n", Path);
+    SaveAutoBeforeSwitch();
+    esp_err_t Result = AutoState_SetPendingLoad(Path);
+    if (Result == ESP_OK) Result = StartPath(Path);
+    if (Result != ESP_OK) AutoState_ClearPendingLoad();
+    return Result;
+}
+
 /* The Atari Lynx and NES cores carry a stub cartridge engine: stopping their
  * game leaves the core with nothing to run and the screen froze (Lynx, as with
  * Wi-Fi Files on 2026-11-18, and from the quick menu's Quit). There, switching
@@ -1595,10 +1612,42 @@ static esp_err_t ActiveCheats(CheatView_t *View)
 }
 
 /* ---- Halcyon: details and numbers for the menu ---- */
+/* "<stem>.state3", the auto save, for an SD card game (not a cartridge's). */
+static bool AutoStatePath(const char *pRom, char *Path, size_t Size)
+{
+    if (CartStore_IsCartPath(pRom) || snprintf(Path, Size, "%s", pRom) >= (int)Size) return false;
+    const size_t Stem = RomView_StemLength(Path);
+    if (Stem + sizeof(".state3") > Size) return false;
+    strcpy(Path + Stem, ".state3");
+    return true;
+}
+
+/* Whether pRom has an auto save to carry on from, and the time played in it (a header
+ * that fails its check still counts: loading it then says what's wrong). */
+static void AutoDetails(const char *pRom, RomDetails_t *pOut)
+{
+    char Path[kPathSize], Active[kPathSize];
+    if (VirtualCart_ActiveRomPath(Active, sizeof(Active)) && !strcmp(Active, pRom)) return;
+    if (!AutoStatePath(pRom, Path, sizeof(Path)) || !FileExists(Path)) return;
+    pOut->Auto = true;
+    uint8_t Header[kStateFileHeaderSize];
+    FILE *pFile = fopen(Path, "rb");
+    if (!pFile) return;
+    const bool Read = fread(Header, 1, sizeof(Header), pFile) == sizeof(Header);
+    fclose(pFile);
+    const uint32_t Crc = (uint32_t)Header[60] | (uint32_t)Header[61] << 8 | (uint32_t)Header[62] << 16 | (uint32_t)Header[63] << 24;
+    if (!Read || Crc != StateFile_Crc32(0, Header, 60)) return;
+    StateFileStamp_t Stamp;
+    StateFile_GetStamp(Header, &Stamp);
+    pOut->AutoTimed = Stamp.Timed;
+    pOut->AutoSeconds = Stamp.Timed ? Stamp.Seconds : 0;
+}
+
 static void Details(const char *pRom, RomDetails_t *pOut)
 {
     *pOut = (RomDetails_t){.Plays = PlayCounts_Of(pRom), .Save = PathHasSave(pRom)};
     if (Cheats_Badge(pRom, &pOut->Cheats) != ESP_OK) pOut->Cheats = (CheatBadge_t){0};
+    AutoDetails(pRom, pOut);
 }
 
 /* The number in the first line of a system's index: "HALCYON-INDEX<tab>1<tab>GB<tab>640". */
@@ -1663,7 +1712,7 @@ static const RomBrowserDataSource_t Source = {
     .AtRoot = AtRoot, .Remember = Remember, .Restore = Restore, .ArtPath = ArtPath,
     .FolderPlatform = FolderPlatform, .VideoPath = VideoPath,
     .Cheats = CheatMenu, .CloseCheats = Cheats_Close, .RomPath = RomPath,
-    .StartIndex = StartIndex,
+    .StartIndex = StartIndex, .StartAutoIndex = StartAutoIndex,
     .SetView = SetView, .IsFavorite = IsFavorite, .ToggleFavorite = ToggleFavorite,
     .LastGame = LastGameTitle, .Continue = ContinueLast, .ContinueAuto = ContinueAuto, .Resume = ResumeGame,
     .StopGame = StopGame, .CanStop = CanStopGame, .ActiveCheats = ActiveCheats,

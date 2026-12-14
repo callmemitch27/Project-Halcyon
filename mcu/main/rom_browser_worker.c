@@ -337,6 +337,10 @@ static void RunJob(const Job_t *Job)
             free(Worker.Pixels); Worker.Pixels = NULL;
             Result.Error = S->Continue ? S->Continue() : ESP_ERR_NOT_SUPPORTED;
             break;
+        case kRomActionStartAuto:
+            free(Worker.Pixels); Worker.Pixels = NULL;
+            Result.Error = S->StartAutoIndex ? S->StartAutoIndex(Job->Index) : ESP_ERR_NOT_SUPPORTED;
+            break;
         case kRomActionContinueAuto:
             free(Worker.Pixels); Worker.Pixels = NULL;
             Result.Error = S->ContinueAuto ? S->ContinueAuto() : ESP_ERR_NOT_SUPPORTED;

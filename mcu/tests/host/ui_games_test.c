@@ -382,6 +382,24 @@ static void CheckFolder(void)
     Answer(ESP_FAIL); Press(kButton_B); Tick(); assert(Here() == &GamesUI && ArtAsks == Asks + 1 && !strcmp(ArtAsked, "art:Dragon Dash.gb")); MUST_SHOW("> Dragon Dash");
     Press(kButton_Select); assert(Here() == &CheatsUI && Job.Action == kRomActionCheatsOpen && Job.Index == 4 && !G.Pixels);
     AnswerCheats(); Press(kButton_B); Tick(); assert(Here() == &GamesUI && !strcmp(ArtAsked, "art:Dragon Dash.gb"));
+    /* With an auto save, A asks how to start: the auto save first, then the game's own save. */
+    const RomDetails_t Timed = {.Auto = true, .AutoTimed = true, .AutoSeconds = 12 * 3600 + 40 * 60};
+    DetailsSent = Timed; DetailsCame = true; Tick();
+    Press(kButton_A); assert(Here() == &StartGameUI); MUST_SHOW("= Dragon Dash"); MUST_SHOW("> Auto save  12h 40m\n  Game save");
+    MUST_SHOW("Where you left off."); MUST_SHOW("[A Play]"); MUST_SHOW("[B Back]"); Picture("start-game");
+    Press(kButton_B); Tick(); assert(Here() == &GamesUI); MUST_SHOW("> Dragon Dash");
+    DetailsSent = Timed; DetailsCame = true; Tick();
+    Press(kButton_A); Press(kButton_A); assert(Here() == &LoadingUI && Job.Action == kRomActionStartAuto && Job.Index == 4); MUST_SHOW("Dragon Dash");
+    Answer(ESP_FAIL); Press(kButton_B); Tick(); assert(Here() == &StartGameUI);   /* back to the choice */
+    Press(kButton_B); Tick(); assert(Here() == &GamesUI);
+    DetailsSent = Timed; DetailsCame = true; Tick();
+    Press(kButton_A); Press(kButton_Down); MUST_SHOW("> Game save"); MUST_SHOW("Starts the game with its\nown save.");
+    Press(kButton_A); assert(Here() == &LoadingUI && Job.Action == kRomActionStart && Job.Index == 4);
+    Answer(ESP_FAIL); Press(kButton_B); Tick(); assert(Here() == &StartGameUI);   /* back to the choice */
+    Press(kButton_B); Tick(); assert(Here() == &GamesUI);
+    /* No play time in an older auto save: the row has none. */
+    DetailsSent = (RomDetails_t){.Auto = true}; DetailsCame = true; Tick();
+    Press(kButton_A); assert(Here() == &StartGameUI); MUST_SHOW("> Auto save\n"); MUST_HIDE("12h"); Press(kButton_B); Tick();
     /* Left and Right go by letter, past folders, and round. */
     Press(kButton_Right); MUST_SHOW("> Garden Golf"); Press(kButton_Left); Press(kButton_Left); Press(kButton_Left); MUST_SHOW("> Balloon Kid"); Press(kButton_Left); MUST_SHOW("> Zoo Keeper");
     Press(kButton_Right); MUST_SHOW("> Balloon Kid"); assert(Here() == &GamesUI);

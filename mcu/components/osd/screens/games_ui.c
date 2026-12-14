@@ -11,6 +11,7 @@
 #include "loading_ui.h"
 #include "menu_theme.h"
 #include "rom_title.h"
+#include "states_ui.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -398,6 +399,44 @@ static void Letter(int Direction)
     ResetScroll();
     Select(Target);
 }
+/* ---- A on a game with an auto save: carry on from it, or start with the game's own save ---- */
+static struct { UiList_t List; size_t Index; char Title[128], Time[16]; } SG;
+enum { kStartAuto, kStartGameSave, kStartRows };
+static void StartGame_Open(size_t Index, const char *Title, const RomDetails_t *D)
+{
+    SG.Index = Index;
+    snprintf(SG.Title, sizeof(SG.Title), "%s", Title);
+    const unsigned Minutes = (unsigned)(D->AutoSeconds / 60);
+    SG.Time[0] = '\0';
+    if (D->AutoTimed && Minutes >= 60) snprintf(SG.Time, sizeof(SG.Time), "%uh %02um", Minutes / 60, Minutes % 60);
+    else if (D->AutoTimed) snprintf(SG.Time, sizeof(SG.Time), "%um", Minutes);
+    UiNav_Push(&StartGameUI);
+}
+static void StartOpen(void) { UiList_Select(&SG.List, kStartAuto); }
+static void GetStartRow(unsigned Index, UiRow_t *Row)
+{
+    *Row = Index == kStartAuto ? (UiRow_t){.Name = "Auto save", .Value = SG.Time[0] ? SG.Time : NULL}
+                               : (UiRow_t){.Name = "Game save"};
+}
+static void StartPaint(UiPaint_t *P)
+{
+    static const UiHint_t Hints[] = {{"A", "Play"}, {"B", "Back"}};
+    UiPaint_Title(P, SG.Title, false);
+    UiPaint_List(P, kGlassListY, kGlassRowH, kStartRows, kStartRows, SG.List.Selected, SG.List.SinceMs, GetStartRow);
+    UiPaint_Note(P, kGlassNoteY, SG.List.Selected == kStartAuto ? "Where you left off." : "Starts the game with its\nown save.");
+    UiPaint_Hints(P, Hints, 2);
+}
+static bool StartButton(Button_t B)
+{
+    if (UiList_Move(&SG.List, B, kStartRows)) return true;
+    if (B != kButton_A) return false;
+    FreeMedia();
+    if (SG.List.Selected == kStartAuto) LoadingUI_StartAuto(SG.Index, SG.Title);
+    else LoadingUI_Start(SG.Index, SG.Title);
+    return true;
+}
+const UiScreen_t StartGameUI = {.StockAccent = kMenuAccent_Games, .Open = StartOpen, .Paint = StartPaint, .Button = StartButton};
+
 static void ListButton(Button_t B)
 {
     const bool Folder = IsFolder(G.Selected), Game = !Folder && NameRead(G.Selected);
@@ -406,6 +445,7 @@ static void ListButton(Button_t B)
         case kButton_Left: case kButton_Right: Letter(B == kButton_Right ? 1 : -1); break;
         case kButton_A:
             if (Folder) Read(kRomActionEnter, G.Selected);
+            else if (Game && G.HasDetails && G.Details.Auto) StartGame_Open(G.Selected, TitleOf(G.Selected), &G.Details);
             else if (Game) {
                 char Title[128];
                 snprintf(Title, sizeof(Title), "%s", TitleOf(G.Selected));

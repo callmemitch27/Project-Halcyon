@@ -9,6 +9,8 @@
  * through RomBrowserUI_SetProgress, SetComplete and SetError. */
 extern const UiScreen_t LoadingUI;
 void LoadingUI_Start(size_t Index, const char *Title);
+/* Start the game, then carry on from its auto save. */
+void LoadingUI_StartAuto(size_t Index, const char *Title);
 /* The last game, from its game save or (Auto) from its automatic save. */
 void LoadingUI_Continue(bool Auto, const char *Title);
 /* Saves and closes the running game, then shows the first menu. */
