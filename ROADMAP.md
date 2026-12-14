@@ -65,6 +65,10 @@ Left: the Game Gear core.
 
 Base on Shiny Relay's CWL2 protocol (`docs/PROTOCOL.md` in Shiny Relay): a small FPGA link-port bridge plus the ESP32 link task. This is the largest item and goes last, after items 1 to 4 show how much FPGA and RAM headroom remains. Being protocol-compatible with Shiny Relay lets a Halcyon Chromatic link with a Shiny Relay one.
 
+## 6. FPGA headroom in the Game Boy cores (parked)
+
+Both GB cores are within a few logic sites of full (gb-gbc-next CLS 11519/11520). Nothing needs the room yet. `docs/fpga-gb-area-headroom.md` ranks where it could come from: about 370 LUTs with no user-visible cost (shared debouncer tick, drop the unused PSRAM self test), more at a cost (audio filter, baud divider, cheat slots). Gowin options freed nothing.
+
 ## Before the first release
 
 - **Installer: hardware test with the bundled halcyon-0.1.0.** Install from stock and from ChroMagic, update over Magic Trick 1.0 and over Halcyon, uninstall, and restore a first-install backup, on a real Chromatic.
