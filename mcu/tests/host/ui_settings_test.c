@@ -15,6 +15,7 @@
 #include "cart_backup_ui.h"
 #include "native_state_ui.h"
 #include "palette_ui.h"
+#include "link_mode.h"
 #include "pc_backup_mode.h"
 #include "settings_ui.h"
 #include "style.h"
@@ -79,6 +80,7 @@ static const struct { const char *Page, *Name; int Key; const char *Shown[13]; u
     {"Colours & theme", "Colour temperature", kSettingKey_GBCColorTemp, {"Neutral", "Classic 1", "Classic 2", "Classic 3", "Classic 4", "Classic 5", "5500K", "5000K", "4500K", "4000K", "3500K", "3000K", "2700K"}, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}},
     {"Game library", "Game list", kSettingKey_GameList, {"Covers", "List only"}, {0, 1}},
     {"Game library", "Start-up", kSettingKey_StartUp, {"Last game", "Home"}, {0, 1}},
+    {"Wi-Fi & USB", "Link mode", kSettingKey_LinkMode, {"2, direct", "2, Wi-Fi", "Host, direct", "Host, Wi-Fi", "Join, direct", "Join, Wi-Fi"}, {0, 4, 1, 5, 2, 6}},
     {"Wi-Fi & USB", "USB transfers", kSettingKey_PCBackupMode, {"Off", "On"}, {0, 1}},
     {"Wi-Fi & USB", "Player number", kSettingKey_PlayerNum, {"1", "2", "3", "4", "5", "6", "7", "8"}, {1, 2, 3, 4, 5, 6, 7, 8}},
 };
@@ -137,12 +139,30 @@ static void TestBlocked(void)
     WifiOn = false; NoUsb = "No USB transfers while\na Lynx game is loaded"; PCBackupMode_RegisterUnavailable(NoUsbText);
     assert(!strcmp(Item->Blocked(), NoUsb)); Press(kButton_A); assert(SavedKey == -1);
     NoUsb = NULL; assert(!Item->Blocked()); Press(kButton_A); assert(SavedKey == kSettingKey_PCBackupMode); Press(kButton_A);
-    Press(kButton_Up); Press(kButton_A); assert(UiNav_Current() == &WifiUI);
+    Press(kButton_Up); Press(kButton_Up); Press(kButton_Up); Press(kButton_A); assert(UiNav_Current() == &WifiUI);   /* past Link mode and Link cable */
     Press(kButton_B); Press(kButton_B);
     (void)OpenPage("Cartridge backup"); assert(UiNav_Current() == &CartBackupUI);
 
     const SettingItem_t *Keys = GoTo(OpenPage("Controls"), "Save state shortcuts");
     assert(!strcmp(Keys->Value(), "On")); Press(kButton_A); assert(!ShortcutsOn && !strcmp(Keys->Value(), "Off")); Press(kButton_A);
+}
+
+/* The wireless link cable: off unless main registers it; its row's text for each state. */
+static void TestLinkCable(void)
+{
+    const SettingItem_t *Item = GoTo(OpenPage("Wi-Fi & USB"), "Link cable");
+    assert(!strcmp(Item->Value(), "Off") && Item->Blocked());
+    char Buf[16];
+    LinkStatus_t S = {0};
+    assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_Two, Buf, sizeof(Buf)), "Off"));
+    strcpy(S.Message, "No network"); assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_Two, Buf, sizeof(Buf)), "No network"));
+    S.On = true; assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_Two, Buf, sizeof(Buf)), "Starting"));
+    S.Ready = true; assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_Two, Buf, sizeof(Buf)), "Looking"));
+    S.Linked = true; assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_Two, Buf, sizeof(Buf)), "Linked"));
+    S.Units = 1; assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_FourHost, Buf, sizeof(Buf)), "Waiting"));
+    S.Units = 3; assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_FourHost, Buf, sizeof(Buf)), "3 players"));
+    assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_FourJoin, Buf, sizeof(Buf)), "Looking"));
+    S.Player = 4; assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_FourJoin, Buf, sizeof(Buf)), "Player 4"));
 }
 
 static void TestPalette(void)
@@ -219,7 +239,7 @@ int main(void)
     (void)SerialThere;
     UiNav_SetMain(kUiMain_First, SettingsUI_Pick);
     SettingsUI_RegisterGameRunning(Running);
-    TestEverySetting(); TestBrightness(); TestBlocked(); TestPalette(); TestEverythingIsThere();
+    TestEverySetting(); TestBrightness(); TestBlocked(); TestLinkCable(); TestPalette(); TestEverythingIsThere();
     for (unsigned T = 0; T < kNumMenuThemes; ++T) { MenuTheme_Set(T); Pictures(); }
     puts("ui settings: ok");
     return 0;
