@@ -157,7 +157,7 @@ def bundled(key):
     try:
         image(key)
         return True
-    except ValueError:
+    except (ValueError, OSError):
         return False
 
 
@@ -1094,7 +1094,7 @@ def fs_size(data):
         if line.strip(b'01'):
             return None
         bits += len(line)
-    return bits // 8 if bits else None
+    return bits // 8 or None
 
 
 def check_core_image(path):

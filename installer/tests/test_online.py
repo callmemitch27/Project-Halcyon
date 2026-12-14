@@ -224,6 +224,7 @@ class OnlineTest(unittest.TestCase):
                dict(doc, past_gb_cores={'a' * 64: 'maybe'}),
                dict(doc, images=dict(doc['images'], mcu=dict(doc['images']['mcu'], name='firmware.json'))),
                dict(doc, images=dict(doc['images'], mcu=dict(doc['images']['mcu'], name='NUL.bin'))),
+               dict(doc, release='halcyon-1.4.0-a.'),
                dict(doc, images=dict(doc['images'], mcu=dict(doc['images']['fpga_gg'], sha256='c' * 64)))]
         for d in bad:
             with self.assertRaises(ValueError):

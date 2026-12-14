@@ -1215,8 +1215,11 @@ class App:
             self.draw_update()
         elif folder is not None:
             self.firmware_waiting = (result.manifest, folder)
-        elif result.status == 'current' and core.FIRMWARE_SOURCE == 'downloaded':
-            self.firmware_waiting = (None, None)
+        elif result.status == 'current':
+            if core.FIRMWARE_SOURCE == 'downloaded':
+                self.firmware_waiting = (None, None)
+            else:
+                self.prune_firmware(None)   # a pulled release must not come back from the cache
         self.apply_waiting_firmware()
 
     def apply_waiting_firmware(self):
@@ -1225,18 +1228,24 @@ class App:
             return
         m, folder = self.firmware_waiting
         self.firmware_waiting = None
+        keep = None
         try:
             if m is None:
                 core.use_bundled()
             else:
                 online.use(m, folder)
-        except Exception:
-            core.use_bundled()
-            m = None
+                keep = m.release
+        except Exception:   # this set can't be used: stay on what was in use, keep the cache as it is
+            found = online.use_cached()
+            self.firmware_switched(found[0] if found else None)
+            return
         self.firmware_switched(m)
+        self.prune_firmware(keep)
+
+    def prune_firmware(self, keep):
         if core.PROCESS_LOCK.try_take():   # never while halcyon.py may be writing from the cache
             try:
-                online.prune(m.release if m else None)
+                online.prune(keep)
             finally:
                 core.PROCESS_LOCK.release()
 
