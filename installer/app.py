@@ -7,6 +7,7 @@ except ImportError:   # command-line mode does not need a window
     tk = None
 import core, fpga, library, cartridge, cart_backups
 import cart_game_saves, cart_replacement, cheat_packs
+from settings import documents_folder
 
 
 class Modal:
@@ -235,29 +236,6 @@ def work_area_height():
     except Exception:
         pass
     return None
-
-
-def documents_folder():
-    """The Documents folder the file manager shows (on Windows it may be moved, e.g. into OneDrive)."""
-    if sys.platform == 'win32':
-        try:
-            import ctypes
-            from ctypes import wintypes
-
-            class GUID(ctypes.Structure):
-                _fields_ = [('Data1', wintypes.DWORD), ('Data2', wintypes.WORD), ('Data3', wintypes.WORD),
-                            ('Data4', ctypes.c_ubyte * 8)]
-            # FOLDERID_Documents {FDD39AD0-238F-46AF-ADB4-6C85480369C7}
-            folder = GUID(0xFDD39AD0, 0x238F, 0x46AF, (ctypes.c_ubyte * 8)(0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7))
-            path = ctypes.c_wchar_p()
-            if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(folder), 0, None, ctypes.byref(path)) == 0:
-                try:
-                    return Path(path.value)
-                finally:
-                    ctypes.windll.ole32.CoTaskMemFree(path)
-        except Exception:
-            pass
-    return Path.home() / 'Documents'
 
 
 # Kept where Magic Trick's installer puts them, so BACKUP HISTORY still lists backups made before Halcyon.

@@ -574,13 +574,42 @@ def read_mac(port):
     return match.group(1).lower() if match else None
 
 
-def earlier_backup(folder, mac):
-    """The newest intact full backup of this unit in folder's parent: (folder, backup.json), or None.
-    One made on the standard layout (the one Restore needs) is preferred."""
+class DeviceLock:
+    """One owner at a time for the device; try_take never blocks."""
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._owner = None
+
+    def try_take(self, owner):
+        if self._lock.acquire(blocking=False):
+            self._owner = owner
+            return True
+        return False
+
+    def release(self, owner):
+        """Only the owner releases; anyone else is ignored."""
+        if self._lock.locked() and self._owner == owner:
+            self._owner = None
+            self._lock.release()
+
+    def owner(self):
+        return self._owner
+
+
+DEVICE_LOCK = DeviceLock()
+
+
+def earlier_backup(folder, mac, roots=None):
+    """The newest intact full backup of this unit in folder's parent (and in each of roots): (folder, backup.json),
+    or None. One made on the standard layout (the one Restore needs) is preferred."""
     if not mac:
         return None
     found = []
-    for meta_path in Path(folder).parent.glob('*/backup.json'):
+    searched = [Path(folder).parent]
+    for root in roots or ():
+        if Path(root) not in searched:
+            searched.append(Path(root))
+    for meta_path in (m for root in searched for m in root.glob('*/backup.json')):
         try:
             meta = json.loads(meta_path.read_text())
             if meta.get('mac') != mac or meta.get('reused_from'):
