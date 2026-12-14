@@ -68,18 +68,18 @@ def _running_fpga(device):
     return (device.running or {}).get('fpga', '')
 
 
+def trusted(device):
+    """The core record is believed only on the three-systems layout with a 50.x core answering."""
+    return device.layout == 'three-systems' and _running_fpga(device).startswith('50.')
+
+
 def installed_gb(device):
-    """Which Game Boy core slot 0 holds: 'standard', 'experimental' or 'unknown'. Both report FPGA 50.1,
-    so only the core record tells."""
+    """Which Game Boy core slot 0 holds: 'standard', 'experimental' or 'unknown' (core.gb_core, in the
+    planner's words). A record that can't be trusted reads as 'unknown', so the choice defaults to Standard."""
     import core
-    if device.running is not None and not _running_fpga(device).startswith('50.'):
+    if not trusted(device):
         return 'unknown'
-    written = device.record.get(core.SLOT_GB)
-    if written == core.digest('fpga_gb'):
-        return 'standard'
-    if written is not None and written == core.digest('fpga_gb_next'):
-        return 'experimental'
-    return 'unknown'
+    return {'stock': 'standard', 'opt-in': 'experimental'}.get(core.gb_core(device.record, device.running), 'unknown')
 
 
 def _version(label):
@@ -91,7 +91,7 @@ def make_plan(device, choice=Choice()):
     slots = {'gb': (core.SLOT_GB,), 'ggnes': (core.SLOT_GG, core.SLOT_NES), 'lynx': (core.SLOT_LYNX,)}
     images = {'gb': None, 'ggnes': ('fpga_gg', 'fpga_nes'), 'lynx': ('fpga_lynx',)}
     stock = device.layout == 'stock'
-    trusted = device.layout == 'three-systems' and _running_fpga(device).startswith('50.')
+    is_trusted = trusted(device)
     multiboot_in_slot0 = device.layout == 'three-systems' or _running_fpga(device).startswith('50.')
     installed = installed_gb(device)
     gb_choice = choice.gb or ('experimental' if installed == 'experimental' else 'standard')
@@ -103,7 +103,7 @@ def make_plan(device, choice=Choice()):
 
     def current(key):
         want = digests(key)
-        return trusted and None not in want and [device.record.get(s) for s in slots[key]] == want
+        return is_trusted and None not in want and [device.record.get(s) for s in slots[key]] == want
 
     mcu_current = bool(device.running) and device.running.get('mcu') == core.TARGET['mcu']
     is_current = {'mcu': mcu_current, **{k: current(k) for k in slots}}
@@ -118,17 +118,18 @@ def make_plan(device, choice=Choice()):
     def lock(key, ticked, reason):
         locked.setdefault(key, (ticked, reason))
 
-    keep_experimental = installed == 'experimental' and gb_choice == 'experimental' and not core.bundled('fpga_gb_next')
-    if keep_experimental:
-        for k in slots:
-            lock(k, False, KEPT)
     if stock:
         for k in ('mcu', *slots):
             lock(k, True, FIRST_INSTALL)
         lock('backup', True, FIRST_INSTALL)
-    elif not trusted:
+    elif not is_trusted:
         for k in slots:
             lock(k, True, UNTRUSTED)
+    # Only a trusted record says Experimental is installed, so the locks above always win over this one.
+    keep_experimental = installed == 'experimental' and gb_choice == 'experimental' and not core.bundled('fpga_gb_next')
+    if keep_experimental:
+        for k in slots:
+            lock(k, False, KEPT)
     if device.earlier is None:
         lock('backup', True, FIRST_BACKUP)
 
@@ -171,11 +172,11 @@ def make_plan(device, choice=Choice()):
     statuses = {'mcu': 'current' if mcu_current else f"{old_mcu} \u2192 {_version(core.TARGET['mcu'])}"}
     for k in slots:
         have = [device.record.get(s) for s in slots[k]]
-        if is_current[k]:
+        if is_current[k] or (k == 'gb' and keep_experimental):
             statuses[k] = 'current'
         elif stock:
             statuses[k] = 'new'
-        elif not trusted or None in have:
+        elif not is_trusted or None in have:
             statuses[k] = 'unknown'
         else:
             statuses[k] = 'rebuilt'

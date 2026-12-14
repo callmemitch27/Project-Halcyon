@@ -37,22 +37,7 @@ def reader_command():
     return [sys.executable, str(Path(__file__).resolve()), '--read-flash']
 
 
-def wait_for_version(log, sleep=time.sleep, window=120):
-    """The write ends with a hard reset. Ask the Chromatic for its versions without the FPGA programmer."""
-    sleep(8)
-    waited, after = 8, None
-    while waited < window:
-        ports = core.device_ports()
-        if len(ports) == 1:
-            try:
-                after = core.version(ports[0])
-            except (OSError, ValueError):
-                after = None
-            if after is not None:
-                return after
-        sleep(3)
-        waited += 3
-    return after
+wait_for_version = core.wait_for_version   # the esptool-only wait, now in core
 
 
 def install(image, backup_root, log=print, sleep=time.sleep, backup=True):

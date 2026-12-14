@@ -1,7 +1,7 @@
 import hashlib, json, shutil, struct, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch
-import core, fpga
+import core, fpga, plan
 
 FW = Path(__file__).resolve().parents[1] / 'firmware'
 STOCK = {'mcu': 'v0.13.4', 'fpga': '18.37', 'chromatic': 'v4.2'}
@@ -168,7 +168,7 @@ class CoreRecord(unittest.TestCase):
 class Flows(unittest.TestCase):
     def perform(self, op='install', *, layout='stock', app='0.13.4-art31', old_app='0.13.4-art31', running=ART31,
                 corrupt_backup=False, verify_backup_fail=False, mcu_fail=False, fpga_fail=False, ports=None,
-                after=None, damaged_image=False, record=None, mac=None, earlier=None):
+                after=None, damaged_image=False, record=None, mac=None, earlier=None, choice=None, expect=None):
         events = []
         self.records = []   # contents of each core record written, in order
         self.reads = []     # (offset, size) of each MCU flash read
@@ -206,7 +206,7 @@ class Flows(unittest.TestCase):
                 events.append(('fpga', offset, Path(path).name))
                 if fpga_fail: raise fpga.ProgrammerError('USB disconnected')
                 return 2
-            versions = [running, after or (core.TARGET if op == 'install' else {'mcu': 'v' + str(old_app), 'fpga': '18.38', 'chromatic': 'x'})]
+            versions = [running, after or (core.TARGET if op in ('install', 'run') else {'mcu': 'v' + str(old_app), 'fpga': '18.38', 'chromatic': 'x'})]
             def version(port, timeout=20):
                 v = versions.pop(0) if versions else None
                 if v is None: raise ValueError('No console')
@@ -219,10 +219,18 @@ class Flows(unittest.TestCase):
             with fw_patch, patch.object(core, 'device_ports', return_value=['test'] if ports is None else ports), \
                     patch.object(core, 'version', side_effect=version), patch.object(core, 'run_tool', side_effect=tool), \
                     patch.object(core, 'read_flash', side_effect=lambda port, off, size, path, log: tool(port, ['read_flash', hex(off), hex(size), str(path)])), \
-                    patch.object(fpga, 'preflight'), patch.object(fpga, 'flash', side_effect=flash), \
+                    patch.object(fpga, 'preflight', side_effect=lambda log: events.append('preflight') if op == 'run' else None), \
+                    patch.object(fpga, 'flash', side_effect=flash), \
                     patch.object(fpga, 'reset', side_effect=lambda log: events.append('reset')):
                 error = None
-                try: getattr(core, op)('test', folder, lambda s: None, sleep=lambda s: None)
+                try:
+                    if op == 'run':
+                        core.run('test', folder, lambda s: None, choice=choice or plan.Choice(), sleep=lambda s: None,
+                                 expect=expect)
+                    elif op == 'inspect':
+                        self.device = core.inspect('test', folder, lambda s: None)
+                    else:
+                        getattr(core, op)('test', folder, lambda s: None, sleep=lambda s: None)
                 except ValueError as exc: error = exc
                 state = json.loads((folder / 'installation.json').read_text()) if (folder / 'installation.json').exists() else {}
                 self.meta = json.loads((folder / 'backup.json').read_text()) if (folder / 'backup.json').exists() else {}

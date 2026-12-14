@@ -300,15 +300,27 @@ def read_installed_cores(port, folder, log=print):
 def fpga_plan(layout, running, record, gb_key='fpga_gb'):
     """Which FPGA writes an install needs:
     (write ChroMagic first, write Game Gear, write NES, write Lynx, write Game Boy).
-    A wrapper over plan.make_plan, which decides it."""
-    p = plan.make_plan(plan.Device(layout, running, record, None, None),
-                       plan.Choice(gb='experimental' if gb_key == 'fpga_gb_next' else 'standard'))
-    # The planner writes Game Gear and NES together; install() keeps its per-slot behaviour until it runs a Plan.
-    trusted = layout == 'three-systems' and running is not None and running.get('fpga', '').startswith('50.')
-    def differs(slot, key):
-        return not trusted or record.get(slot) != digest(key)
-    return (p.temporary, 'fpga_gg' in p.steps and differs(SLOT_GG, 'fpga_gg'),
-            'fpga_nes' in p.steps and differs(SLOT_NES, 'fpga_nes'), 'fpga_lynx' in p.steps, 'fpga_gb' in p.steps)
+    A wrapper over plan.make_plan, which decides it, and written_steps."""
+    device = plan.Device(layout, running, record, None, None)
+    p = plan.make_plan(device, plan.Choice(gb='experimental' if gb_key == 'fpga_gb_next' else 'standard'))
+    steps = written_steps(device, p)
+    return (p.temporary, 'fpga_gg' in steps, 'fpga_nes' in steps, 'fpga_lynx' in steps, 'fpga_gb' in steps)
+
+
+def written_steps(device, p):
+    """The plan's steps as run writes them. Game Gear + NES is one row; ticked because it differs, only
+    the slot whose record differs is written (with a trusted record). Ticked while current, both are."""
+    row = p.row('ggnes')
+    if not row.ticked or row.status == 'current' or not plan.trusted(device):
+        return list(p.steps)
+    same = {key for key, slot in (('fpga_gg', SLOT_GG), ('fpga_nes', SLOT_NES)) if device.record.get(slot) == digest(key)}
+    return [step for step in p.steps if step not in same]
+
+
+def plan_images(p, steps=None):
+    """The bundled images the plan's writes use."""
+    names = {'mcu': 'mcu', 'table': 'table_three_systems', 'fpga_gb': p.gb_key}
+    return [names.get(step, step) for step in (p.steps if steps is None else steps) if step not in plan.NOT_WRITES]
 
 
 def app_info(data, offset):
@@ -671,7 +683,7 @@ def check_port_access(port, platform=sys.platform):
         raise ValueError(f'This user can\'t open the Chromatic\'s serial port ({port}). ' + LINUX_ACCESS_HELP)
 
 
-def preconditions(port, log, keys):
+def preconditions(port, log, keys, programmer=True):
     emit('step', key='check')
     files = check_images(keys)
     if device_ports() != [port]:
@@ -684,7 +696,8 @@ def preconditions(port, log, keys):
     if running is not None and not known_running(running):
         raise ValueError('Unsupported firmware: ' + json.dumps(running) + '. Nothing was written.')
     log('Device versions: ' + json.dumps(running))
-    fpga.preflight(log)
+    if programmer:
+        fpga.preflight(log)
     return files, running
 
 
@@ -712,6 +725,24 @@ def recheck(folder):
     state.update(stage='complete', confirmed_later=after)
     path.write_text(json.dumps(state, indent=2))
     return True, after
+
+
+def wait_for_version(log, sleep=time.sleep, window=120):
+    """The write ends with a hard reset. Ask the Chromatic for its versions without the FPGA programmer."""
+    sleep(8)
+    waited, after = 8, None
+    while waited < window:
+        ports = device_ports()
+        if len(ports) == 1:
+            try:
+                after = version(ports[0])
+            except (OSError, ValueError):
+                after = None
+            if after is not None:
+                return after
+        sleep(3)
+        waited += 3
+    return after
 
 
 class NoVersionAnswer(ValueError):
@@ -753,59 +784,146 @@ def confirm(expected, log, sleep, window=CONFIRM_WINDOW):
     raise NoVersionAnswer(message) if after is None else ValueError(message)
 
 
-def install(port, backup_dir, log, sleep=time.sleep, gb_next=False):
-    """Install or upgrade Project Halcyon (MCU, both FPGA cores, partition table).
-    gb_next writes the opt-in next GB/GBC core to slot 0 instead of the stock one (bundled builds only)."""
-    gb_key = gb_core_key(gb_next)
-    files, running = preconditions(port, log, ['mcu', 'table_three_systems', gb_key, 'fpga_gg', 'fpga_nes',
-                                               'fpga_lynx', 'fpga_chromagic'])
-    files['fpga_gb'] = files[gb_key]   # the window's progress step stays 'fpga_gb' for either core
-    s = Session(port, backup_dir, log, 'install', sleep)
-    data, layout, app = s.backup(reuse=True)
+DEVICE_CHANGED = "Your Chromatic changed since it was read. Check again. Nothing was written."
+NOTHING_TICKED = 'Nothing is ticked, so nothing was written.'
+NO_EXPERIMENTAL = 'This download has no experimental GB/GBC core. Nothing was written.'
+INSTALL_IMAGES = ['mcu', 'table_three_systems', 'fpga_gg', 'fpga_nes', 'fpga_lynx', 'fpga_chromagic']
+
+
+def earlier_label(folder):
+    """The date of an earlier backup folder (Halcyon-backup-20261201-120000 gives '1 Dec'), else its name."""
+    import datetime
+    name = Path(folder).name
+    match = re.search(r'(\d{8})-\d{6}$', name)
+    if not match:
+        return name
+    try:
+        day = datetime.datetime.strptime(match.group(1), '%Y%m%d')
+    except ValueError:
+        return name
+    return f'{day.day} {day:%b}'
+
+
+def inspect(port, folder, log=print):
+    """What the Chromatic has, for the pick list: versions, layout, core record, MAC and an earlier backup.
+    About 8 KiB is read (the partition table and the core record sector); nothing is written.
+    folder is the run's backup folder; it is not created. Earlier backups are looked for next to it."""
+    import tempfile
+    try:
+        running = version(port)
+    except DownloadMode:
+        raise
+    except ValueError:
+        running = None   # older stock firmware has no fwversion command
+    with tempfile.TemporaryDirectory() as tmp:
+        table, sector = Path(tmp) / 'partition-table.bin', Path(tmp) / 'core-record.bin'
+        read_flash(port, TABLE_OFFSET, 0xC00, table, log)
+        layout = classify(parse_table(table.read_bytes()))
+        read_flash(port, CORE_RECORD_OFFSET, CORE_RECORD_SIZE, sector, log)
+        record = parse_core_sector(sector.read_bytes()) if layout == 'three-systems' else {}
+    mac = read_mac(port)
+    earlier = earlier_backup(folder, mac)
+    return plan.Device(layout, running, record, mac, earlier_label(earlier[0]) if earlier else None)
+
+
+def _check_gb_choice(p):
+    if p.gb_key == 'fpga_gb_next' and 'fpga_gb' in p.steps and not bundled('fpga_gb_next'):
+        raise ValueError(NO_EXPERIMENTAL)
+
+
+def confirm_without_programmer(expected, log, sleep):
+    """confirm() for a plan that wrote only the MCU: the esptool write already restarted it."""
+    emit('step', key='confirm')
+    after = wait_for_version(log, sleep)
+    if matches(after, expected):
+        return after
+    message = ('Flash verified, but the running version was not confirmed: ' + json.dumps(after) +
+               '. Power-cycle and check Status.')
+    raise NoVersionAnswer(message) if after is None else ValueError(message)
+
+
+def run(port, backup_dir, log, choice=plan.Choice(), sleep=time.sleep, expect=None, *, _install=False):
+    """Write the ticked items of a pick list plan (plan.make_plan), with the install's own write calls.
+    expect is the Device the plan was shown for: if the Chromatic answers differently now, or its plan
+    changed, nothing is written. A plan writing only the MCU never runs the FPGA programmer.
+    _install is install(): the MCU app is always written and the final check restarts the FPGA, as before."""
+    if choice.gb == 'experimental' and not bundled('fpga_gb_next'):
+        raise ValueError(NO_EXPERIMENTAL)
+    shown = plan.make_plan(expect, choice) if expect is not None else None
+    if shown is not None:
+        _check_gb_choice(shown)
+        if not shown.writes:
+            raise ValueError(NOTHING_TICKED)
+        keys = plan_images(shown)
+        programmer = any(step.startswith('fpga_') for step in shown.writes) or shown.table
+    elif choice.ticks is not None and set(choice.ticks) <= {'mcu'}:
+        keys, programmer = ['mcu'], False   # unless the device's locks add cores (checked after the backup)
+    else:
+        keys = INSTALL_IMAGES + ['fpga_gb_next' if choice.gb == 'experimental' else 'fpga_gb']
+        programmer = True
+    programmer = programmer or _install
+    files, running = preconditions(port, log, keys, programmer=programmer)
+    if expect is not None and running != expect.running:
+        raise ValueError(DEVICE_CHANGED)
+    s = Session(port, backup_dir, log, 'install' if _install else 'update', sleep)
+    data, layout, app = s.backup(reuse=not choice.fresh_backup)
     port = s.port   # can change if the backup had to restart the FPGA
+    record = parse_core_record(data) if layout == 'three-systems' else {}
+    device = plan.Device(layout, running, record, *((expect.mac, expect.earlier) if expect else (None, None)))
+    p = plan.make_plan(device, choice)
+    if _install and not p.row('mcu').ticked:
+        ticked = frozenset(r.key for r in p.rows if r.ticked and r.key != 'backup') | {'mcu'}
+        p = plan.make_plan(device, plan.Choice(ticked, choice.gb, choice.fresh_backup))
+    if shown is not None and p.steps != shown.steps:
+        s.checkpoint('device_changed')
+        raise ValueError(DEVICE_CHANGED)
+    _check_gb_choice(p)
+    if not p.writes:
+        s.checkpoint('nothing_ticked')
+        raise ValueError(NOTHING_TICKED)
+    steps = written_steps(device, p)
+    files.update(check_images([k for k in plan_images(p, steps) if k not in files]))
+    files['fpga_gb'] = files.get(p.gb_key)   # the window's progress step stays 'fpga_gb' for either core
+    fpga_steps = [step for step in steps if step.startswith('fpga_')]
+    if not programmer and (fpga_steps or p.table):
+        programmer = True
+        fpga.preflight(log)
     # A multiboot core in slot 0 points the FPGA's configuration engine at slot 1. Once
     # slot 1 is partly erased the engine keeps reading it and blocks further flash access,
-    # so slot 1 must only be written while a non-multiboot image is in slot 0 (fpga_plan).
-    record = parse_core_record(data) if layout == 'three-systems' else {}
-    temporary, write_gg, write_nes, write_lynx, write_gb = fpga_plan(layout, running, record, gb_key)
+    # so slot 1 must only be written while a non-multiboot image is in slot 0 (plan.temporary).
+    temporary = p.temporary
+    write_gg, write_nes, write_lynx, write_gb = (key in steps for key in ('fpga_gg', 'fpga_nes', 'fpga_lynx', 'fpga_gb'))
     s.checkpoint('fpga_planned', core_record=record, write_chromagic=temporary, write_gg=write_gg, write_nes=write_nes,
-                 write_lynx=write_lynx, write_gb=write_gb, gb_core=gb_key)
-    emit('plan', steps=['check', 'backup', 'mcu'] + (['fpga_chromagic'] if temporary else []) +
-         (['fpga_gg'] if write_gg else []) + (['fpga_nes'] if write_nes else []) +
-         (['fpga_lynx'] if write_lynx else []) +
-         (['fpga_gb'] if write_gb else []) +
-         (['table'] if layout == 'stock' else []) + ['confirm'])
+                 write_lynx=write_lynx, write_gb=write_gb, gb_core=p.gb_key, steps=steps)
+    emit('plan', steps=steps)
 
     # 1. MCU application at 0x260000. On the stock layout this region is unused and
     #    the old table still boots the old app, so nothing changes yet.
-    emit('step', key='mcu')
-    s.checkpoint('mcu_write_started')
-    log('Writing the Project Halcyon MCU application.')
-    write_and_verify(port, THREE_SYSTEMS_APP[0], files['mcu'], log)
-    s.checkpoint('mcu_verified')
+    if 'mcu' in steps:
+        emit('step', key='mcu')
+        s.checkpoint('mcu_write_started')
+        log('Writing the Project Halcyon MCU application.')
+        write_and_verify(port, THREE_SYSTEMS_APP[0], files['mcu'], log)
+        s.checkpoint('mcu_verified')
+    else:
+        log('The MCU application on your Chromatic is not ticked. Keeping it.')
 
-    gb_label = 'Game Boy / Game Boy Color' + (' (experimental)' if gb_next else '')
-    # 2. FPGA: Game Gear and Lynx slots first (never booted at power-on), Game Boy slot 0 last.
-    steps = ([('fpga_chromagic', SLOT_GB, 'temporary ChroMagic')] if temporary else []) + \
-            ([('fpga_gg', SLOT_GG, 'Game Gear')] if write_gg else []) + \
-            ([('fpga_nes', SLOT_NES, 'NES')] if write_nes else []) + \
-            ([('fpga_lynx', SLOT_LYNX, 'Atari Lynx')] if write_lynx else []) + \
-            ([('fpga_gb', SLOT_GB, gb_label)] if write_gb else [])
-    for slot, label, writing in ((SLOT_GG, 'Game Gear', write_gg), (SLOT_NES, 'NES', write_nes),
-                                 (SLOT_LYNX, 'Atari Lynx', write_lynx),
-                                 (SLOT_GB, gb_label, write_gb)):
-        if not writing:
-            log(f'The {label} FPGA core on your Chromatic is already this version. Skipping it.')
-    keep = {slot: digest for slot, digest in record.items()
-            if not (slot == SLOT_GG and write_gg) and not (slot == SLOT_LYNX and write_lynx)
-            and not (slot == SLOT_NES and write_nes)
-            and not (slot == SLOT_GB and (write_gb or temporary))}
-    if steps and keep != record:
+    gb_label = 'Game Boy / Game Boy Color' + (' (experimental)' if p.gb_key == 'fpga_gb_next' else '')
+    # 2. FPGA: Game Gear, NES and Lynx slots first (never booted at power-on), Game Boy slot 0 last.
+    labels = {'fpga_chromagic': (SLOT_GB, 'temporary ChroMagic'), 'fpga_gg': (SLOT_GG, 'Game Gear'),
+              'fpga_nes': (SLOT_NES, 'NES'), 'fpga_lynx': (SLOT_LYNX, 'Atari Lynx'), 'fpga_gb': (SLOT_GB, gb_label)}
+    writes = [(key, *labels[key]) for key in fpga_steps]
+    for key in ('fpga_gg', 'fpga_nes', 'fpga_lynx', 'fpga_gb'):
+        if key not in steps:
+            log(f'The {labels[key][1]} FPGA core on your Chromatic is already this version or not ticked. Skipping it.')
+    written = {slot: digest(p.gb_key if key == 'fpga_gb' else key) for key, slot, _ in writes if key != 'fpga_chromagic'}
+    keep = {slot: d for slot, d in record.items() if slot not in written and not (slot == SLOT_GB and temporary)}
+    if writes and keep != record:
         # Forget the slots about to be written first, so an interrupted write is never skipped later.
         s.checkpoint('core_record_cleared')
         write_record(port, s.folder, keep, log)
     try:
-        for key, offset, label in steps:
+        for key, offset, label in writes:
             emit('step', key=key)
             s.checkpoint(f'fpga_{key}_started')
             log(f'Writing the {label} FPGA core. This can take several attempts; keep USB and power connected.')
@@ -815,30 +933,63 @@ def install(port, backup_dir, log, sleep=time.sleep, gb_next=False):
         s.checkpoint('partial_install_fpga_failed')
         raise ValueError('The FPGA write did not finish. The device can still be reached over USB: run the installer again. ' + str(exc)) from exc
 
-    if steps:
+    if writes:
         port = reconnect_after_fpga(log, sleep)
-        port = write_record(port, s.folder, {SLOT_GB: digest(gb_key), SLOT_GG: IMAGES['fpga_gg'][1],
-                                      SLOT_NES: IMAGES['fpga_nes'][1], SLOT_LYNX: IMAGES['fpga_lynx'][1]}, log)
+        port = write_record(port, s.folder, {**keep, **written}, log)
         s.checkpoint('core_record_written')
     # 3. Partition table last: this switches the MCU to the new application.
-    if layout == 'stock':
+    if p.table:
         emit('step', key='table')
         s.checkpoint('table_write_started')
         log('Switching the MCU to the new partition layout.')
         write_and_verify(port, TABLE_OFFSET, files['table_three_systems'], log)
     s.checkpoint('all_images_verified')
     log('All images verified. Restarting and checking versions…')
+    expected = dict(INSTALLED)
+    if 'mcu' not in steps:   # the MCU keeps the version it had
+        for key in ('mcu', 'chromatic'):
+            if running is not None:
+                expected[key] = running[key]
+            else:
+                del expected[key]
     try:
-        confirm(INSTALLED, log, sleep)
+        (confirm if programmer else confirm_without_programmer)(expected, log, sleep)
     except NoVersionAnswer:
         # No answer is not a failed install: everything is written and verified. The finish
         # screen asks for a power cycle and CHECK AGAIN. Other versions answering still stop.
-        s.checkpoint('complete_unconfirmed', expected=INSTALLED)
-        log('Install written and verified, but the Chromatic didn\'t answer after restarting. Turn it off and on, '
+        s.checkpoint('complete_unconfirmed', expected=expected)
+        log('Update written and verified, but the Chromatic didn\'t answer after restarting. Turn it off and on, '
             'wait for its menu, then press CHECK AGAIN (or check Status). Backup: ' + str(s.folder))
         return
     s.checkpoint('complete')
-    log('Project Halcyon ' + RELEASE.removeprefix('halcyon-') + ' is installed. Turn the Chromatic off and on once. Backup: ' + str(s.folder))
+    if 'mcu' in steps:
+        log('Project Halcyon ' + RELEASE.removeprefix('halcyon-') + ' is installed. Turn the Chromatic off and on once. '
+            'Backup: ' + str(s.folder))
+    else:
+        log('Update written and verified. Turn the Chromatic off and on once. Backup: ' + str(s.folder))
+
+
+def install(port, backup_dir, log, sleep=time.sleep, gb_next=False):
+    """Install or upgrade Project Halcyon: everything that differs, and the MCU app always.
+    gb_next writes the opt-in next GB/GBC core to slot 0 instead of the stock one (bundled builds only);
+    without it slot 0 gets the standard core."""
+    gb_core_key(gb_next)   # refuses an unbundled next core before the device is touched
+    run(port, backup_dir, log, plan.Choice(gb='experimental' if gb_next else 'standard'), sleep, _install=True)
+
+
+def backup_only(port, backup_dir, log, sleep=time.sleep):
+    """A full, verified MCU backup into backup_dir, and nothing written. Returns the backup file."""
+    emit('step', key='check')
+    if device_ports() != [port]:
+        raise ValueError('Connect exactly one Chromatic and select its USB port. Nothing was written.')
+    check_port_access(port)
+    emit('plan', steps=['check', 'backup'])
+    s = Session(port, backup_dir, log, 'backup', sleep)
+    s.backup()
+    s.checkpoint('complete')
+    path = s.folder / 'mcu-backup.bin'
+    log('Backup complete: ' + str(path))
+    return path
 
 
 def uninstall(port, backup_dir, log, sleep=time.sleep):

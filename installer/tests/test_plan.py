@@ -123,14 +123,33 @@ class Locks(unittest.TestCase):
 
     def test_experimental_not_bundled_is_kept(self):
         reason = "Your Experimental core is kept: this download doesn't include it"
-        with patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (NEXT_NAME, None)}):
-            d = device(running=OLD_RELEASE, record={**CURRENT, core.SLOT_GB: NEXT})
+        d = device(running=OLD_RELEASE, record={**CURRENT, core.SLOT_GB: NEXT})
         with patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (NEXT_NAME, NEXT)}), \
                 patch.object(core, 'bundled', return_value=False):
             p = plan.make_plan(d, ticks('gb', 'ggnes', 'lynx'))
         for key in ('gb', 'ggnes', 'lynx'):
             self.assertEqual((p.row(key).ticked, p.row(key).locked, p.row(key).reason), (False, True, reason))
         self.assertFalse([s for s in p.steps if s.startswith('fpga_')])
+        self.assertEqual(p.row('gb').status, 'current')
+
+    def test_untrusted_lock_wins_over_keep(self):
+        record = {**CURRENT, core.SLOT_GB: NEXT}
+        with patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (NEXT_NAME, NEXT)}), \
+                patch.object(core, 'bundled', return_value=False):
+            for d in (device(running=None, record=record), device(running=ts.MB1 | {'fpga': '18.38'}, record=record),
+                      device(layout='stock', running=ts.ART31, record=record)):
+                self.assertEqual(plan.installed_gb(d), 'unknown')
+                p = plan.make_plan(d)
+                for key in ('gb', 'ggnes', 'lynx'):
+                    self.assertEqual((p.row(key).ticked, p.row(key).locked), (True, True), (d, key))
+                    self.assertNotIn('kept', p.row(key).reason)
+                self.assertEqual(p.gb_key, 'fpga_gb')   # unknown installed core: Standard, shown in the switch
+
+    def test_installed_gb_is_core_gb_core(self):
+        for answer, expected in (('stock', 'standard'), ('opt-in', 'experimental'), ('unknown', 'unknown')):
+            with patch.object(core, 'gb_core', return_value=answer) as gb_core:
+                self.assertEqual(plan.installed_gb(device()), expected)
+            gb_core.assert_called_once_with(CURRENT, core.TARGET)
 
     def test_choosing_standard_overrides_keep(self):
         with patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (NEXT_NAME, NEXT)}), \
