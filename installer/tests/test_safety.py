@@ -168,9 +168,10 @@ class CoreRecord(unittest.TestCase):
 class Flows(unittest.TestCase):
     def perform(self, op='install', *, layout='stock', app='0.13.4-art31', old_app='0.13.4-art31', running=ART31,
                 corrupt_backup=False, verify_backup_fail=False, mcu_fail=False, fpga_fail=False, ports=None,
-                after=None, damaged_image=False, record=None):
+                after=None, damaged_image=False, record=None, mac=None, earlier=None):
         events = []
         self.records = []   # contents of each core record written, in order
+        self.reads = []     # (offset, size) of each MCU flash read
         def flash_image():
             data = backup(layout, app, old_app)
             if record is not None:
@@ -178,9 +179,15 @@ class Flows(unittest.TestCase):
             return bytes(data)
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / 'backup'
+            if earlier:
+                earlier(Path(tmp))
             def tool(port, args):
+                if args[:1] == ['read_mac']:
+                    if mac: return 'Chip is ESP32-U4WDH\nMAC: ' + mac + '\nHard resetting via RTS pin...\n'
+                    raise ValueError('The MCU tool failed: no answer')
                 if 'read_flash' in args:
                     start, length = int(args[-3], 16), int(args[-2], 16)
+                    self.reads.append((start, length))
                     Path(args[-1]).write_bytes(b'partial' if corrupt_backup else flash_image()[start:start + length])
                     if start == 0: events.append('read_flash')
                     return
@@ -218,6 +225,8 @@ class Flows(unittest.TestCase):
                 try: getattr(core, op)('test', folder, lambda s: None, sleep=lambda s: None)
                 except ValueError as exc: error = exc
                 state = json.loads((folder / 'installation.json').read_text()) if (folder / 'installation.json').exists() else {}
+                self.meta = json.loads((folder / 'backup.json').read_text()) if (folder / 'backup.json').exists() else {}
+                self.files = sorted(p.name for p in folder.iterdir()) if folder.exists() else []
         writes = [e for e in events if isinstance(e, tuple) and e[0] in ('write', 'fpga')]
         return events, writes, error, state.get('stage')
 
@@ -824,3 +833,82 @@ class ProgrammerMessages(unittest.TestCase):
             self.assertIn('Check USB drivers', fpga.failure_message(1, 'some output'))
         with patch.object(fpga.sys, 'platform', 'darwin'):
             self.assertIn('Check USB drivers', fpga.failure_message(0xC0000135, ''))
+
+
+MAC = '24:0a:c4:12:34:56'
+
+
+def earlier_backup(layout='three-systems', app='1.0.0-beta', mac=MAC, name='Halcyon-backup-20261201-120000', damage=False):
+    """An earlier full backup folder, as a full backup leaves it."""
+    def make(parent):
+        folder = parent / name
+        folder.mkdir()
+        data = bytes(backup(layout, app))
+        (folder / 'mcu-backup.bin').write_bytes(data[:-1] + b'\0' if damage else data)
+        (folder / 'backup.json').write_text(json.dumps(
+            {'sha256': hashlib.sha256(data).hexdigest(), 'layout': layout, 'app': app, 'mac': mac}))
+    return make
+
+
+class ReuseBackup(unittest.TestCase):
+    """Magic Trick issue #19: skip the 6-minute full backup when one of this unit is already there."""
+    UPDATE = dict(layout='three-systems', app='1.0.0-beta', running=core.TARGET)
+    perform = Flows.perform
+
+    def full_read(self):
+        return (0, 0x400000) in self.reads and 'mcu-backup.bin' in self.files
+
+    def test_reuses_a_full_backup_of_the_same_unit(self):
+        events, writes, error, stage = self.perform(**self.UPDATE, mac=MAC, earlier=earlier_backup())
+        self.assertIsNone(error); self.assertEqual(stage, 'complete')
+        self.assertEqual(self.reads, core.QUICK_REGIONS)
+        self.assertNotIn('mcu-backup.bin', self.files)
+        self.assertTrue(self.meta['reused_from'].endswith('Halcyon-backup-20261201-120000'))
+        self.assertEqual((self.meta['mac'], self.meta['layout'], self.meta['app']), (MAC, 'three-systems', '1.0.0-beta'))
+        # the install itself is the same as after a full backup
+        _, full_writes, _, _ = self.perform(**self.UPDATE)
+        self.assertEqual(writes, full_writes)
+
+    def test_reused_backup_keeps_the_core_record(self):
+        _, writes, error, _ = self.perform(**self.UPDATE, record=BOTH_CORES, mac=MAC, earlier=earlier_backup())
+        self.assertIsNone(error)
+        self.assertEqual(self.reads, core.QUICK_REGIONS)
+        self.assertFalse([w for w in writes if w[0] == 'fpga'])   # every core already this version
+
+    def test_prefers_the_standard_layout_backup(self):
+        def both(parent):
+            earlier_backup(name='Halcyon-backup-20261210-120000')(parent)
+            earlier_backup(layout='stock', app='0.13.4-art31', name='Halcyon-backup-20261101-120000')(parent)
+        self.perform(**self.UPDATE, mac=MAC, earlier=both)
+        self.assertTrue(self.meta['reused_from'].endswith('Halcyon-backup-20261101-120000'))
+
+    def test_full_backup_otherwise(self):
+        cases = {'another unit': dict(mac=MAC, earlier=earlier_backup(mac='24:0a:c4:00:00:01')),
+                 'damaged backup': dict(mac=MAC, earlier=earlier_backup(damage=True)),
+                 'MAC unreadable': dict(mac=None, earlier=earlier_backup()),
+                 'no earlier backup': dict(mac=MAC)}
+        for name, kw in cases.items():
+            with self.subTest(name):
+                _, _, error, stage = self.perform(**self.UPDATE, **kw)
+                self.assertIsNone(error); self.assertEqual(stage, 'complete')
+                self.assertTrue(self.full_read())
+                self.assertEqual(self.meta['mac'], kw['mac'])
+
+    def test_standard_layout_always_gets_a_full_backup(self):
+        _, _, error, stage = self.perform(mac=MAC, earlier=earlier_backup(layout='stock', app='0.13.4-art31'))
+        self.assertIsNone(error); self.assertEqual(stage, 'complete')
+        self.assertTrue(self.full_read())
+
+    def test_a_reused_folder_is_never_reused_again(self):
+        def reused(parent):
+            folder = parent / 'Halcyon-backup-20261212-120000'; folder.mkdir()
+            (folder / 'backup.json').write_text(json.dumps({'mac': MAC, 'layout': 'three-systems', 'app': '1.0.0-beta',
+                                                            'reused_from': 'x', 'reused_sha256': 'y'}))
+        self.perform(**self.UPDATE, mac=MAC, earlier=reused)
+        self.assertTrue(self.full_read())
+
+    def test_uninstall_always_backs_up_in_full(self):
+        _, _, error, stage = self.perform('uninstall', layout='three-systems', app='1.0.0-beta', running=core.TARGET,
+                                          mac=MAC, earlier=earlier_backup())
+        self.assertIsNone(error)
+        self.assertTrue(self.full_read())

@@ -368,7 +368,8 @@ def reader_command():
 
 
 def run_tool(port, args, idle_timeout=None):
-    run_child(esptool_command() + ['--chip', 'esp32', '--port', port, '--baud', '115200'] + list(args), idle_timeout)
+    """Run esptool; returns the end of its output."""
+    return run_child(esptool_command() + ['--chip', 'esp32', '--port', port, '--baud', '115200'] + list(args), idle_timeout)
 
 
 def run_child(cmd, idle_timeout=None):
@@ -409,6 +410,7 @@ def run_child(cmd, idle_timeout=None):
     reader.join(5)
     if proc.returncode:
         raise ValueError('The MCU tool failed: ' + last_line())
+    return ''.join(tail)
 
 
 TOOL_ATTEMPTS = 3
@@ -544,6 +546,48 @@ def reconnect_after_fpga(log, sleep):
 
 
 BACKUP_ROUNDS = 3
+# Issue #19 (Magic Trick): reading the full 4 MiB backup takes about 6 minutes at every install.
+# On a Chromatic that already runs Project Halcyon or Magic Trick (the three-systems layout) a full
+# backup can't be restored anyway (Restore needs the one made on the standard layout), so when a
+# full, intact backup of the same unit (matched by its MAC address) is already in the folder next
+# to the new one, only the parts the installer needs are read. A unit on the standard layout is
+# always backed up in full.
+QUICK_REGIONS = [(0x0, 0x10000), (CORE_RECORD_OFFSET, 0x2000)]   # bootloader, table, NVS; core record, app header
+MAC_PATTERN = re.compile(r'MAC:\s*((?:[0-9a-f]{2}:){5}[0-9a-f]{2})', re.I)
+
+
+def read_mac(port):
+    """The MCU's MAC address (identifies the unit), or None if it can't be read."""
+    try:
+        output = run_tool(port, ['read_mac'])
+    except Exception:   # optional: any failure only means a full backup
+        return None
+    match = MAC_PATTERN.search(output) if isinstance(output, str) else None
+    return match.group(1).lower() if match else None
+
+
+def earlier_backup(folder, mac):
+    """The newest intact full backup of this unit in folder's parent: (folder, backup.json), or None.
+    One made on the standard layout (the one Restore needs) is preferred."""
+    if not mac:
+        return None
+    found = []
+    for meta_path in Path(folder).parent.glob('*/backup.json'):
+        try:
+            meta = json.loads(meta_path.read_text())
+            if meta.get('mac') != mac or meta.get('reused_from'):
+                continue
+            data = (meta_path.parent / 'mcu-backup.bin').read_bytes()
+            if hashlib.sha256(data).hexdigest() != meta.get('sha256'):
+                continue
+            validate_backup(data)
+        except (OSError, ValueError, AttributeError):
+            continue
+        found.append((meta.get('layout') == 'stock', meta_path.parent.name, meta_path.parent, meta))
+    if not found:
+        return None
+    best = max(found, key=lambda f: (f[0], f[1]))
+    return best[2], best[3]
 BACKUP_SETTLE = 60   # seconds
 NOT_PROGRAMMABLE = ('The Chromatic did not enter its programming mode, so the backup could not be read. Nothing was '
                     'written. Turn the Chromatic off and on, stay in its menu without starting a game, wait a minute, '
@@ -561,15 +605,12 @@ class Session:
         self.state.update(stage=stage, **extra)
         (self.folder / 'installation.json').write_text(json.dumps(self.state, indent=2))
 
-    def backup(self):
-        emit('step', key='backup')
-        self.folder.mkdir(parents=True, exist_ok=False)
-        path = self.folder / 'mcu-backup.bin'
-        self.log('Backing up the 4 MiB MCU flash. Keep USB and power connected.')
+    def read(self, offset, size, path):
+        """read_flash, retried while the MCU won't enter its programming mode."""
         for round_ in range(1, BACKUP_ROUNDS + 1):
             try:
-                read_flash(self.port, 0, 0x400000, path, self.log)
-                break
+                read_flash(self.port, offset, size, path, self.log)
+                return
             except ValueError as exc:
                 text = str(exc).lower()
                 if 'connect' not in text and 'boot mode' not in text:
@@ -582,11 +623,43 @@ class Session:
                          f'Waiting {BACKUP_SETTLE} seconds and trying again. Nothing has been written.')
                 self.sleep(BACKUP_SETTLE)
                 self.port = wait_for_device(self.log, self.sleep)
+
+    def quick_read(self):
+        """The parts of the flash the installer uses, in an otherwise blank 4 MiB image."""
+        data = bytearray(b'\xff' * 0x400000)
+        for offset, size in QUICK_REGIONS:
+            part = self.folder / f'part-{offset:06x}.bin'
+            self.read(offset, size, part)
+            data[offset:offset + size] = part.read_bytes()
+            part.unlink()
+        return bytes(data)
+
+    def backup(self, reuse=False):
+        emit('step', key='backup')
+        self.folder.mkdir(parents=True, exist_ok=False)
+        mac = read_mac(self.port)
+        earlier = earlier_backup(self.folder, mac) if reuse else None
+        if earlier:
+            data = self.quick_read()
+            if classify(parse_table(data[TABLE_OFFSET:TABLE_OFFSET + 0xC00])) != 'stock':
+                layout, app = validate_backup(data)
+                where, meta = earlier
+                (self.folder / 'backup.json').write_text(json.dumps(
+                    {'mac': mac, 'layout': layout, 'app': app, 'reused_from': str(where),
+                     'reused_sha256': meta['sha256']}, indent=2))
+                self.checkpoint('backup_reused', layout=layout, previous_app=app, reused_from=str(where))
+                self.log(f'A full backup of this Chromatic is already in {where}, so only the parts the installer '
+                         f'needs were read ({layout} layout, MCU {app}).')
+                return data, layout, app
+            self.log('This Chromatic is on the standard layout, so it gets a full backup.')
+        path = self.folder / 'mcu-backup.bin'
+        self.log('Backing up the 4 MiB MCU flash. Keep USB and power connected.')
+        self.read(0, 0x400000, path)
         data = path.read_bytes()
         layout, app = validate_backup(data)
         run_tool(self.port, ['verify_flash', '0x0', str(path)])
         (self.folder / 'backup.json').write_text(json.dumps(
-            {'sha256': hashlib.sha256(data).hexdigest(), 'layout': layout, 'app': app}, indent=2))
+            {'sha256': hashlib.sha256(data).hexdigest(), 'layout': layout, 'app': app, 'mac': mac}, indent=2))
         self.checkpoint('backup_verified', layout=layout, previous_app=app)
         self.log(f'Backup verified ({layout} layout, MCU {app}).')
         return data, layout, app
@@ -692,7 +765,7 @@ def install(port, backup_dir, log, sleep=time.sleep, gb_next=False):
                                                'fpga_lynx', 'fpga_chromagic'])
     files['fpga_gb'] = files[gb_key]   # the window's progress step stays 'fpga_gb' for either core
     s = Session(port, backup_dir, log, 'install', sleep)
-    data, layout, app = s.backup()
+    data, layout, app = s.backup(reuse=True)
     port = s.port   # can change if the backup had to restart the FPGA
     # A multiboot core in slot 0 points the FPGA's configuration engine at slot 1. Once
     # slot 1 is partly erased the engine keeps reading it and blocks further flash access,
