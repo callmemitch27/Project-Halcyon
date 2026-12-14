@@ -5,6 +5,7 @@
 static char Root[] = "/tmp/chromagic-http-test-XXXXXX";
 #define SDCARD_MOUNT_POINT Root
 #include "../../main/wifi_files.c"
+bool WifiLink_IsActive(void) { return false; }
 static WifiNetworkStatus Network={.Hotspot=true};
 static WifiCredentials Submitted;
 static bool Forgot;
