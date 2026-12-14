@@ -14,6 +14,13 @@ typedef enum MenuTheme {
     kMenuTheme_Amber,
     kMenuTheme_PocketLCD,
     kMenuTheme_Grape,
+    kMenuTheme_Sakura,
+    kMenuTheme_Midnight,
+    kMenuTheme_Mint,
+    kMenuTheme_Sunset,
+    kMenuTheme_Crimson,
+    kMenuTheme_Slate,
+    kMenuTheme_Forest,
     kNumMenuThemes,
 } MenuTheme_t;
 

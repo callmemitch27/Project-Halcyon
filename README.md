@@ -79,11 +79,11 @@ Browser controls: [docs/game-browser.md](docs/game-browser.md).
 
 ![Six screens of the Halcyon menu: Home with the last game's cover, a game folder, the quick menu over a paused game, Favourites, Load state and Settings](docs/images/menu/screens.png)
 
-New in 1.0.0: one full-screen menu for everything. Home continues your last game, the quick menu opens over the paused game, and Left and Right go to Games, Favourites and Settings. It comes in seven themes:
+New in 1.0.0: one full-screen menu for everything. Home continues your last game, the quick menu opens over the paused game, and Left and Right go to Games, Favourites and Settings. It comes in fourteen themes:
 
-![Home in each of the seven themes](docs/images/menu/themes.png)
+![Home in each of the fourteen themes](docs/images/menu/themes.png)
 
-*Top: Classic, Soft Tabs, Kingfisher (also used in the pictures above), Mono. Bottom: Amber, Pocket LCD, Grape.*
+*By row: Classic, Soft Tabs, Kingfisher (also used in the pictures above), Mono; Amber, Pocket LCD, Grape, Sakura; Midnight, Mint, Sunset, Crimson; Slate, Forest.*
 
 *Drawn by the firmware's own menu code on a computer. The games and covers shown are made up.*
 

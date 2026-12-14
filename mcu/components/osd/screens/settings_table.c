@@ -45,7 +45,7 @@ CHOICE(LynxStretch, LynxStretch_GetState(), "Original", "Stretch")
 CHOICE(LowBattIconCtl, LowBattIconCtl_GetState(), "Always", "Blink", "Hide")
 CHOICE(SilentMode, SilentMode_GetState(), "Off", "On")
 CHOICE(DPadCtl, DPadCtl_GetState(), "Allow", "Ignore")
-CHOICE(MenuThemeCtl, MenuTheme_Get(), "Classic", "Soft Tabs", "Kingfisher", "Mono", "Amber", "Pocket LCD", "Grape")
+CHOICE(MenuThemeCtl, MenuTheme_Get(), "Classic", "Soft Tabs", "Kingfisher", "Mono", "Amber", "Pocket LCD", "Grape", "Sakura", "Midnight", "Mint", "Sunset", "Crimson", "Slate", "Forest")
 CHOICE(GBCColorTemp, GBCColorTemp_GetLevel(), "Neutral", "Classic 1", "Classic 2", "Classic 3", "Classic 4", "Classic 5",
        "5500K", "5000K", "4500K", "4000K", "3500K", "3000K", "2700K")
 CHOICE(GameList, GameList_IsListOnly(), "Covers", "List only")

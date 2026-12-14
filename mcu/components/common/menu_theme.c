@@ -17,6 +17,13 @@ static const Theme_t Themes[kNumMenuThemes] = {
     [kMenuTheme_Amber]      = {"AMBER",      0xFFB02E, 0xFFB02E, 0x140D02, 0xFFE2AD},
     [kMenuTheme_PocketLCD]  = {"POCKET LCD", 0x9DB06A, 0xC9D99A, 0x151C10, 0xDCE8B8},
     [kMenuTheme_Grape]      = {"GRAPE",      0xA98BF0, 0x8FF0C4, 0x100A1D, 0xFFFFFF},
+    [kMenuTheme_Sakura]     = {"SAKURA",     0xF2A7C3, 0xFFE3EE, 0x1A0E14, 0xFFF0F5},
+    [kMenuTheme_Midnight]   = {"MIDNIGHT",   0x5B8CFF, 0xFFD45B, 0x070B1A, 0xE6ECFF},
+    [kMenuTheme_Mint]       = {"MINT",       0x6FE3B4, 0xD8FFF0, 0x06140F, 0xE8FFF6},
+    [kMenuTheme_Sunset]     = {"SUNSET",     0xFF7A59, 0xFFC857, 0x1A0B10, 0xFFF1E6},
+    [kMenuTheme_Crimson]    = {"CRIMSON",    0xE0344B, 0xFF8A8A, 0x0E0204, 0xFFE6E6},
+    [kMenuTheme_Slate]      = {"SLATE",      0x8FA3B8, 0xF2C14E, 0x101418, 0xE8EDF2},
+    [kMenuTheme_Forest]     = {"FOREST",     0x5FA35F, 0xE8C547, 0x0B140B, 0xEAF2E0},
 };
 
 static const struct { uint32_t Stock, Soft; } SoftAccents[] = {
