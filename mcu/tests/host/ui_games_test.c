@@ -346,7 +346,8 @@ static void CheckSystems(void)
     Press(kButton_Up); MUST_SHOW("> *Loose One"); MUST_SHOW("[A Play]"); MUST_SHOW("[Se Cheats]"); MUST_HIDE("[St");
     assert(Kept == 6 && ArtAsks == Arts);
     Press(kButton_Start); assert(Here() == &GamesUI);
-    Press(kButton_A); assert(Here() == &LoadingUI && Job.Action == kRomActionStart && Job.Index == 6); MUST_SHOW("Loose One");
+    Press(kButton_A); assert(Here() == &GamesUI);   /* no details at the top: A asks for them first */
+    DetailsSent = (RomDetails_t){0}; DetailsCame = true; Tick(); assert(Here() == &LoadingUI && Job.Action == kRomActionStart && Job.Index == 6); MUST_SHOW("Loose One");
     Answer(ESP_FAIL); Press(kButton_B); assert(Here() == &GamesUI); MUST_SHOW("> *Loose One");
     Press(kButton_Down); MUST_SHOW("> Game Boy  1,640");
     /* Left and Right change menu here; B goes home. */
@@ -376,12 +377,45 @@ static void CheckFolder(void)
     Press(kButton_Down); SendDetails(0, false, false, false); MUST_HIDE("Played"); MUST_HIDE("Cheats\n"); MUST_SHOW("> *Castle Quest");
     /* A late answer for an earlier game is ignored. */
     const uint32_t Old = ArtToken; Press(kButton_Down); ArtToken = Old; ArtGood = ArtCame = true; Tick(); MUST_HIDE("(picture)"); ArtCame = false;
-    /* A plays at once; the cover's memory is free then, and it is asked for again after. */
-    Press(kButton_A); assert(Here() == &LoadingUI && Job.Action == kRomActionStart && Job.Index == 4 && !G.Pixels && !ArtAsked[0]); MUST_SHOW("Dragon Dash");
+    /* A plays once its details are in (no auto save); the cover's memory is free then, and it is asked for again after. */
+    Press(kButton_A); assert(Here() == &GamesUI); DetailsSent = (RomDetails_t){0}; DetailsCame = true; Tick(); assert(Here() == &LoadingUI && Job.Action == kRomActionStart && Job.Index == 4 && !G.Pixels && !ArtAsked[0]); MUST_SHOW("Dragon Dash");
     const unsigned Asks = ArtAsks;
     Answer(ESP_FAIL); Press(kButton_B); Tick(); assert(Here() == &GamesUI && ArtAsks == Asks + 1 && !strcmp(ArtAsked, "art:Dragon Dash.gb")); MUST_SHOW("> Dragon Dash");
     Press(kButton_Select); assert(Here() == &CheatsUI && Job.Action == kRomActionCheatsOpen && Job.Index == 4 && !G.Pixels);
     AnswerCheats(); Press(kButton_B); Tick(); assert(Here() == &GamesUI && !strcmp(ArtAsked, "art:Dragon Dash.gb"));
+    /* With an auto save, A asks how to start: the auto save first, then the game's own save. */
+    const RomDetails_t Timed = {.Auto = true, .AutoTimed = true, .AutoSeconds = 12 * 3600 + 40 * 60};
+    DetailsSent = Timed; DetailsCame = true; Tick();
+    Press(kButton_A); assert(Here() == &StartGameUI); MUST_SHOW("= Dragon Dash"); MUST_SHOW("> Auto save  12h 40m\n  Game save");
+    MUST_SHOW("Where you left off."); MUST_SHOW("[A Play]"); MUST_SHOW("[B Back]"); Picture("start-game");
+    Press(kButton_B); Tick(); assert(Here() == &GamesUI); MUST_SHOW("> Dragon Dash");
+    DetailsSent = Timed; DetailsCame = true; Tick();
+    Press(kButton_A); Press(kButton_A); assert(Here() == &LoadingUI && Job.Action == kRomActionStartAuto && Job.Index == 4); MUST_SHOW("Dragon Dash");
+    Answer(ESP_FAIL); Press(kButton_B); Tick(); assert(Here() == &StartGameUI);   /* back to the choice */
+    Press(kButton_B); Tick(); assert(Here() == &GamesUI);
+    DetailsSent = Timed; DetailsCame = true; Tick();
+    Press(kButton_A); Press(kButton_Down); MUST_SHOW("> Game save"); MUST_SHOW("Starts the game with its\nown save.");
+    Press(kButton_A); assert(Here() == &LoadingUI && Job.Action == kRomActionStart && Job.Index == 4);
+    Answer(ESP_FAIL); Press(kButton_B); Tick(); assert(Here() == &StartGameUI);   /* back to the choice */
+    Press(kButton_B); Tick(); assert(Here() == &GamesUI);
+    /* No play time in an older auto save: the row has none. */
+    DetailsSent = (RomDetails_t){.Auto = true}; DetailsCame = true; Tick();
+    Press(kButton_A); assert(Here() == &StartGameUI); MUST_SHOW("> Auto save\n"); MUST_HIDE("12h"); Press(kButton_B); Tick();
+    /* A before the details came: it waits for them, then asks. */
+    Press(kButton_Down); Press(kButton_Up); MUST_SHOW("> Dragon Dash");
+    unsigned Begun = Job.Begins;
+    Press(kButton_A); assert(Here() == &GamesUI && Job.Begins == Begun && !strcmp(DetailsAsked, "rom:Dragon Dash.gb"));
+    DetailsSent = Timed; DetailsCame = true; Tick(); assert(Here() == &StartGameUI);
+    Press(kButton_B); Tick();
+    /* No answer within a second: it starts as before. */
+    Press(kButton_Down); Press(kButton_Up); Begun = Job.Begins;
+    Press(kButton_A); Wait(900); assert(Here() == &GamesUI && Job.Begins == Begun);
+    Wait(200); assert(Here() == &LoadingUI && Job.Action == kRomActionStart && Job.Index == 4);
+    Answer(ESP_FAIL); Press(kButton_B); Tick(); assert(Here() == &GamesUI);
+    /* Another button forgets the early A. */
+    Press(kButton_Down); Press(kButton_Up); Begun = Job.Begins;
+    Press(kButton_A); Press(kButton_Down); Wait(1200); assert(Here() == &GamesUI && Job.Begins == Begun);
+    Press(kButton_Up);
     /* Left and Right go by letter, past folders, and round. */
     Press(kButton_Right); MUST_SHOW("> Garden Golf"); Press(kButton_Left); Press(kButton_Left); Press(kButton_Left); MUST_SHOW("> Balloon Kid"); Press(kButton_Left); MUST_SHOW("> Zoo Keeper");
     Press(kButton_Right); MUST_SHOW("> Balloon Kid"); assert(Here() == &GamesUI);
@@ -472,7 +506,13 @@ static void CheckListOnly(void)
     ListOnly = true; InGameBoy(); Press(kButton_Down); const unsigned Arts = ArtAsks, Details = DetailAsks; Wait(2000);
     assert(ArtAsks == Arts && DetailAsks == Details && !ArtAsked[0] && !ClipAsked[0]);
     MUST_SHOW("  Puzzle >>\n> Balloon Kid\n"); MUST_SHOW("  Star Sailor"); MUST_HIDE("Zoo"); MUST_HIDE("of 9"); MUST_HIDE("(picture)"); Picture("list-only");
-    Press(kButton_A); assert(Here() == &LoadingUI && Job.Index == 1);
+    /* No details while browsing; A asks for them, then starts or offers the auto save. */
+    Press(kButton_A); assert(Here() == &GamesUI && DetailAsks == Details + 1);
+    DetailsSent = (RomDetails_t){0}; DetailsCame = true; Tick(); assert(Here() == &LoadingUI && Job.Index == 1);
+    Answer(ESP_FAIL); Press(kButton_B); Tick();
+    Press(kButton_A); DetailsSent = (RomDetails_t){.Auto = true}; DetailsCame = true; Tick(); assert(Here() == &StartGameUI);
+    Press(kButton_A); assert(Here() == &LoadingUI && Job.Action == kRomActionStartAuto && Job.Index == 1);
+    Answer(ESP_FAIL); Press(kButton_B); Press(kButton_B); Tick();
     ListOnly = false;
 }
 
@@ -488,7 +528,10 @@ static void CheckFavourites(void)
     CountAsks = 0; Work(); Tick(); MUST_SHOW("> Comet Run"); MUST_SHOW("[St Star]"); MUST_SHOW("(picture)"); assert(CountAsks == 1); Picture("unstarred");
     Press(kButton_Start); Work(); MUST_SHOW("> *Comet Run"); Press(kButton_Start); Answer(ESP_FAIL); MUST_SHOW("[Couldn't save the star]"); Press(kButton_Up); MUST_HIDE("Couldn't"); Press(kButton_Down);
     Press(kButton_Start); Work();
-    Press(kButton_A); assert(Here() == &LoadingUI && Job.Index == 1); Answer(ESP_FAIL); Press(kButton_B);
+    Press(kButton_A); DetailsSent = (RomDetails_t){0}; DetailsCame = true; Tick(); assert(Here() == &LoadingUI && Job.Index == 1); Answer(ESP_FAIL); Press(kButton_B); Tick();
+    /* Favourites asks too, for a game with an auto save. */
+    Press(kButton_A); DetailsSent = (RomDetails_t){.Auto = true}; DetailsCame = true; Tick(); assert(Here() == &StartGameUI); Tick(); MUST_SHOW("= Comet Run");
+    Press(kButton_A); assert(Here() == &LoadingUI && Job.Action == kRomActionStartAuto && Job.Index == 1); Answer(ESP_FAIL); Press(kButton_B); Press(kButton_B); Tick(); assert(Here() == &FavouritesUI);
     Press(kButton_Left); assert(Here() == &GamesUI); Press(kButton_Right); Work(); MUST_HIDE("Comet Run"); MUST_SHOW("1 of 2");
     /* A job cut short by leaving does not count as read. */
     Stars3 = 0; Reopen(); Press(kButton_Right); Press(kButton_Right); Work(); MUST_SHOW("No favourites yet."); MUST_SHOW("Press Start"); MUST_HIDE("[A"); Picture("no-favourites");

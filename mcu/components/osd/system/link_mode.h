@@ -53,8 +53,14 @@ OSD_Result_t LinkMode_ApplySetting(SettingValue_t const *const pValue);
 const char *LinkMode_CableValue(void);
 void LinkMode_CableStep(int Direction);
 const char *LinkMode_CableBlocked(void);
-const char *LinkMode_ModeValue(void);
-void LinkMode_ModeStep(int Direction);
+/* Link players: 2, 4 as host or 4 joining. Link through: Direct or Wi-Fi. Help: what the
+ * value it has means, up to two lines of 26 characters. */
+const char *LinkMode_PlayersValue(void);
+void LinkMode_PlayersStep(int Direction);
+const char *LinkMode_PlayersHelp(void);
+const char *LinkMode_ByValue(void);
+void LinkMode_ByStep(int Direction);
+const char *LinkMode_ByHelp(void);
 const char *LinkMode_ChoiceBlocked(void);
 /* The text of the Link cable row for a status (host-tested). */
 const char *LinkMode_StatusText(const LinkStatus_t *Status, LinkPlayers_t Players, char *Buf, unsigned Len);

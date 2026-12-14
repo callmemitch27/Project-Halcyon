@@ -10,9 +10,45 @@
 static bool NativeCommandHook(uint8_t cmd, uint16_t conf, uint8_t high, CartLinkResponse_t *r);
 static bool NativeReadBlockHook(uint8_t *data);
 static void NativeWritePsramHook(uint32_t address, const uint8_t *data);
+/* The card: full after so many writes, and like FatFs no rename over a file. */
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+static unsigned WritesLeft = ~0u, FullHits;
+static bool RefusePublish;
+static bool Counting;   /* only the auto save being written */
+static char Oldest[64];  /* with this file gone there is room again */
+static FILE *CardOpen(const char *path, const char *mode)
+{
+    struct stat st;
+    if (*mode == 'w') Counting = strstr(path, ".state3.tmp") != NULL;
+    if (FullHits && stat(Oldest, &st)) WritesLeft = ~0u;
+    return fopen(path, mode);
+}
+static size_t CardWrite(const void *data, size_t size, size_t count, FILE *f)
+{
+    if (!Counting) return fwrite(data, size, count, f);
+    if (!WritesLeft) { ++FullHits; errno = ENOSPC; return 0; }
+    --WritesLeft; return fwrite(data, size, count, f);
+}
+static int CardRename(const char *from, const char *to)
+{
+    struct stat st;
+    if (RefusePublish && strstr(from, ".state3.tmp")) { errno = EIO; return -1; }
+    if (!stat(to, &st)) { errno = EEXIST; return -1; }
+    return rename(from, to);
+}
+#define fwrite CardWrite
+#define fopen CardOpen
+#define rename CardRename
 #define main native_fixture_main
 #include "native_state_test.c"
 #undef main
+#undef fwrite
+#undef fopen
+#undef rename
 
 static uint8_t Slot[256 * 1024];
 static bool SlotSource, NoStateCommands;
@@ -226,7 +262,8 @@ int main(void)
     assert(StateOnSdMask == 7 && FpgaStateOwner == 3);
     assert(VirtualCart_NativeSlotInfo(&supported, &mask, &uncertain, &session) == ESP_OK && mask == 7);
     assert(VirtualCart_StateCaptureSlot(true, 0, 0) == ESP_ERR_INVALID_ARG);
-    assert(VirtualCart_StateCaptureSlot(true, 4, 0) == ESP_ERR_INVALID_ARG);
+    assert(VirtualCart_StateCaptureSlot(true, 4, 0) == ESP_ERR_INVALID_STATE);   /* no older auto save listed */
+    assert(VirtualCart_StateCaptureSlot(true, 8, 0) == ESP_ERR_INVALID_ARG && VirtualCart_StateCaptureSlot(false, 4, 0) == ESP_ERR_INVALID_ARG);
     /* The FPGA slot holds slot 3: loading it needs no SD read. */
     unsigned imports = Imports;
     memset(Ram, 0x90, sizeof(Ram)); Dirty = true;
@@ -268,6 +305,101 @@ int main(void)
     for (unsigned i = 0; i < sizeof(Ram); i++) assert(Ram[i] == 0x83);
     assert(VirtualCart_StateCaptureSlot(true, 3, 0) == ESP_OK); Idle();
     for (unsigned i = 0; i < sizeof(Ram); i++) assert(Ram[i] == 0x82);
+
+    /* 9. Auto saves: each new one moves the one before it to the history. */
+    snprintf(ActiveRomPath, sizeof(ActiveRomPath), "%s/game.gbc", dir);
+    VirtualCartAutoSave_t list[kAutoHistoryMax]; unsigned count = 9;
+    uint32_t clock = 0;
+    PlayTime_Tick(clock, true); PlayTime_Reset();
+    for (unsigned n = 1; n <= 7; ++n) {
+        for (unsigned i = 0; i < 120; ++i) PlayTime_Tick(clock += 500, true);      /* a minute each */
+        memset(Ram, 0xa0 + n, sizeof(Ram)); Dirty = true;
+        assert(VirtualCart_StateCaptureSlot(false, 3, 0) == ESP_OK && !VirtualCart_LastStateSdFailed()); Idle();
+    }
+    assert(VirtualCart_AutoSaves(list, &count, NativeSession + 1) == ESP_ERR_INVALID_STATE && count == 0); Idle();
+    assert(VirtualCart_AutoSaves(list, &count, NativeSession) == ESP_OK && count == 5 && list[0].Slot == 3); Idle();
+    for (unsigned i = 0; i < 5; ++i) assert(list[i].Timed && list[i].Seconds == (7 - i) * 60);
+    assert(VirtualCart_NativeSlotInfo(&supported, &mask, &uncertain, &session) == ESP_OK && mask == 7);
+    for (unsigned i = 5; i-- > 1;) {
+        assert(list[i].Slot > 3 && list[i].Slot <= 7);
+        PowerCycle(0x10);
+        assert(VirtualCart_StateCaptureSlot(true, list[i].Slot, 0) == ESP_OK); Idle();
+        for (unsigned b = 0; b < sizeof(Ram); b++) assert(Ram[b] == 0xa7 - i);
+        assert(VirtualCart_NativeSlotInfo(&supported, &mask, &uncertain, &session) == ESP_OK && mask == 7);
+    }
+    /* Loading an older one changed none of them. */
+    assert(VirtualCart_AutoSaves(list, &count, NativeSession) == ESP_OK && count == 5 && list[0].Seconds == 420 && list[4].Seconds == 180);
+    /* Card full: the oldest makes room, once. Without older ones the save fails and the latest stays. */
+    memset(Ram, 0xa8, sizeof(Ram)); Dirty = true;
+    assert(AutoHistory_Path(ActiveRomPath, list[4].Slot - 3u, Oldest)); WritesLeft = 10;
+    assert(VirtualCart_StateCaptureSlot(false, 3, 0) == ESP_OK && !VirtualCart_LastStateSdFailed() && FullHits); Idle();
+    assert(VirtualCart_AutoSaves(list, &count, NativeSession) == ESP_OK && count == 5 && list[0].Slot == 3 && list[4].Seconds == 240); Idle();
+    /* An error as the new one is put in place: the one before it is the latest again. */
+    memset(Ram, 0xa9, sizeof(Ram)); Dirty = true; RefusePublish = true;
+    (void)VirtualCart_StateCaptureSlot(false, 3, 0); assert(VirtualCart_LastStateSdFailed()); Idle(); RefusePublish = false;
+    assert(FileSize(ActiveStatePath[2]) > 0);
+    PowerCycle(0x10); assert(VirtualCart_StateCaptureSlot(true, 3, 0) == ESP_OK); Idle(); assert(Ram[0] == 0xa8);
+    /* 1.0.0 was cut off between its two renames: its save is the latest, not one from the history. */
+    {
+        char old[400]; snprintf(old, sizeof(old), "%s.old", ActiveStatePath[2]);
+        assert(!rename(ActiveStatePath[2], old) && RecoverAutoState() && FileSize(old) < 0);
+        PowerCycle(0x10); assert(VirtualCart_StateCaptureSlot(true, 3, 0) == ESP_OK); Idle(); assert(Ram[0] == 0xa8);
+        /* The same found while saving. */
+        assert(!rename(ActiveStatePath[2], old)); memset(Ram, 0xaa, sizeof(Ram)); Dirty = true;
+        assert(VirtualCart_StateCaptureSlot(false, 3, 0) == ESP_OK && !VirtualCart_LastStateSdFailed() && FileSize(old) < 0); Idle();
+        assert(VirtualCart_AutoSaves(list, &count, NativeSession) == ESP_OK && count >= 3); Idle();
+        PowerCycle(0x10); assert(VirtualCart_StateCaptureSlot(true, list[1].Slot, 0) == ESP_OK); Idle(); assert(Ram[0] == 0xa8);
+        /* Cut between moving the old one and placing the new one: the new one is finished. */
+        char temp[400]; snprintf(temp, sizeof(temp), "%s.tmp", ActiveStatePath[2]);
+        assert(!rename(ActiveStatePath[2], temp) && RecoverAutoState() && FileSize(temp) < 0);
+        PowerCycle(0x10); assert(VirtualCart_StateCaptureSlot(true, 3, 0) == ESP_OK); Idle(); assert(Ram[0] == 0xaa);
+    }
+    /* The latest is damaged: the older ones stay within reach, again and again. */
+    {
+        FILE *f = fopen(ActiveStatePath[2], "r+b"); assert(f && !fseek(f, 20, SEEK_SET)); const int c = fgetc(f); fseek(f, 20, SEEK_SET); fputc(c ^ 1, f); fclose(f);
+        for (unsigned i = 0; i < 2; ++i) {
+            assert(VirtualCart_AutoSaves(list, &count, NativeSession) == ESP_OK && count && list[0].Slot > 3); Idle();
+            assert(VirtualCart_NativeSlotInfo(&supported, &mask, &uncertain, &session) == ESP_OK && mask == 7);
+        }
+        PowerCycle(0x10); assert(VirtualCart_StateCaptureSlot(true, list[0].Slot, 0) == ESP_OK); Idle(); assert(Ram[0] == 0xa8);
+        f = fopen(ActiveStatePath[2], "r+b"); fseek(f, 20, SEEK_SET); fputc(c, f); fclose(f);
+    }
+    /* Another card is in: an error, and the rows stay as they were. */
+    {
+        char path[sizeof(ActiveRomPath)], latest[sizeof(ActiveStatePath[2])];
+        memcpy(path, ActiveRomPath, sizeof(path)); memcpy(latest, ActiveStatePath[2], sizeof(latest));
+        strcpy(ActiveRomPath, "/nowhere/game.gbc"); strcpy(ActiveStatePath[2], "/nowhere/game.gbc.state3");
+        assert(VirtualCart_AutoSaves(list, &count, NativeSession) == ESP_ERR_NOT_FOUND && !count && !Mounted); Idle();
+        assert(VirtualCart_NativeSlotInfo(&supported, &mask, &uncertain, &session) == ESP_OK && mask == 7);
+        memcpy(ActiveRomPath, path, sizeof(path)); memcpy(ActiveStatePath[2], latest, sizeof(latest));
+    }
+    /* On the opt-in core (state layout 2) its own auto saves are listed, load and recover. */
+    {
+        CoreLayout = 2;
+        for (unsigned n = 0; n < 2; ++n) {
+            memset(Ram, 0xc0 + n, sizeof(Ram)); Dirty = true;
+            assert(VirtualCart_StateCaptureSlot(false, 3, 0) == ESP_OK && !VirtualCart_LastStateSdFailed()); Idle();
+        }
+        assert(VirtualCart_AutoSaves(list, &count, NativeSession) == ESP_OK && count == 2 && list[0].Slot == 3); Idle();
+        PowerCycle(0x12); assert(VirtualCart_StateCaptureSlot(true, list[1].Slot, 0) == ESP_OK); Idle(); assert(Ram[0] == 0xc0);
+        char temp[400]; snprintf(temp, sizeof(temp), "%s.tmp", ActiveStatePath[2]);
+        assert(!rename(ActiveStatePath[2], temp) && RecoverAutoState() && FileSize(temp) < 0);
+        PowerCycle(0x12); assert(VirtualCart_StateCaptureSlot(true, 3, 0) == ESP_OK); Idle(); assert(Ram[0] == 0xc1);
+        CoreLayout = 0;   /* the standard core: only its own older ones, not the other core's */
+        assert(VirtualCart_AutoSaves(list, &count, NativeSession) == ESP_OK && count); Idle();
+        for (unsigned i = 0; i < count; ++i) assert(list[i].Slot > 3);
+    }
+    /* The history can't be written: the new auto save is still made. */
+    {
+        char folder[kAutoHistoryPathSize];
+        assert(AutoHistory_Path(ActiveRomPath, 1, folder)); *strrchr(folder, '/') = 0; assert(!chmod(folder, 0555));
+        memset(Ram, 0xb0, sizeof(Ram)); Dirty = true;
+        assert(VirtualCart_StateCaptureSlot(false, 3, 0) == ESP_OK && !VirtualCart_LastStateSdFailed()); Idle();
+        PowerCycle(0x11); assert(VirtualCart_StateCaptureSlot(true, 3, 0) == ESP_OK); Idle(); assert(Ram[0] == 0xb0);
+        assert(!chmod(folder, 0755));
+        for (unsigned n = 1; n <= 4; ++n) { char p[kAutoHistoryPathSize]; assert(AutoHistory_Path(ActiveRomPath, n, p)); (void)unlink(p); }
+        assert(!rmdir(folder) && !rmdir(AUTO_HISTORY_ROOT)); (void)unlink(PLAY_TIME_FILE);
+    }
 
     /* Clean up everything the test created. */
     DIR *d = opendir(dir); assert(d);

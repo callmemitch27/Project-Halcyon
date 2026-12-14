@@ -84,6 +84,7 @@ static void PushLoading(RomBrowserAction_t Action, size_t Index, const char *Tit
     UiNav_Push(&LoadingUI);
 }
 void LoadingUI_Start(size_t Index, const char *Title) { PushLoading(kRomActionStart, Index, Title); }
+void LoadingUI_StartAuto(size_t Index, const char *Title) { PushLoading(kRomActionStartAuto, Index, Title); }
 void LoadingUI_Continue(bool Auto, const char *Title) { PushLoading(Auto ? kRomActionContinueAuto : kRomActionContinue, 0, Title); }
 void LoadingUI_Quit(const char *Title) { PushLoading(kRomActionStop, 0, Title); }
 

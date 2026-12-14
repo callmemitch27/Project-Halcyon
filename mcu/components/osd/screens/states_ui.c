@@ -51,7 +51,8 @@ static void GetSlot(unsigned Index, UiRow_t *Row)
     NativeStateView V;
     NativeStateUI_ReadView(&V);
     const bool Full = Holds(&V, Index + 1);
-    *Row = (UiRow_t){.Name = kNames[Index], .Value = Full ? "Saved" : "Empty", .Disabled = StatesUI_Blocked(&V) || !Usable(&V, Index + 1)};
+    *Row = (UiRow_t){.Name = kNames[Index], .Value = Full ? "Saved" : "Empty", .Disabled = StatesUI_Blocked(&V) || !Usable(&V, Index + 1),
+        .Arrow = Full && Loading() && Index + 1 == kNativeStateAutoSlot};
 }
 static void Paint(UiPaint_t *P)
 {
@@ -65,8 +66,8 @@ static void Paint(UiPaint_t *P)
         : !Load && Slot == kNativeStateAutoSlot ? "Made when you quit or\nswitch game."
         : !Load ? (Holds(&V, Slot) ? "Overwrites this slot." : NULL)
         : !Holds(&V, Slot) ? "This slot is empty."
-        : Slot == kNativeStateAutoSlot ? "Where you last quit. Your\ncurrent save is backed up." : "Your current save is\nbacked up first.";
-    const UiHint_t Hints[] = {{"A", Load ? "Load" : "Save"}, {"B", "Back"}}, Wait[] = {{NULL, "Please wait"}};
+        : Slot == kNativeStateAutoSlot ? "The last five, from when you\nquit or switched game." : "Your current save is\nbacked up first.";
+    const UiHint_t Hints[] = {{"A", !Load ? "Save" : Slot == kNativeStateAutoSlot ? "Open" : "Load"}, {"B", "Back"}}, Wait[] = {{NULL, "Please wait"}};
     UiPaint_Title(P, Load ? "Load state" : "Save state", false);
     UiPaint_List(P, kGlassListY, kGlassRowH, kNativeStateSlots, kNativeStateSlots, Slots.Selected, Slots.SinceMs, GetSlot);
     UiPaint_Note(P, kGlassNoteY, Note);
@@ -82,12 +83,66 @@ static bool Button(Button_t B)
     const unsigned Slot = Slots.Selected + 1;
     if (UiList_Move(&Slots, B, kNativeStateSlots)) { Acted = false; return true; }
     if (B != kButton_A) return false;
-    if (!StatesUI_Blocked(&V) && Usable(&V, Slot)) Acted = NativeStateUI_Request(Loading(), Slot);
+    if (StatesUI_Blocked(&V) || !Usable(&V, Slot)) return true;
+    if (Slot == kNativeStateAutoSlot) UiNav_Push(&StatesUI_Autos);
+    else Acted = NativeStateUI_Request(Loading(), Slot);
     return true;
 }
 static bool Glass(void) { return true; }
 const UiScreen_t StatesUI_Save = {.StockAccent = kMenuAccent_Games, .Open = Open, .Paint = Paint, .Button = Button, .Glass = Glass};
 const UiScreen_t StatesUI_Load = {.StockAccent = kMenuAccent_Games, .Open = Open, .Paint = Paint, .Button = Button, .Glass = Glass};
+
+/* ---- The last auto saves, newest first ---- */
+static UiList_t Autos;
+static void AutosOpen(void) { Acted = false; UiList_Select(&Autos, 0); NativeStateUI_AskAutos(); }
+static void GetAuto(unsigned Index, UiRow_t *Row)
+{
+    static const char *const kNames[kNativeStateAutos] = {"Latest", "2", "3", "4", "5"};
+    static char Time[16];
+    NativeStateView V;
+    NativeStateUI_ReadView(&V);
+    const NativeStateAuto *A = &V.Autos[Index];
+    const unsigned Minutes = (unsigned)(A->Seconds / 60);
+    Time[0] = '\0';
+    if (A->Timed && Minutes >= 60) snprintf(Time, sizeof(Time), "%uh %02um", Minutes / 60, Minutes % 60);
+    else if (A->Timed) snprintf(Time, sizeof(Time), "%um", Minutes);
+    /* Without a sound latest one the list starts at 2. */
+    const unsigned Name = Index + (V.Autos[0].Slot != kNativeStateAutoSlot);
+    *Row = (UiRow_t){.Name = kNames[Name < kNativeStateAutos ? Name : Index], .Value = Time, .Disabled = StatesUI_Blocked(&V) != NULL};
+}
+static void AutosPaint(UiPaint_t *P)
+{
+    NativeStateView V;
+    NativeStateUI_ReadView(&V);
+    char Text[64];
+    const bool Busy = StatesUI_Busy(&V), Any = V.AutosState == kNativeAutosReady && V.AutoCount;
+    const char *Blocked = StatesUI_Blocked(&V), *Progress = Busy || Acted ? StatesUI_Progress(&V, Text) : NULL;
+    const UiHint_t Hints[] = {{"A", "Load"}, {"B", "Back"}}, Wait[] = {{NULL, "Please wait"}};
+    UiPaint_Title(P, "Auto saves", false);
+    if (Any) {
+        if (Autos.Selected >= V.AutoCount) UiList_Select(&Autos, V.AutoCount - 1u);
+        UiPaint_List(P, kGlassListY, kGlassRowH, kNativeStateAutos, V.AutoCount, Autos.Selected, Autos.SinceMs, GetAuto);
+    }
+    UiPaint_Note(P, kGlassNoteY, Progress ? Progress : Blocked ? Blocked
+        : V.AutosState == kNativeAutosFailed ? "Couldn't read the SD card."
+        : V.AutosState != kNativeAutosReady ? "Looking for auto saves" UI_ELLIPSIS
+        : !Any ? "No auto saves found." : "Time played. Your current\nsave is backed up first.");
+    if (Busy || V.Closing) UiPaint_Hints(P, Wait, 1);
+    else if (Blocked || !Any) UiPaint_Hints(P, Hints + 1, 1);
+    else UiPaint_Hints(P, Hints, 2);
+}
+static bool AutosButton(Button_t B)
+{
+    NativeStateView V;
+    NativeStateUI_ReadView(&V);
+    if (StatesUI_Busy(&V) || V.Closing) return true;
+    const bool Any = V.AutosState == kNativeAutosReady && V.AutoCount;
+    if (Any && UiList_Move(&Autos, B, V.AutoCount)) { Acted = false; return true; }
+    if (B != kButton_A) return false;
+    if (Any && Autos.Selected < V.AutoCount && !StatesUI_Blocked(&V)) Acted = NativeStateUI_Request(true, V.Autos[Autos.Selected].Slot);
+    return true;
+}
+const UiScreen_t StatesUI_Autos = {.StockAccent = kMenuAccent_Games, .Open = AutosOpen, .Paint = AutosPaint, .Button = AutosButton, .Glass = Glass};
 
 /* ---- What a shortcut did ---- */
 static void ResultPaint(UiPaint_t *P)

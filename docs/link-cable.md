@@ -6,19 +6,17 @@ Chromatics can trade, battle and play multiplayer Game Boy and Game Boy Color ga
 
 ## Using it
 
-1. On each unit pick a mode in Settings > Wi-Fi & USB > **Link mode**:
-   - `2, direct` / `2, Wi-Fi`: two players, like a link cable.
-   - `Host, direct` / `Host, Wi-Fi`: this unit is the four-player adapter and player 1.
-   - `Join, direct` / `Join, Wi-Fi`: this unit joins a host as player 2, 3 or 4, in the order they join.
-   All units in one game use the same "direct" or "Wi-Fi". For "Wi-Fi", join a network once on each unit (Settings > Wi-Fi & USB > Wi-Fi), then turn Wi-Fi Files off again; the link uses the saved network.
+1. On each unit open Settings > Wi-Fi & USB > **Link cable** and pick:
+   - **Players**: `2` for two players, like a link cable. For four-player games, `4: host` on one unit (it is the four-player adapter and player 1) and `4: join` on the others (players 2, 3 and 4, in the order they join).
+   - **Connect**: `Direct` (no router) or `Wi-Fi` (your network). All units in one game pick the same. For "Wi-Fi", join a network once on each unit (Settings > Wi-Fi & USB > Wi-Fi), then turn Wi-Fi Files off again; the link uses the saved network.
 2. Start the same game on every unit (Game Boy and Game Boy Color games only, from SD or cartridge, on the Game Boy core).
-3. Turn on Settings > Wi-Fi & USB > **Link cable** on every unit. The row shows:
+3. Turn on **Link** on the same page on every unit. The row shows:
    - `Starting`: the radio is starting, or joining the saved network.
    - `Looking`: waiting for the other unit (two players) or for a host (joining).
    - `Linked` (two players), `Player 3` (joined, with its number), `Waiting` or `3 players` (host, units in the game).
    - When it stops: why, for example `No network` or `Radio failed`.
 4. Close the menu and use the game's link feature as with a cable or adapter. For four players, start the host first, let the others join, then start the game's multiplayer mode.
-5. Turn Link cable off the same way. It is also off after every power-on. Link mode can only change while the link is off.
+5. Turn Link off the same way. It is also off after every power-on. Players and Connect can only change while the link is off.
 
 While the link is off, nothing changes: the physical link port and physical cartridges work exactly as before.
 
@@ -63,7 +61,7 @@ Events: 0 config echo (Halcyon addition: confirms the core has the bridge), 1 ar
 - `mcu/components/cwl/cwl_lx.c`: Shiny Relay's local-radio framing and peer lock (two players, direct), unchanged.
 - `mcu/components/cwl/cwl_bridge.c`: maps FPGA events onto the protocol and holds the LAN partner rule.
 - `mcu/components/cwl/dmg07.c`: the four-player adapter (below).
-- `mcu/components/osd/system/link_mode.c`: the Link cable and Link mode rows. The mode is saved (`link-mode`); the link itself is not.
+- `mcu/components/osd/system/link_mode.c`: the Link, Players and Connect rows (Settings > Wi-Fi & USB > Link cable). The mode is saved (`link-mode`); the link itself is not.
 - Console: `wifilink [on|off]` prints the state and counters.
 
 No large buffers: the protocol state (or the adapter state, about 300 bytes), an 8-frame receive queue and a 4 KB task stack.

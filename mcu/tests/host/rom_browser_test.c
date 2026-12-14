@@ -8,6 +8,7 @@
 #include "sd_card.h"
 #include "recent_games.h"
 #include "play_counts.h"
+#include "state_file.h"
 #include "last_game.h"
 #include "core_switch.h"
 #include <strings.h>
@@ -497,6 +498,32 @@ static void TestMenuLists(void) {
     Source.Details(ROM_BROWSER_ROOT "/GBC/Echo.gbc", &D); assert(!D.Plays && D.Save && !D.Cheats.Available);
     BadgeError = ESP_OK; BadgeOf = (CheatBadge_t){0}; Mounted = false;
     assert(!unlink(ROM_BROWSER_ROOT "/GBC/Echo.state"));
+    /* An auto save beside the game, with the time played; not for the game that runs. */
+    {
+        uint8_t Header[kStateFileHeaderSize] = {0};
+        StateFile_SetStamp(Header, &(StateFileStamp_t){.Timed = true, .Seconds = 45600, .Order = 3});
+        FILE *f = fopen(ROM_BROWSER_ROOT "/GBC/Echo.state3", "wb"); assert(f && fwrite(Header, 1, sizeof(Header), f) == sizeof(Header)); fclose(f);
+        Mounted = true;
+        Source.Details(ROM_BROWSER_ROOT "/GBC/Echo.gbc", &D); assert(D.Auto && D.AutoTimed && D.AutoSeconds == 45600);
+        strcpy(ActivePath, ROM_BROWSER_ROOT "/GBC/Echo.gbc");
+        Source.Details(ROM_BROWSER_ROOT "/GBC/Echo.gbc", &D); assert(!D.Auto);
+        ActivePath[0] = '\0';
+        Header[20] ^= 1;   /* a damaged header still counts, without a time */
+        f = fopen(ROM_BROWSER_ROOT "/GBC/Echo.state3", "wb"); fwrite(Header, 1, sizeof(Header), f); fclose(f);
+        Source.Details(ROM_BROWSER_ROOT "/GBC/Echo.gbc", &D); assert(D.Auto && !D.AutoTimed);
+        Source.Details(ROM_BROWSER_ROOT "/GBC/Alpha.gbc", &D); assert(!D.Auto);
+        Mounted = false;
+        /* Starting from it arms the auto load; gone, it isn't started. */
+        size_t Rows = 0, At = 0;
+        assert(Source.OpenTop(&Rows) == ESP_OK && Source.Enter(FindRow("GBC"), &Rows) == ESP_OK);
+        const size_t Echo = FindRow("Echo.gbc"); const unsigned Was = Starts; AutoPending[0] = '\0';
+        assert(Source.StartAutoIndex(Echo) == ESP_OK && Starts == Was + 1 && !strcmp(StartedPath, ROM_BROWSER_ROOT "/GBC/Echo.gbc"));
+        assert(!strcmp(AutoPending, ROM_BROWSER_ROOT "/GBC/Echo.gbc"));
+        ActivePath[0] = '\0'; AutoPending[0] = '\0';
+        assert(!unlink(ROM_BROWSER_ROOT "/GBC/Echo.state3"));
+        assert(Source.StartAutoIndex(Echo) == ESP_ERR_NOT_FOUND && Starts == Was + 1 && !AutoPending[0]);
+        assert(Source.Parent(&Rows, &At) == ESP_OK);
+    }
 
     /* Numbers: from the first line of each system's index, and the favourites' lines. */
     RomCounts_t C;

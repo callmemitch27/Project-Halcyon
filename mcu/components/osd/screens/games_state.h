@@ -29,6 +29,8 @@ typedef struct {
     uint32_t Token, Version, MovedMs, CoverMs;
     bool Asked, Resolved, HasCover, ClipAsked, ClipPlays, HasDetails, NamesAsked;
     RomDetails_t Details;
+    /* A was pressed before the details came: act on them, or start after kStartWaitMs. */
+    bool DetailsAsked, StartWaiting; uint32_t StartSinceMs;
     RomBrowserScroll_t Scroll;
     unsigned Pressed;
 } GamesState_t;

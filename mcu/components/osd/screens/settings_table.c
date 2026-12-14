@@ -2,6 +2,7 @@
 #include "sdkconfig.h"
 #endif
 #include "settings_table.h"
+#include "settings_ui.h"
 
 #include "brightness.h"
 #include "color_correct_usb.h"
@@ -44,7 +45,7 @@ CHOICE(LynxStretch, LynxStretch_GetState(), "Original", "Stretch")
 CHOICE(LowBattIconCtl, LowBattIconCtl_GetState(), "Always", "Blink", "Hide")
 CHOICE(SilentMode, SilentMode_GetState(), "Off", "On")
 CHOICE(DPadCtl, DPadCtl_GetState(), "Allow", "Ignore")
-CHOICE(MenuThemeCtl, MenuTheme_Get(), "Classic", "Soft Tabs", "Kingfisher", "Mono", "Amber", "Pocket LCD", "Grape")
+CHOICE(MenuThemeCtl, MenuTheme_Get(), "Classic", "Soft Tabs", "Kingfisher", "Mono", "Amber", "Pocket LCD", "Grape", "Sakura", "Midnight", "Mint", "Sunset", "Crimson", "Slate", "Forest")
 CHOICE(GBCColorTemp, GBCColorTemp_GetLevel(), "Neutral", "Classic 1", "Classic 2", "Classic 3", "Classic 4", "Classic 5",
        "5500K", "5000K", "4500K", "4000K", "3500K", "3000K", "2700K")
 CHOICE(GameList, GameList_IsListOnly(), "Covers", "List only")
@@ -104,12 +105,18 @@ static const SettingItem_t Library[] = {
 static const SettingItem_t Connections[] = {
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES
     {"Wi-Fi", "Manage the SD card from a\nbrowser or Halcyon Installer.", .Opens = &WifiUI},
-    {"Link cable", "Game Boy games with other\nChromatics, without a cable.", LinkMode_CableValue, LinkMode_CableStep, .Blocked = LinkMode_CableBlocked},
-    {"Link mode", "2 players, or 4: one hosts.\nDirect needs no router.", LinkMode_ModeValue, LinkMode_ModeStep, .Blocked = LinkMode_ChoiceBlocked},
+    {"Link cable", "Game Boy games with other\nChromatics, without a cable.", LinkMode_CableValue, .Opens = &SettingsUI_LinkCable},
 #endif
     {"USB transfers", "Lets Halcyon Installer use\nthe SD card over USB.", PCBackupMode_Value, PCBackupMode_Step, .Blocked = PCBackupMode_Blocked},
     {"Player number", "Names this Chromatic's USB\nvideo if you stream several.", PlayerNum_Value, PlayerNum_Step},
 };
+
+static const SettingItem_t LinkItems[] = {
+    {"Link", "On when every Chromatic is\nrunning the same game.", LinkMode_CableValue, LinkMode_CableStep, .Blocked = LinkMode_CableBlocked},
+    {"Players", .HelpNow = LinkMode_PlayersHelp, .Value = LinkMode_PlayersValue, .Step = LinkMode_PlayersStep, .Blocked = LinkMode_ChoiceBlocked},
+    {"Connect", .HelpNow = LinkMode_ByHelp, .Value = LinkMode_ByValue, .Step = LinkMode_ByStep, .Blocked = LinkMode_ChoiceBlocked},
+};
+const SettingPage_t LinkCablePage = {"Link cable", kMenuAccent_System, LinkItems, sizeof(LinkItems) / sizeof(LinkItems[0])};
 
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES
 static const char *WifiValue(void) { return WifiFilesUI_IsBusy() ? "Wi-Fi on" : ""; }

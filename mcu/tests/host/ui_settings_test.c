@@ -68,7 +68,7 @@ static const SettingItem_t *GoTo(const SettingPage_t *Page, const char *Name)
 }
 
 /* Name and values as shown, in the order A goes through them, and what each saves. */
-static const struct { const char *Page, *Name; int Key; const char *Shown[13]; uint8_t Values[13]; } All[] = {
+static const struct { const char *Page, *Name; int Key; const char *Shown[14]; uint8_t Values[14]; } All[] = {
     {"Screen", "Frame blend", kSettingKey_FrameBlend, {"Off", "On"}, {0, 1}},
     {"Screen", "Streaming colour", kSettingKey_ColorCorrectUSB, {"Raw", "Corrected"}, {0, 1}},
     {"Screen", "Transitions", kSettingKey_ScreenTransitCtl, {"Classic", "Smooth"}, {0, 1}},
@@ -76,11 +76,10 @@ static const struct { const char *Page, *Name; int Key; const char *Shown[13]; u
     {"Screen", "Low battery icon", kSettingKey_LowBattIconCtl, {"Always", "Blink", "Hide"}, {0, 1, 2}},
     {"Brightness & sound", "Silent mode", kSettingKey_SilentMode, {"Off", "On"}, {0, 1}},
     {"Controls", "Diagonals", kSettingKey_DPadCtl, {"Allow", "Ignore"}, {0, 1}},
-    {"Colours & theme", "Menu theme", kSettingKey_MenuTheme, {"Classic", "Soft Tabs", "Kingfisher", "Mono", "Amber", "Pocket LCD", "Grape"}, {0, 1, 2, 3, 4, 5, 6}},
+    {"Colours & theme", "Menu theme", kSettingKey_MenuTheme, {"Classic", "Soft Tabs", "Kingfisher", "Mono", "Amber", "Pocket LCD", "Grape", "Sakura", "Midnight", "Mint", "Sunset", "Crimson", "Slate", "Forest"}, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}},
     {"Colours & theme", "Colour temperature", kSettingKey_GBCColorTemp, {"Neutral", "Classic 1", "Classic 2", "Classic 3", "Classic 4", "Classic 5", "5500K", "5000K", "4500K", "4000K", "3500K", "3000K", "2700K"}, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}},
     {"Game library", "Game list", kSettingKey_GameList, {"Covers", "List only"}, {0, 1}},
     {"Game library", "Start-up", kSettingKey_StartUp, {"Last game", "Home"}, {0, 1}},
-    {"Wi-Fi & USB", "Link mode", kSettingKey_LinkMode, {"2, direct", "2, Wi-Fi", "Host, direct", "Host, Wi-Fi", "Join, direct", "Join, Wi-Fi"}, {0, 4, 1, 5, 2, 6}},
     {"Wi-Fi & USB", "USB transfers", kSettingKey_PCBackupMode, {"Off", "On"}, {0, 1}},
     {"Wi-Fi & USB", "Player number", kSettingKey_PlayerNum, {"1", "2", "3", "4", "5", "6", "7", "8"}, {1, 2, 3, 4, 5, 6, 7, 8}},
 };
@@ -92,7 +91,7 @@ static void TestEverySetting(void)
     for (unsigned T = 0; T < sizeof(All) / sizeof(All[0]); ++T) {
         const SettingItem_t *Item = GoTo(OpenPage(All[T].Page), All[T].Name);
         unsigned Count = 0;
-        while (Count < 13 && All[T].Shown[Count]) ++Count;
+        while (Count < 14 && All[T].Shown[Count]) ++Count;
         assert(!strcmp(Item->Value(), All[T].Shown[0]));
         for (unsigned I = 1; I <= Count; ++I) {
             SavedKey = -1;
@@ -139,7 +138,7 @@ static void TestBlocked(void)
     WifiOn = false; NoUsb = "No USB transfers while\na Lynx game is loaded"; PCBackupMode_RegisterUnavailable(NoUsbText);
     assert(!strcmp(Item->Blocked(), NoUsb)); Press(kButton_A); assert(SavedKey == -1);
     NoUsb = NULL; assert(!Item->Blocked()); Press(kButton_A); assert(SavedKey == kSettingKey_PCBackupMode); Press(kButton_A);
-    Press(kButton_Up); Press(kButton_Up); Press(kButton_Up); Press(kButton_A); assert(UiNav_Current() == &WifiUI);   /* past Link mode and Link cable */
+    Press(kButton_Up); Press(kButton_Up); Press(kButton_A); assert(UiNav_Current() == &WifiUI);   /* past Link cable */
     Press(kButton_B); Press(kButton_B);
     (void)OpenPage("Cartridge backup"); assert(UiNav_Current() == &CartBackupUI);
 
@@ -150,7 +149,34 @@ static void TestBlocked(void)
 /* The wireless link cable: off unless main registers it; its row's text for each state. */
 static void TestLinkCable(void)
 {
-    const SettingItem_t *Item = GoTo(OpenPage("Wi-Fi & USB"), "Link cable");
+    /* Link cable opens its own page: the link, then Players and Connect, each explained for its value. */
+    {
+        const SettingItem_t *Row = GoTo(OpenPage("Wi-Fi & USB"), "Link cable");
+        assert(Row->Opens == &SettingsUI_LinkCable && !strcmp(Row->Value(), "Off"));
+        Press(kButton_A); assert(UiNav_Current() == &SettingsUI_LinkCable); Tick();
+        const SettingItem_t *L = LinkCablePage.Items;
+        assert(LinkCablePage.Count == 3 && !strcmp(L[0].Name, "Link") && !strcmp(L[1].Name, "Players") && !strcmp(L[2].Name, "Connect"));
+        Press(kButton_Down); assert(!strcmp(L[1].Value(), "2") && strstr(L[1].HelpNow(), "like a\nlink cable")); Tick(); Picture("settings-link-players");
+        SavedKey = -1; Press(kButton_A); assert(SavedKey == kSettingKey_LinkMode && Saved == 1 && !strcmp(L[1].Value(), "4: host") && strstr(L[1].HelpNow(), "Only one"));
+        Press(kButton_A); assert(Saved == 2 && !strcmp(L[1].Value(), "4: join") && strstr(L[1].HelpNow(), "join the one hosting"));
+        Press(kButton_Left); assert(Saved == 1); Press(kButton_Right); Press(kButton_A); assert(Saved == 0 && !strcmp(L[1].Value(), "2"));
+        Press(kButton_Down); assert(!strcmp(L[2].Value(), "Direct") && strstr(L[2].HelpNow(), "no\nrouter"));
+        Press(kButton_A); assert(Saved == 4 && !strcmp(L[2].Value(), "Wi-Fi") && strstr(L[2].HelpNow(), "Wi-Fi network")); Tick(); Picture("settings-link-connect");
+        Press(kButton_A); assert(Saved == 0 && !strcmp(L[2].Value(), "Direct"));
+        /* Every note fits: two lines of 26 at most, ending in a full stop. */
+        for (unsigned R = 0; R < LinkCablePage.Count; ++R)
+            for (unsigned I = 0; I < 3; ++I) {
+                const char *Help = L[R].HelpNow ? L[R].HelpNow() : L[R].Help;
+                char Copy[80]; snprintf(Copy, sizeof(Copy), "%s", Help); unsigned Lines = 0;
+                for (char *Ln = strtok(Copy, "\n"); Ln; Ln = strtok(NULL, "\n"), ++Lines) assert(strlen(Ln) <= 26);
+                assert(Lines <= 2 && Help[strlen(Help) - 1] == '.');
+                if (R) L[R].Step(1);
+            }
+        Press(kButton_B); assert(UiNav_Current() != &SettingsUI_LinkCable); Tick();
+        Press(kButton_B);
+    }
+
+    const SettingItem_t *Item = &LinkCablePage.Items[0];
     assert(!strcmp(Item->Value(), "Off") && Item->Blocked());
     char Buf[16];
     LinkStatus_t S = {0};
