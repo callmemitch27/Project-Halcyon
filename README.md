@@ -38,14 +38,12 @@ Also: **fourteen menu themes**, a boot intro ("Halcyon dawn"), Home with a cartr
 ## Install
 
 1. Download the Project Halcyon Installer for your computer from the [1.3.0 release](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.3.0): Windows, Mac Apple Silicon, Mac Intel or Linux.
-2. Connect the Chromatic by USB, switch it on and choose **Install**.
+2. Connect the Chromatic by USB and switch it on. The Update tab shows what it has and what would change, with only the changes ticked. Press **Install** (or **Update**).
 3. When it says it's done, turn the Chromatic off and on once.
 
-The installer saves a full copy of your MCU before writing anything, then installs the halcyon-1.3.0 MCU firmware and the four FPGA cores. **Restore** puts that copy back. Back up your saves first; the [installer guide](installer/README.md) has the details.
+The installer saves a full copy of your MCU before writing anything, then installs the halcyon-1.3.0 MCU firmware and the four FPGA cores. **More > Restore a backup** puts that copy back. Back up your saves first; the [installer guide](installer/README.md) has the details.
 
-![The Project Halcyon installer](docs/images/installer/after-home-light.png)
-
-Already on Magic Trick 1.0 and building from source? `installer/halcyon_mcu.py` puts a Halcyon build on with only the MCU app (see [docs/building.md](docs/building.md)).
+Already on Magic Trick 1.0 and building from source? `python installer/halcyon.py update --only mcu --mcu BUILD` puts a Halcyon build on with only the MCU app (see [docs/building.md](docs/building.md)); the same command line has `status`, `backup` and `restore`.
 
 ## Systems
 

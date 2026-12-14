@@ -34,12 +34,14 @@ For a Chromatic that already runs Magic Trick 1.0.0-beta.28 (installed with its 
 bash mcu/tools/build_wifi.sh            # with ESP-IDF v5.3 activated
 python3 -m venv .venv-installer
 .venv-installer/bin/pip install esptool==4.13.0
-.venv-installer/bin/python installer/halcyon_mcu.py mcu/build-wifi/halcyon-1.3.0-mcu.bin
+.venv-installer/bin/python installer/halcyon.py update --only mcu --mcu mcu/build-wifi/halcyon-1.3.0-mcu.bin
 ```
 
-Switch the Chromatic on, stay in its menu (no game running) and connect USB. `halcyon_mcu.py` checks the image (a Halcyon `mcu_fw` app, or Magic Trick's, that fits the slot), checks that the Chromatic runs Magic Trick or Halcyon with Magic Trick's partition layout, saves and verifies a full 4 MiB MCU backup in `~/Documents/Halcyon-backup-<time>/mcu-backup.bin`, then writes and verifies the app and waits for the Chromatic to report its version. `--no-backup` skips the backup when you already have a recent one. It never runs the FPGA programmer and never writes the bootloader or partition table.
+Switch the Chromatic on, stay in its menu (no game running) and connect USB. `halcyon.py update` checks the image (a Halcyon `mcu_fw` app, or Magic Trick's, that fits the slot), reads what the Chromatic has and prints the pick list, saves and verifies a full 4 MiB MCU backup in the installer's backups folder (`Documents/Project Halcyon/backups/Halcyon-backup-<time>/mcu-backup.bin`, or the folder chosen in the app; `--backup-dir DIR` overrides it), then writes and verifies the app and waits for the Chromatic to report its version. If a different version answers, it exits with an error. `--no-backup` skips the full backup when you already have an earlier one. An MCU-only update never runs the FPGA programmer and never writes the bootloader or partition table. Add `--yes` to skip the question, `python installer/halcyon.py status` to see what a Chromatic runs, and see `installer/README.md` for every option.
 
-**Going back to Magic Trick:** run the same command with `installer/firmware/magic-trick-1.0.0-beta.17-mcu.bin`. The Magic Trick installer refuses to update or uninstall while a Halcyon build runs, and its Restore backup only takes the backup from your first install (stock layout), not the ones saved here. Once Magic Trick is back, its installer works as before, including going back to stock.
+`installer/halcyon_mcu.py IMAGE` still works as an alias of the command above and stays MCU-only: if the Chromatic would need cores written too (stock layout, an old FPGA) it refuses and points to `halcyon.py update`. `halcyon_versions.py` is an alias of `halcyon.py status`.
+
+**Going back to Magic Trick:** run the same command with `--mcu installer/firmware/magic-trick-1.0.0-beta.17-mcu.bin`. The Magic Trick installer refuses to update or uninstall while a Halcyon build runs, and its Restore backup only takes the backup from your first install (stock layout), not the ones saved here. Once Magic Trick is back, its installer works as before, including going back to stock.
 
 ## Host tests only
 
@@ -81,3 +83,11 @@ CHROMATIC_TEST_RENDER_DIR="$PWD/mcu/tests/host/evidence" mcu/build-host/ui_games
 ```
 
 Generated fonts are checked in, so their generators are not required for normal builds.
+
+## Release checklist (installer)
+
+- Bump the version everywhere it is named (the MCU `sdkconfig.wifi.defaults` lines, `APP_VERSION` in `installer/app.py`, the bundled image names, the READMEs).
+- Add the outgoing Game Boy core digests to `core.PAST_GB_CORES` in `installer/core.py`: the old `fpga_gb` digest as `'stock'` and the old `fpga_gb_next` digest as `'opt-in'`, with the release in a comment. Without this, a Chromatic on the old release's core reads as unknown after the update, and an Experimental unit would be offered Standard.
+- Run the installer tests from `installer/` (`python -m unittest discover -s tests`; only the Pillow-based library tests may error without Pillow).
+- Check `python app.py --demo` and `--demo-stock` open and play through, in light and dark (`HALCYON_THEME`).
+- Add the entry to `CHANGES.md`.
