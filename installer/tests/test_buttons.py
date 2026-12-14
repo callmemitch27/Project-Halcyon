@@ -60,5 +60,70 @@ class ClickOnRelease(unittest.TestCase):
         self.assertEqual(ran, [1])
 
 
+@unittest.skipIf(ROOT is None, 'needs a display')
+class FlatWidgets(unittest.TestCase):
+    FONT = ('Helvetica', 11)
+
+    def setUp(self):
+        self.frame = tk.Frame(ROOT)
+        self.frame.pack()
+        self.addCleanup(self.frame.destroy)
+
+    def click(self, widget, x, y):
+        widget.event_generate('<ButtonPress-1>', x=x, y=y)
+        widget.event_generate('<ButtonRelease-1>', x=x, y=y)
+
+    def test_buttons_are_flat(self):
+        b = app.PixelButton(self.frame, 'OK', lambda: None, self.FONT)
+        self.assertFalse(hasattr(app.T, 'lip'))
+        self.assertEqual(b.h, b.font.metrics('linespace') + 16)
+        b.draw()
+
+    def test_segmented_and_tabs(self):
+        got = []
+        seg = app.Segmented(self.frame, [('a', 'One'), ('b', 'Two'), ('c', 'Three')], 'a', got.append, font=self.FONT)
+        seg.pack()
+        ROOT.update()
+        self.assertEqual(seg.value, 'a')
+        self.click(seg, seg.winfo_width() // 2, 5)   # the middle option
+        self.assertEqual(got, ['b'])
+        self.assertEqual(seg.value, 'b')
+        self.assertTrue(seg.find_withtag('selected'))
+        tabs_got = []
+        tabs = app.Tabs(self.frame, ['Update', 'Library'], 'Update', tabs_got.append, font=self.FONT)
+        tabs.pack()
+        ROOT.update()
+        self.click(tabs, tabs.winfo_width() - 5, 5)
+        self.assertEqual(tabs_got, ['Library'])
+        self.assertEqual(tabs.current, 'Library')
+        tabs.set_enabled(False)
+        self.click(tabs, 5, 5)
+        self.assertEqual(tabs_got, ['Library'])
+        self.assertEqual(tabs.current, 'Library')
+
+    def test_tick_row_and_progress(self):
+        from plan import Row
+        fake = type('A', (), {'f_body': self.FONT, 'f_small': self.FONT, 'f_mono': self.FONT})()
+        ticked = []
+        row = Row('mcu', 'Main firmware', 'v1.2 to v1.3', True, False, '', 'Check the cable')
+        w = app.TickRow(fake, self.frame, row, ticked.append)
+        w.configure(width=300)
+        w.pack(fill='x')
+        ROOT.update()
+        self.assertTrue(w.ticked)
+        self.click(w, 5, 5)
+        self.assertEqual(ticked, ['mcu'])
+        w.set_progress(0.5, 'Writing 50%')
+        self.assertTrue(w.find_withtag('bar'))
+        w.set_progress(None, '')
+        self.assertFalse(w.find_withtag('bar'))
+        lock = app.TickRow(fake, self.frame, Row('fpga', 'Core', 'same', True, True), ticked.append)
+        lock.configure(width=300)
+        lock.pack()
+        ROOT.update()
+        self.click(lock, 5, 5)
+        self.assertEqual(ticked, ['mcu'])   # a locked row ignores clicks
+
+
 if __name__ == '__main__':
     unittest.main()

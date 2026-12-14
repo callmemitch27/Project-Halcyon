@@ -43,15 +43,16 @@ PRODUCT = 'Project Halcyon ' + APP_VERSION
 DOCS = 'https://github.com/callmemitch27/Project-Halcyon/blob/main/docs/recovery.md'
 ASSETS = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'assets'
 
-# Reprint Paper: the owner's design tokens (light and dark), used exactly. Teal is the only accent;
-# flag, down and up are for status only.
+# Kingfisher: the owner's design tokens (light and dark), used exactly. Teal is the only accent; flag,
+# down and up are for status only; progress (orange) is for running work. fill, mid, flag, down, up and
+# thumb are derived to pass the contrast pairs in tests/test_theme.py.
 THEMES = {
-    'light': dict(bg='#F1EDE4', surface='#FDFCF9', fill='#EBE6DC', ink='#1A1A1A', mid='#3A3832', dim='#5A564C',
-                  rule='#C0B9AC', accent='#0F766E', on_accent='#FDFCF9', flag='#92400E', down='#B3261E',
-                  up='#3D6A3F', sheet='#F1EDE4', track='#E2DBCE', thumb='#FDFCF9'),
-    'dark': dict(bg='#000000', surface='#1D1A16', fill='#2E2A24', ink='#EFE9DD', mid='#C9C1B2', dim='#9B9384',
-                 rule='#4C4840', accent='#4FB3A3', on_accent='#000000', flag='#E0A54A', down='#EF6B5E',
-                 up='#9CC59A', sheet='#141210', track='#2E2A24', thumb='#665E52'),
+    'light': dict(bg='#EAF3F4', surface='#F7FBFB', fill='#DDEBED', ink='#06151A', mid='#2A4249', dim='#4A6168',
+                  rule='#BFD3D7', accent='#0B6F7C', on_accent='#FFFFFF', progress='#D9741C', track='#D3E3E6',
+                  thumb='#F7FBFB', flag='#A65610', down='#B3261E', up='#1E7A55', sheet='#EAF3F4'),
+    'dark': dict(bg='#06151A', surface='#0C2229', fill='#163038', ink='#FFFFFF', mid='#C9DCE0', dim='#8FB1B8',
+                 rule='#1E3C45', accent='#35B6C4', on_accent='#06151A', progress='#FFA34D', track='#163038',
+                 thumb='#2E4E57', flag='#FFA34D', down='#EF6B5E', up='#7FD1A8', sheet='#06151A'),
 }
 # One radius scale: cards and panels 22, pills (buttons, status, progress) fully round, small marks 6.
 R_CARD, R_SMALL = 22, 6
@@ -86,10 +87,6 @@ class Theme:
     @staticmethod
     def hover(colour):
         return mix(colour, T.ink, 0.1)
-
-    @staticmethod
-    def lip(colour):
-        return mix(colour, '#000000', 0.3 if T.mode == 'light' else 0.5)   # a shade under the button
 
 
 T = Theme()
@@ -319,22 +316,22 @@ class Pill(tk.Canvas if tk else object):
 
 
 class PixelButton(tk.Canvas if tk else object):
-    """A pill-shaped button that looks the same on every platform (native buttons ignore colours on macOS).
-    It stands on a darker lip and sinks onto it while pressed. It acts when the mouse button is released over
+    """A flat button that looks the same on every platform (native buttons ignore colours on macOS).
+    Flat, radius 8, with no lip; hover and press shift its colour. It acts when the mouse button is released over
     it (on_click), or on Return/space when focused. The name is historical: Magic Trick's pixel-font button."""
     KINDS = {   # theme roles: fill, text, outline
         'primary': ('accent', 'on_accent', None),
-        'secondary': ('fill', 'ink', 'rule'),
+        'secondary': ('surface', 'ink', 'rule'),
         'danger': ('down', 'on_accent', None),
         'quiet': (None, 'accent', None),   # text only, for small inline actions
     }
-    LIP = 3
+    RADIUS = 8
 
     def __init__(self, master, text, command, font, kind='primary', **kw):
         self.kind, self.text, self.font = kind, text, tkfont.Font(root=master, font=font)
         pad_x, pad_y = (4, 2) if kind == 'quiet' else (20, 8)
         self.w = self.font.measure(text) + 2 * pad_x
-        self.h = self.font.metrics('linespace') + 2 * pad_y + (0 if kind == 'quiet' else self.LIP)
+        self.h = self.font.metrics('linespace') + 2 * pad_y
         super().__init__(master, width=self.w, height=self.h, bg=master.cget('bg'), highlightthickness=0,
                          borderwidth=0, cursor='hand2', takefocus=1, **kw)
         self.command, self.enabled, self.hovered, self.focused, self.pressed = command, True, False, False, False
@@ -361,15 +358,12 @@ class PixelButton(tk.Canvas if tk else object):
             return
         base = T[fill_role] if self.enabled else T.fill
         face = T.pressed(base) if pressed else (T.hover(base) if self.hovered else base)
-        face_h, top = h - self.LIP, self.LIP if pressed else 0
-        if self.enabled and not pressed:
-            rounded(self, 0, self.LIP, w, h, face_h / 2, T.lip(base))
-        outline, line = (T[outline_role] if outline_role else ''), 1
+        outline, line = (T[outline_role] if outline_role and self.enabled else ''), 1
         if self.focused and self.enabled:
             outline, line = T.ink, 2
         i = line / 2 if outline else 0
-        rounded(self, i, top + i, w - i, top + face_h - i, face_h / 2 - i, face, outline, line)
-        self.create_text(w / 2, top + face_h / 2, text=self.text, font=self.font,
+        rounded(self, i, i, w - i, h - i, self.RADIUS, face, outline, line)
+        self.create_text(w / 2, h / 2, text=self.text, font=self.font,
                          fill=T[text_role] if self.enabled else T.dim)
 
     def set_pressed(self, on):
@@ -397,6 +391,177 @@ class PixelButton(tk.Canvas if tk else object):
             self.hovered = self.pressed = False
         self.configure(cursor='hand2' if enabled else 'arrow')
         self.draw()
+
+
+def _default_font(master, font):
+    return tkfont.Font(root=master, font=font) if font else tkfont.Font(root=master, font=tkfont.nametofont('TkDefaultFont'))
+
+
+class Segmented(tk.Canvas if tk else object):
+    """A row of options of which one is picked, drawn flat: the picked one is ink on a bg-inverted pill
+    (the mockup's look), the rest are mid text on the surface. options is [(key, label)]; command(key)."""
+    def __init__(self, master, options, value, command, font=None):
+        self.options, self.value, self.command = list(options), value, command
+        self.font = _default_font(master, font)
+        self.pad_x, self.pad_y = 16, 7
+        self.widths = [self.font.measure(label) + 2 * self.pad_x for _, label in self.options]
+        self.w, self.h = sum(self.widths) + 4, self.font.metrics('linespace') + 2 * self.pad_y + 4
+        super().__init__(master, width=self.w, height=self.h, bg=master.cget('bg'), highlightthickness=0,
+                         borderwidth=0, cursor='hand2')
+        on_click(self, self.pick)
+        self.draw()
+
+    def pick(self, event):
+        x = 2
+        for (key, _), width in zip(self.options, self.widths):
+            if x <= event.x < x + width:
+                self.set(key)
+                self.command(key)
+                return
+            x += width
+
+    def set(self, value):
+        self.value = value
+        self.draw()
+
+    def draw(self):
+        self.delete('all')
+        self.configure(bg=self.master.cget('bg'))
+        rounded(self, 0.5, 0.5, self.w - 0.5, self.h - 0.5, 8, T.surface, T.rule)
+        x = 2
+        for (key, label), width in zip(self.options, self.widths):
+            on = key == self.value
+            if on:
+                rounded(self, x, 2, x + width, self.h - 2, 6, T.ink, tags='selected')
+            self.create_text(x + width / 2, self.h / 2, text=label, font=self.font, fill=T.bg if on else T.mid)
+            x += width
+        self.tag_raise('selected')
+
+
+class Tabs(tk.Canvas if tk else object):
+    """Flat tabs: the current one is ink with an accent underline, the others dim. While enabled is False
+    (a run is going) every tab is greyed and clicks do nothing. command(name) runs on a click."""
+    def __init__(self, master, names, current, command, enabled=True, font=None):
+        self.names, self.current, self.command, self.enabled = list(names), current, command, enabled
+        self.font = _default_font(master, font)
+        self.gap = 28
+        self.widths = [self.font.measure(n) for n in self.names]
+        self.w = sum(self.widths) + self.gap * (len(self.names) - 1) + 8
+        self.h = self.font.metrics('linespace') + 16
+        super().__init__(master, width=self.w, height=self.h, bg=master.cget('bg'), highlightthickness=0,
+                         borderwidth=0, cursor='hand2' if enabled else 'arrow')
+        on_click(self, self.pick)
+        self.draw()
+
+    def spans(self):
+        x = 4
+        for name, width in zip(self.names, self.widths):
+            yield name, x, x + width
+            x += width + self.gap
+
+    def pick(self, event):
+        if not self.enabled:
+            return
+        for name, x0, x1 in self.spans():
+            if x0 - self.gap / 2 <= event.x < x1 + self.gap / 2:
+                self.current = name
+                self.draw()
+                self.command(name)
+                return
+
+    def set(self, current):
+        self.current = current
+        self.draw()
+
+    def set_enabled(self, enabled):
+        self.enabled = enabled
+        self.configure(cursor='hand2' if enabled else 'arrow')
+        self.draw()
+
+    def draw(self):
+        self.delete('all')
+        self.configure(bg=self.master.cget('bg'))
+        self.create_line(0, self.h - 1, self.w, self.h - 1, fill=T.rule)
+        for name, x0, x1 in self.spans():
+            on = name == self.current
+            colour = T.dim if not self.enabled else (T.ink if on else T.mid)
+            self.create_text((x0 + x1) / 2, (self.h - 3) / 2, text=name, font=self.font, fill=colour)
+            if on:
+                self.create_rectangle(x0, self.h - 3, x1, self.h, fill=T.dim if not self.enabled else T.accent,
+                                      outline='', tags='underline')
+
+
+class TickRow(tk.Canvas if tk else object):
+    """One row of the Update pick list, from a plan.Row: the box (a tick, a lock when the row can't be
+    changed, or empty), the label, the status in the mono font at the right and the warning under the label.
+    Clicking an unlocked row calls command(row.key). set_progress shows a bar and status in the progress colour."""
+    BOX = 18
+
+    def __init__(self, app, master, row, command):
+        self.row, self.command = row, command
+        self.ticked, self.locked = row.ticked, row.locked
+        self.f_label, self.f_small, self.f_mono = [tkfont.Font(root=master, font=f) for f in
+                                                   (app.f_body, app.f_small, app.f_mono)]
+        self.progress, self.progress_text = None, ''
+        self.gap = 12
+        self.h = max(self.BOX, self.f_label.metrics('linespace')) + 2 * self.gap
+        if row.warning:
+            self.h += self.f_small.metrics('linespace') + 2
+        super().__init__(master, bg=master.cget('bg'), highlightthickness=0, borderwidth=0, width=1, height=self.h,
+                         cursor='arrow' if self.locked else 'hand2')
+        self.bind('<Configure>', lambda e: self.draw())
+        on_click(self, lambda e: self.toggle())
+
+    def toggle(self):
+        if not self.locked and self.progress is None:
+            self.command(self.row.key)
+
+    def set_ticked(self, on):
+        self.ticked = on
+        self.draw()
+
+    def set_progress(self, fraction, text=''):
+        """fraction 0..1 shows the bar; None goes back to the plain row."""
+        self.progress, self.progress_text = fraction, text
+        self.configure(cursor='arrow' if self.locked or fraction is not None else 'hand2')
+        self.draw()
+
+    def draw(self):
+        self.delete('all')
+        self.configure(bg=self.master.cget('bg'))
+        w = max(self.winfo_width(), 1)
+        top = self.gap
+        mid_y = top + max(self.BOX, self.f_label.metrics('linespace')) / 2
+        self.draw_box(0, mid_y - self.BOX / 2)
+        x = self.BOX + 14
+        self.create_text(x, mid_y, text=self.row.label, font=self.f_label, fill=T.ink, anchor='w', tags='label')
+        running = self.progress is not None
+        status = self.progress_text if running else self.row.status
+        if status:
+            self.create_text(w, mid_y, text=status, font=self.f_mono, fill=T.progress if running else T.dim,
+                             anchor='e', tags='status')
+        if running:
+            bar_w = max(w - x, 1)
+            y = mid_y + self.f_label.metrics('linespace') / 2 + 4
+            rounded(self, x, y, x + bar_w, y + 4, 2, T.track, T.dim, tags='track')
+            if self.progress > 0:
+                rounded(self, x, y, x + max(4, bar_w * min(self.progress, 1)), y + 4, 2, T.progress, tags='bar')
+        elif self.row.warning:
+            self.create_text(x, mid_y + self.f_label.metrics('linespace') / 2 + 4, text=self.row.warning,
+                             font=self.f_small, fill=T.flag, anchor='nw', tags='warning')
+
+    def draw_box(self, x, y):
+        s = self.BOX
+        if self.locked:   # a padlock: the row is part of the write and can't be unticked
+            self.create_rectangle(x + 3, y + 8, x + s - 3, y + s - 2, fill=T.dim, outline='', tags='lock')
+            self.create_arc(x + 5, y + 2, x + s - 5, y + 14, start=0, extent=180, style='arc', outline=T.dim,
+                            width=2, tags='lock')
+        elif self.ticked:
+            rounded(self, x, y, x + s, y + s, 4, T.accent, tags='tick')
+            self.create_line(x + s * 0.26, y + s * 0.52, x + s * 0.43, y + s * 0.7, x + s * 0.76, y + s * 0.3,
+                             fill=T.on_accent, width=2.2, capstyle='round', joinstyle='round', tags='tick')
+        else:
+            rounded(self, x + 1, y + 1, x + s - 1, y + s - 1, 4, '', T.dim, 2, tags='empty')
 
 
 class Indicator(tk.Canvas if tk else object):

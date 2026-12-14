@@ -33,9 +33,10 @@ def pairs(T):
         ('Primary button label', T.on_accent, T.accent, text),
         ('Primary button label, hovered', T.on_accent, T.hover(T.accent), text),
         ('Primary button label, pressed', T.on_accent, T.pressed(T.accent), text),
-        ('Secondary button label', T.ink, T.fill, text),
-        ('Secondary button label, hovered', T.ink, T.hover(T.fill), text),
-        ('Secondary button label, pressed', T.ink, T.pressed(T.fill), text),
+        ('Secondary button label', T.ink, T.surface, text),
+        ('Secondary button label, hovered', T.ink, T.hover(T.surface), text),
+        ('Secondary button label, pressed', T.ink, T.pressed(T.surface), text),
+        ('Secondary button outline', T.rule, T.bg, 1.0),
         ('Danger button label', T.on_accent, T.down, text),
         ('Danger button label, hovered', T.on_accent, T.hover(T.down), text),
         ('Danger button label, pressed', T.on_accent, T.pressed(T.down), text),
@@ -49,7 +50,9 @@ def pairs(T):
         ('Tick inside the box', T.on_accent, T.accent, ui),
         ('Focus ring on the page', T.ink, T.bg, ui),
         ('Focus ring on a card', T.ink, T.surface, ui),
-        ('Progress bar against its track', T.accent, T.track, ui),
+        ('Progress track outline (the orange bar alone is 2.5:1 on its track in light)', T.dim, T.track, ui),
+        ('Progress text on surface', T.progress, T.surface, ui),
+        ('Status text in mono', T.dim, T.bg, text),
         ('Scroll bar thumb outline', T.dim, T.track, ui),
         ('Done step tick', T.on_accent, T.up, ui),
         ('Result badge mark (done)', T.on_accent, T.up, ui),
@@ -70,9 +73,12 @@ class Contrast(unittest.TestCase):
                 with self.subTest(mode=mode, pair=what):
                     self.assertGreaterEqual(contrast(fg, bg), minimum, '%s %s on %s' % (what, fg, bg))
 
-    def test_tokens_are_the_reprint_paper_values(self):
-        self.assertEqual(app.THEMES['light']['accent'], '#0F766E')
-        self.assertEqual(app.THEMES['dark']['accent'], '#4FB3A3')
+    def test_tokens_are_the_kingfisher_values(self):
+        light, dark = app.THEMES['light'], app.THEMES['dark']
+        self.assertEqual((light['bg'], light['accent'], light['progress']), ('#EAF3F4', '#0B6F7C', '#D9741C'))
+        self.assertEqual((dark['bg'], dark['accent'], dark['progress']), ('#06151A', '#35B6C4', '#FFA34D'))
+        for role in ('bg surface fill ink mid dim rule accent on_accent progress track thumb flag down up sheet'.split()):
+            self.assertIn(role, light)
         self.assertEqual(set(app.THEMES['light']), set(app.THEMES['dark']))
 
 
