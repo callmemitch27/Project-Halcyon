@@ -251,7 +251,11 @@ def core_record(slots):
 
 def parse_core_record(flash):
     """Read the record from a full MCU flash image. Anything unexpected reads as 'nothing known'."""
-    sector = flash[CORE_RECORD_OFFSET:CORE_RECORD_OFFSET + CORE_RECORD_SIZE]
+    return parse_core_sector(flash[CORE_RECORD_OFFSET:CORE_RECORD_OFFSET + CORE_RECORD_SIZE])
+
+
+def parse_core_sector(sector):
+    """Read the record from its own flash sector (see parse_core_record)."""
     if not sector.startswith(CORE_RECORD_MAGIC):
         return {}
     size = int.from_bytes(sector[8:10], 'little')
@@ -266,6 +270,31 @@ def parse_core_record(flash):
         return {}
     return {int(k, 16): v for k, v in items.items()
             if re.fullmatch(r'0x[0-9a-f]{6}', k) and isinstance(v, str) and re.fullmatch(r'[0-9a-f]{64}', v)}
+
+
+def gb_core(record, running=None):
+    """Which Game Boy / Game Boy Color core slot 0 holds, from the core record: 'stock', 'opt-in'
+    or 'unknown'. Both report FPGA 50.1 (the minor number is the slot, which core switching relies
+    on), so the record is the only way to tell. A core written by another tool reads as 'unknown'
+    only if that tool also cleared the record; the installer's own writes always update it."""
+    if running is not None and not running.get('fpga', '').startswith('50.'):
+        return 'unknown'
+    written = record.get(SLOT_GB)
+    if written == IMAGES['fpga_gb'][1]:
+        return 'stock'
+    if written is not None and written == OPTIONAL_IMAGES['fpga_gb_next'][1]:
+        return 'opt-in'
+    return 'unknown'
+
+
+def read_installed_cores(port, folder, log=print):
+    """Read only the core record sector (4 KiB) and return {'gb': gb_core(...), 'record': {...}}.
+    Nothing is written. The read briefly resets the MCU, as the backup does."""
+    path = Path(folder) / 'core-record.bin'
+    running = version(port)
+    read_flash(port, CORE_RECORD_OFFSET, CORE_RECORD_SIZE, path, log)
+    record = parse_core_sector(path.read_bytes())
+    return {'gb': gb_core(record, running), 'record': record}
 
 
 def fpga_plan(layout, running, record, gb_key='fpga_gb'):
