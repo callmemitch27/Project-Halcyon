@@ -1,0 +1,252 @@
+"""Project Halcyon from the command line: the installer's own update engine, without the window.
+
+    python halcyon.py status [--json]
+    python halcyon.py update [--only mcu,gb,ggnes,lynx] [--all] [--gb standard|experimental]
+                             [--mcu PATH] [--gb-image PATH] [--fresh-backup] [--no-backup]
+                             [--backup-dir DIR] [--yes]
+    python halcyon.py backup [--backup-dir DIR]
+    python halcyon.py restore [BACKUP] [--yes]
+
+status shows what the connected Chromatic runs (as halcyon_versions.py did) and the pick list.
+update writes what differs, or the items in --only; a locked item is added with a line saying why.
+--mcu and --gb-image write a local build instead of the bundled image (this replaces halcyon_mcu.py;
+--mcu also takes installer/firmware/magic-trick-1.0.0-beta.17-mcu.bin, the way back to Magic Trick).
+An update that writes only the MCU needs esptool alone: it never runs the FPGA programmer.
+Only updates that write a core, and restore, run the programmer.
+
+Going back to Magic Trick: the Magic Trick installer's Restore takes only the backup from the first
+install (stock layout), and it refuses to update or uninstall while a Halcyon build runs, so put
+Magic Trick's MCU app back first (update --only mcu --mcu installer/firmware/magic-trick-1.0.0-beta.17-mcu.bin).
+"""
+import argparse, contextlib, dataclasses, datetime, json, sys, time
+from pathlib import Path
+
+import core, plan, settings
+import halcyon_mcu
+
+ITEMS = ('mcu', 'gb', 'ggnes', 'lynx')
+sleep = time.sleep   # the engine's waits (tests replace it)
+
+
+def reader_command():
+    """core.read_flash runs this file as its reader child (app.py needs the GUI's dependencies)."""
+    return [sys.executable, str(Path(__file__).resolve()), '--read-flash']
+
+
+class Stop(Exception):
+    """A refusal before anything was written: printed, exit code 1."""
+
+
+class Usage(Exception):
+    """A wrong argument, found before the Chromatic is touched: printed, exit code 2."""
+
+
+def stamp():
+    return datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
+
+
+def the_port():
+    ports = core.device_ports()
+    if len(ports) != 1:
+        raise Stop('Connect exactly one Chromatic, switched on and in its menu. Nothing was written.')
+    core.check_port_access(ports[0])
+    return ports[0]
+
+
+def read_device(port, root):
+    """core.inspect, with the tools' chatter sent to stderr so stdout stays the report."""
+    with contextlib.redirect_stdout(sys.stderr):
+        return core.inspect(port, Path(root) / ('Halcyon-backup-' + stamp()), log=lambda *_: None)
+
+
+def gb_core(device):
+    return core.gb_core(device.record, device.running) if device.layout == 'three-systems' else 'unknown'
+
+
+def row_line(row, status=None):
+    mark = '#' if row.locked else ('x' if row.ticked else ' ')
+    line = f'[{mark}] {row.label}  {(status or row.status).replace(chr(0x2192), "->")}'
+    if row.locked and row.reason:
+        line += f' ({row.reason})'
+    if row.warning:
+        line += f'\n      ! {row.warning}'
+    return line
+
+
+def print_plan(p, notes=None):
+    """The rows; notes replaces the status of a ticked row (a local build)."""
+    for row in p.rows:
+        print(row_line(row, (notes or {}).get(row.key) if row.ticked else None))
+    minutes = max(1, round(p.estimate_s / 60))
+    print(f'About {minutes} min.' if p.writes else 'Nothing to write.')
+
+
+def status(args):
+    port = the_port()
+    device = read_device(port, settings.backups_root())
+    p = plan.make_plan(device)
+    versions = {**(device.running or {}), 'gb_core': gb_core(device)}
+    if args.json:
+        print(json.dumps({'versions': device.running, 'gb_core': gb_core(device), 'layout': device.layout,
+                          'mac': device.mac, 'earlier_backup': device.earlier,
+                          'rows': [dataclasses.asdict(r) for r in p.rows], 'steps': p.steps,
+                          'estimate_s': p.estimate_s}, indent=2))
+        return 0
+    print(json.dumps(versions))
+    print(f'Layout: {device.layout}. This installer: Project Halcyon {core.INSTALLER_VERSION}.')
+    print_plan(p)
+    return 0
+
+
+def parse_only(text):
+    keys = [k.strip() for k in text.split(',') if k.strip()]
+    unknown = [k for k in keys if k not in ITEMS]
+    if unknown or not keys:
+        raise argparse.ArgumentTypeError(f"unknown item {', '.join(repr(k) for k in unknown) or repr(text)} "
+                                         f"in --only: use {', '.join(ITEMS)}")
+    return frozenset(keys)
+
+
+def local_images(args):
+    """Check --mcu and --gb-image before the Chromatic is touched. Returns ({step: Path} or None, notes)."""
+    images, notes = {}, {}
+    if args.mcu:
+        try:
+            info = halcyon_mcu.check_image(args.mcu)
+        except (OSError, ValueError) as exc:
+            raise Usage(str(exc)) from exc
+        images['mcu'] = Path(args.mcu)
+        notes['mcu'] = f'local build {info[1]}'
+    if args.gb_image:
+        path, slot = Path(args.gb_image), core.SLOT_GG - core.SLOT_GB
+        if path.suffix.lower() != '.fs' or not path.is_file():
+            raise Usage(f'{path} is not a Gowin .fs file.')
+        size = path.stat().st_size
+        if not size or size > slot:
+            raise Usage(f'{path} is {size} bytes; a core slot holds {slot} (0x{slot:x}).')
+        images['fpga_gb'] = path
+        notes['gb'] = f'local build {path.name}'
+    return images or None, notes
+
+
+def update(args):
+    images, notes = local_images(args)
+    port = the_port()
+    root = Path(args.backup_dir) if args.backup_dir else settings.backups_root()
+    device = read_device(port, root)
+    asked = ITEMS if args.all else args.only
+    gb = args.gb
+    if asked is None and images:
+        # The defaults, plus the items a local build was given for.
+        defaults = plan.make_plan(device, plan.Choice(None, gb))
+        asked = frozenset(r.key for r in defaults.rows if r.ticked and r.key in ITEMS)
+    if asked is not None and images:
+        asked = frozenset(asked) | {item for item, step in (('mcu', 'mcu'), ('gb', 'fpga_gb')) if step in images}
+    choice = plan.Choice(None if asked is None else frozenset(asked), gb, args.fresh_backup)
+    p = plan.make_plan(device, choice)
+    print(json.dumps(device.running))
+    print_plan(p, notes)
+    if asked is not None:
+        for row in p.rows:
+            if row.key in ITEMS and row.locked and row.ticked and row.key not in asked:
+                print(f'+ {row.label}: {row.reason}')
+    if not p.writes:
+        return 0
+    if args.no_backup and p.writes != ['mcu']:
+        raise Stop(core.NO_BACKUP_CORES)
+    if not args.yes and input('Write this? [y/N] ').strip().lower() != 'y':
+        print('Nothing was written.')
+        return 1
+    folder = root / ('Halcyon-backup-' + stamp())
+    core.run(port, folder, print, choice=choice, sleep=sleep, expect=device, images=images,
+             backup=not args.no_backup)
+    return 0
+
+
+def backup(args):
+    port = the_port()
+    root = Path(args.backup_dir) if args.backup_dir else settings.backups_root()
+    core.backup_only(port, root / ('Halcyon-backup-' + stamp()), print, sleep=sleep)
+    return 0
+
+
+def restore(args):
+    root = settings.backups_root()
+    if args.backup:
+        chosen = Path(args.backup)
+        if chosen.is_dir():
+            chosen = chosen / 'mcu-backup.bin'
+    else:
+        port = the_port()
+        mac = core.read_mac(port)
+        if not mac:
+            raise Stop('The Chromatic did not give its MAC address, so its backup cannot be found. '
+                       'Name the backup: python halcyon.py restore PATH. Nothing was written.')
+        found = core.earlier_backup(root / 'Halcyon-restore', mac, roots=settings.known_roots())
+        if not found:
+            raise Stop(f'No backup of this Chromatic ({mac}) was found in the backups folders. Nothing was written.')
+        chosen = found[0] / 'mcu-backup.bin'
+    _, app = core.check_restore_backup(chosen)
+    print(f'Restore {chosen} (MCU {app}) and the ChroMagic 1.0.1 FPGA.')
+    if not args.yes and input('Write this? [y/N] ').strip().lower() != 'y':
+        print('Nothing was written.')
+        return 1
+    core.restore(chosen, root / ('Halcyon-restore-' + stamp()), print, sleep=sleep)
+    return 0
+
+
+def parser():
+    top = argparse.ArgumentParser(prog='halcyon.py', description=__doc__.split('\n\n')[0])
+    sub = top.add_subparsers(dest='command', required=True)
+    s = sub.add_parser('status', help="show the Chromatic's versions and what an update would write")
+    s.add_argument('--json', action='store_true', help='print it as JSON')
+    s.set_defaults(func=status)
+
+    u = sub.add_parser('update', help='write what differs (or the items in --only)')
+    which = u.add_mutually_exclusive_group()
+    which.add_argument('--only', type=parse_only, help='comma-separated: ' + ','.join(ITEMS))
+    which.add_argument('--all', action='store_true', help='write every item, current or not')
+    u.add_argument('--gb', choices=('standard', 'experimental'), help='the Game Boy core (default: the installed one)')
+    u.add_argument('--mcu', metavar='PATH', help='a local MCU build (Halcyon, or Magic Trick 1.0.0-beta.17)')
+    u.add_argument('--gb-image', metavar='PATH', help='a local Game Boy core (Gowin .fs)')
+    kind = u.add_mutually_exclusive_group()
+    kind.add_argument('--fresh-backup', action='store_true', help='make a full backup even if one of this unit exists')
+    kind.add_argument('--no-backup', action='store_true',
+                      help='read only the partition table (MCU-only updates; keep an earlier backup)')
+    u.add_argument('--backup-dir', metavar='DIR', help='the backups folder (default: the installer\'s)')
+    u.add_argument('--yes', action='store_true', help='don\'t ask before writing')
+    u.set_defaults(func=update)
+
+    b = sub.add_parser('backup', help='a full, verified MCU backup; nothing is written')
+    b.add_argument('--backup-dir', metavar='DIR', help='the backups folder (default: the installer\'s)')
+    b.set_defaults(func=backup)
+
+    r = sub.add_parser('restore', help='return to the state saved before the first install')
+    r.add_argument('backup', nargs='?', metavar='BACKUP',
+                   help='an mcu-backup.bin or its folder (default: the newest of this Chromatic)')
+    r.add_argument('--yes', action='store_true', help='don\'t ask before writing')
+    r.set_defaults(func=restore)
+    return top
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if len(argv) == 5 and argv[0] == '--read-flash':
+        return halcyon_mcu.read_flash_child(argv[1:])
+    try:
+        args = parser().parse_args(argv)
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 2
+    core.reader_command = reader_command
+    try:
+        return args.func(args)
+    except Usage as exc:
+        print('halcyon.py: ' + str(exc), file=sys.stderr)
+        return 2
+    except (Stop, ValueError) as exc:
+        print('STOPPED: ' + str(exc))
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

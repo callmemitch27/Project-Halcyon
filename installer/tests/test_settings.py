@@ -57,8 +57,12 @@ class Settings(Home):
         settings.set_backups_root(other)
         self.assertEqual(settings.known_roots(), [default, other])
 
+
+
+class AppAlias(unittest.TestCase):
     def test_app_keeps_documents_folder_alias(self):
-        self.assertTrue(hasattr(settings, 'documents_folder'))
+        import app
+        self.assertIs(app.documents_folder, settings.documents_folder)
 
 
 class EarlierBackup(Home):
@@ -85,6 +89,19 @@ class Lock(unittest.TestCase):
         lock.release('update')
         self.assertIsNone(lock.owner())
         self.assertTrue(lock.try_take('library'))
+
+    def test_owner_is_set_with_the_lock(self):
+        # Taking the lock and naming its owner happen under one mutex, so owner() never reads None while held.
+        import threading
+        lock, taken = core.DeviceLock(), []
+        with lock._mutex:
+            t = threading.Thread(target=lambda: taken.append(lock.try_take('a')))
+            t.start()
+            t.join(0.2)
+            self.assertTrue(t.is_alive())
+            self.assertEqual(taken, [])
+        t.join()
+        self.assertEqual((taken, lock.owner()), ([True], 'a'))
 
     def test_module_level_instance(self):
         self.assertIsInstance(core.DEVICE_LOCK, core.DeviceLock)
