@@ -107,6 +107,10 @@ esp_err_t CartLink_VirtualCommand(uint8_t Command, uint16_t Config, uint8_t High
         for(int I=0;I<4;I++) Out->Data[I]=(uint8_t)(S>>(8*I));
         return ESP_OK;
     }
+    if(!GGCore && Command==12) {   /* Game Boy native status: signature, state layout 0 */
+        memset(Out,0,sizeof(*Out)); Out->Count=4; Out->Data[2]=0x53; Out->Data[3]=0x53;
+        return ESP_OK;
+    }
     if(Command==kVirtualCommandStart) Started=true;
     memset(Out,0,sizeof(*Out)); Out->Count=4;
     Out->Data[0]=Started ? 0xff : kVirtualStatusDisableSeen|kVirtualStatusResetAsserted;

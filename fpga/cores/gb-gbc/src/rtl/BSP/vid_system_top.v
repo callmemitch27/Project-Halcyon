@@ -41,6 +41,7 @@ module vid_system_top #(parameter ISSIMU=0)
     // the game picture only when colorTempApply is high.
     input       [2:0]   colorTempLevel,
     input               colorTempApply,
+    input               colorTempNight,   // 1: night style (see below), 0: classic
     input               voltageLow,
     input [1:0]         lowBattDispMode,
     input               showTimer,
@@ -164,8 +165,29 @@ module vid_system_top #(parameter ISSIMU=0)
     wire [2:0] ct_delta = ct_bright_hi  ? color_temp_level :
                           ct_bright_mid ? {1'b0, color_temp_level[2:1]} : 3'd0;
     wire [2:0] ct_green_delta = {1'b0, ct_delta[2:1]};
-    wire [14:0] gb_wr_data = colorTempApply ?
-        {sat_sub5(ct_b, ct_delta), sat_add5(ct_g, ct_green_delta), sat_add5(ct_r, ct_delta)} : gb_wr_data_in;
+    // Night style (Halcyon, UART 0x15): with colorTempNight high, levels 1 to 7
+    // scale green and blue towards a blackbody white point (5500K, 5000K, 4500K,
+    // 4000K, 3500K, 3000K, 2700K; red kept), so every brightness warms evenly.
+    // out = (in * gain + 128) >> 8. Level 0 leaves the picture unchanged.
+    reg [7:0] nt_gain_g, nt_gain_b;
+    always @* begin
+        case (colorTempLevel)
+            3'd1:    begin nt_gain_g = 8'd236; nt_gain_b = 8'd224; end
+            3'd2:    begin nt_gain_g = 8'd228; nt_gain_b = 8'd206; end
+            3'd3:    begin nt_gain_g = 8'd219; nt_gain_b = 8'd186; end
+            3'd4:    begin nt_gain_g = 8'd209; nt_gain_b = 8'd163; end
+            3'd5:    begin nt_gain_g = 8'd196; nt_gain_b = 8'd137; end
+            3'd6:    begin nt_gain_g = 8'd180; nt_gain_b = 8'd107; end
+            3'd7:    begin nt_gain_g = 8'd169; nt_gain_b = 8'd87;  end
+            default: begin nt_gain_g = 8'd0;   nt_gain_b = 8'd0;   end
+        endcase
+    end
+    wire [12:0] nt_g_prod = ct_g * nt_gain_g + 13'd128;
+    wire [12:0] nt_b_prod = ct_b * nt_gain_b + 13'd128;
+    wire night_on = colorTempNight && (colorTempLevel != 3'd0);
+    wire [14:0] gb_wr_data = !colorTempApply ? gb_wr_data_in :
+        night_on ? {nt_b_prod[12:8], nt_g_prod[12:8], ct_r} :
+        {sat_sub5(ct_b, ct_delta), sat_add5(ct_g, ct_green_delta), sat_add5(ct_r, ct_delta)};
 
     assign  hGBData     = {1'd0, gb_wr_data[14:0]};
 

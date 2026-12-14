@@ -4,7 +4,7 @@
 #include <string.h>
 #include "../../main/native_state_control.c"
 static unsigned Clock, Saves, Loads, Pulses, Opens;
-static bool Supported=true, PC, Uncertain, Wait, SdFailed;
+static bool Supported=true, PC, Uncertain, Wait, SdFailed, OtherCore;
 static uint8_t Mask;
 static unsigned LastSlot;
 static uint32_t Game=1;
@@ -43,6 +43,7 @@ esp_err_t VirtualCart_AutoSaves(VirtualCartAutoSave_t List[kAutoHistoryMax],unsi
 }
 void VirtualCart_RegisterStateWait(void(*F)(void)){WaitCallback=F;}
 bool VirtualCart_LastStateSdFailed(void){return SdFailed;}
+bool VirtualCart_LastStateOtherCore(void){return OtherCore;}
 esp_err_t VirtualCart_NativeSlotInfo(bool*S,uint8_t*M,bool*U,uint32_t*G){*S=Supported;*M=Mask;*U=Uncertain;*G=Game;return ESP_OK;}
 esp_err_t VirtualCart_StateCaptureSlot(bool L,unsigned Slot,uint32_t G){
  assert(InFlight);assert(!Request(false,1));assert(Slot>=1 && Slot<=(L?7:3));LastSlot=Slot;
@@ -71,6 +72,11 @@ int main(void){
  SdFailed=false;
  /* A damaged SD file is named as such. */
  Result=ESP_ERR_INVALID_CRC;assert(Request(true,1));Step();assert(Loads==2 && strstr(View.Message,"damaged"));
+ /* A Game Boy state from the other core (gb-gbc-next or the standard one) is not called damaged. */
+ Result=ESP_ERR_INVALID_VERSION;OtherCore=true;{const unsigned L0=Loads;assert(Request(true,1));Step();
+  assert(Loads==L0+1 && View.Phase==kStateUIError && !strcmp(View.Message,"Saved with the\nother Game Boy core."));}
+ OtherCore=false;{const unsigned L0=Loads;assert(Request(true,1));Step();assert(Loads==L0+1 && strstr(View.Message,"damaged"));}
+ Loads-=2;
  Result=ESP_ERR_NOT_FOUND;assert(Request(true,1));Step();assert(Loads==3 && !strcmp(View.Message,"No save state here."));
  Result=ESP_OK;Saves=1;Loads=1;Wait=true;
  Result=ESP_ERR_TIMEOUT;assert(Request(true,1));Step();assert(View.Phase==kStateUIError && View.Valid);

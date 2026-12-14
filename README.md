@@ -4,21 +4,15 @@ Open-source custom firmware for the ModRetro Chromatic.
 
 Project Halcyon plays your own Game Boy, Game Boy Color, NES, Game Gear, Master System, SG-1000 and Atari Lynx games from an SD card or cartridge, with a faster game browser built for big libraries. **No games are included.**
 
-### [⬇ Download Project Halcyon 1.0.0](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.0.0)
+### [⬇ Download Project Halcyon 1.2.0](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.2.0)
 
 Windows, Mac (Apple Silicon and Intel) and Linux. Then follow [Install](#install).
 
-## The menu
+<p align="center">
+  <img src="docs/images/demo/halcyon-demo.gif" width="540" alt="Demo of Halcyon 1.0.0: the seven systems, a folder of 603 games, search, the quick menu, 2× speed, save states, resuming a game and the seven themes">
+</p>
 
-![Six screens of the Halcyon menu: Home with the last game's cover, a game folder, the quick menu over a paused game, Favourites, Load state and Settings](docs/images/menu/screens.png)
-
-New in 1.0.0: one full-screen menu for everything. Home continues your last game, the quick menu opens over the paused game, and Left and Right go to Games, Favourites and Settings. It comes in seven themes:
-
-![Home in each of the seven themes](docs/images/menu/themes.png)
-
-*Top: Classic, Soft Tabs, Kingfisher (also used in the pictures above), Mono. Bottom: Amber, Pocket LCD, Grape.*
-
-*Drawn by the firmware's own menu code on a computer. The games and covers shown are made up.*
+<p align="center"><em>Menus drawn by the 1.0.0 firmware's own code on a computer, not filmed on a Chromatic.<br>The games and covers are made up, loading is shortened and 2× speed is simulated.</em></p>
 
 ## What Halcyon adds
 
@@ -30,7 +24,7 @@ New in 1.0.0: one full-screen menu for everything. Home continues your last game
 - **SG-1000** games on the Game Gear core.
 - **One-click installer** for Windows, Mac and Linux, with a verified backup before anything is written.
 
-> **Status: version 1.0.0** ([release](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.0.0)). Built on Magic Trick 1.0 beta (`2ab9774`). Every change against the base is logged in [CHANGES.md](CHANGES.md); what comes next is in [ROADMAP.md](ROADMAP.md).
+> **Status: version 1.2.0** ([release](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.2.0)). Built on Magic Trick 1.0 beta (`2ab9774`). Every change against the base is logged in [CHANGES.md](CHANGES.md); what comes next is in [ROADMAP.md](ROADMAP.md).
 
 Project Halcyon is an independent community project. It is not made by, affiliated with or endorsed by ModRetro, Nintendo, Sega or Atari. "ModRetro Chromatic", "Game Boy" and other names are used only to describe compatibility.
 
@@ -38,6 +32,8 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 
 **Systems**
 - **SG-1000:** `.sg` games run on the Game Gear core in Master System mode (no new FPGA image). Put them in `CHROMAGIC/BACKUPS/SG`.
+
+- **Opt-in Game Boy core with upstream MiSTer fixes** (`gb-gbc-next`): HDMA and DMA timing, a rewritten timer (which also clocks the sound) and a Game Boy Color boot ROM fix from the MiSTer Game Boy core, with 2× speed like the stock core. In the installer, the **Game Boy core** card switches to it (**Experimental**) and back (**Standard**); only the Game Boy core is rewritten when the rest is up to date. Save states made on one Game Boy core don't load on the other (the menu says so); in-game saves work on both, and the two cores share the save state slots, so saving a state on one replaces the other's in that slot.
 
 **Game browser**
 - **Jump to letter:** Left/Right in a game folder moves to the previous or next letter.
@@ -52,14 +48,18 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 - **Home:** the last game you played, with its cover. A continues it.
 - **Quick menu:** what Menu opens during a game: Resume, 2× speed, Save state, Load state, Cheats and Quit game. Resume or B goes back to the game; Right goes to Games, to switch game without quitting.
 - **Auto save (a save state of its own):** saved for you when you quit or switch game. Start on Home picks up exactly where you left off; A starts from the game's own save instead. Slots 1 and 2 stay manual. Load state > Auto save lists the last five, each with the time played when it was made.
-- **Start-up:** with Settings → Game library → Start-up set to Home, the Chromatic opens the menu at power-on even with a cartridge in.
+- **Boot intro, "Halcyon dawn":** the sun comes up over a still sea and a kingfisher (a halcyon) dives in before HALCYON rises. Any button skips it.
+- **Start-up:** with Settings → Game library → Start-up set to Home, the Chromatic opens Home at power-on even with a cartridge in. Continue is still your last game, and a **Play cartridge** row (with the cartridge's game name) starts the cartridge.
 - Quit is off on the Atari Lynx and NES cores (it froze the screen there); pick another game in Games to switch.
 
 **Gameplay**
 - **Fast forward (2×)** for Game Boy and Game Boy Color games from the SD card: **2× speed** in the quick menu steps through Off, On (until you quit the game) and Always (remembered for that game), or hold Menu+B to speed through waits (game buttons are blocked while Menu is held). Since 0.3.0 it also works in Game Boy Color games that use double speed. Tested on hardware.
 
+**Screen**
+- **Colour temperature in every game, with night levels:** Settings → Colours & theme → Colour temperature. Classic 1 to 5 warms the whites, as before; the night levels, 5500K down to 2700K, warm the whole picture like a night light and leave black black. Works on every core: Game Boy (original games too, ported from Shiny Relay 18.33), Game Boy Color, Game Gear, NES and Atari Lynx. The menu warms with it, so it matches the game behind it; the boot intro stays as it is.
+
 **Build and install**
-- Builds with ESP-IDF v5.3 and carries its own version (`halcyon-1.0.0`, shown in Settings → About).
+- Builds with ESP-IDF v5.3 and carries its own version (`halcyon-1.2.0`, shown in Settings → About).
 - `installer/halcyon_mcu.py` installs a Halcyon build on a Chromatic already running Magic Trick 1.0: verified backup first, then the MCU app only.
 
 **Installer**
@@ -69,12 +69,22 @@ Project Halcyon is an independent community project. It is not made by, affiliat
 
 **Built, in review** (not on main yet)
 - **Wireless link cable over Wi-Fi** for two-player Game Boy games (experimental, [#11](https://github.com/callmemitch27/Project-Halcyon/pull/11)).
-- **Color Temp for original Game Boy games**, ported from Shiny Relay ([#8](https://github.com/callmemitch27/Project-Halcyon/pull/8)).
-- **Upstream MiSTer Game Boy core fixes** as an opt-in core ([#9](https://github.com/callmemitch27/Project-Halcyon/pull/9)).
 
-These change the FPGA cores, which can only be built with Gowin EDA on an x86 machine, so none are fully tested on hardware yet.
+These change the FPGA cores, which can only be built with Gowin EDA on an x86 machine.
 
 Browser controls: [docs/game-browser.md](docs/game-browser.md).
+
+## The menu
+
+![Six screens of the Halcyon menu: Home with the last game's cover, a game folder, the quick menu over a paused game, Favourites, Load state and Settings](docs/images/menu/screens.png)
+
+New in 1.0.0: one full-screen menu for everything. Home continues your last game, the quick menu opens over the paused game, and Left and Right go to Games, Favourites and Settings. It comes in seven themes:
+
+![Home in each of the seven themes](docs/images/menu/themes.png)
+
+*Top: Classic, Soft Tabs, Kingfisher (also used in the pictures above), Mono. Bottom: Amber, Pocket LCD, Grape.*
+
+*Drawn by the firmware's own menu code on a computer. The games and covers shown are made up.*
 
 ## Lineage and credits
 
@@ -90,7 +100,7 @@ Full provenance: [NOTICE](NOTICE) and [CREDITS.md](CREDITS.md).
 
 ## Install
 
-Download the Project Halcyon Installer for your computer from the [1.0.0 release](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.0.0) (Windows, Mac Apple Silicon, Mac Intel or Linux), connect the Chromatic by USB, switch it on and choose Install. The installer saves a full copy of your MCU before writing anything, then installs the halcyon-1.0.0 MCU firmware and the four FPGA cores. Restore puts that saved copy back.
+Download the Project Halcyon Installer for your computer from the [1.2.0 release](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.2.0) (Windows, Mac Apple Silicon, Mac Intel or Linux), connect the Chromatic by USB, switch it on and choose Install. The installer saves a full copy of your MCU before writing anything, then installs the halcyon-1.2.0 MCU firmware and the four FPGA cores. Restore puts that saved copy back.
 
 Back up your saves first. The [installer README](installer/README.md) has the details.
 

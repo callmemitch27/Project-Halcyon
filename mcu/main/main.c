@@ -36,6 +36,7 @@
 #include "fpga_tx.h"
 #include "frameblend.h"
 #include "gbc_color_temp.h"
+#include "menu_warmth.h"
 #include "fw.h"
 #include "osd.h"
 #include "osd_default.h"
@@ -126,6 +127,15 @@ static void example_lvgl_flush_cb(lv_disp_drv_t *drv, const lv_area_t *area, lv_
         lv_disp_flush_ready(drv);
         return;
     }
+    /* Halcyon: the cores warm only the game picture, so warm the menu here to match the
+     * Colour temperature setting. LVGL redraws the whole frame before every flush
+     * (full_refresh), so warming the buffer in place never warms a pixel twice. The boot
+     * intro is sent by intro_present without this and stays neutral. */
+    static MenuWarmth_t Warmth;
+    static bool Built;
+    const GBCColorTempLevel_t Level = GBCColorTemp_GetLevel();
+    if (!Built || Warmth.Level != Level) { MenuWarmth_Build(&Warmth, Level); Built = true; }
+    MenuWarmth_Apply(&Warmth, (uint16_t *)drv->draw_buf->buf1, kOSD_NumPixels);
     // copy a buffer's content to a specific area of the display
     send_lines(spi, 0, drv->draw_buf->buf1);
 }

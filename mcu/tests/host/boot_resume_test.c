@@ -87,6 +87,7 @@ esp_err_t CartBulk_ReadBlock(uint16_t Address,uint8_t Data[kCartBulkBlockSize]) 
     memset(Data,EmptyValue,kCartBulkBlockSize);
     if(Present || (UnstableHeader && HeaderReads%2==0)) Data[0x120]=0x42;
     if(Present && MagicCart) memcpy(Data+0x134,"MAGIC TRICK",12);
+    else if(Present) memcpy(Data+0x134,"TETRIS DX",10);
     return ESP_OK;
 }
 void PwrMgr_InhibitSleep(void) { ++SleepLocks; }
@@ -94,6 +95,8 @@ void PwrMgr_AllowSleep(void) { assert(SleepLocks); --SleepLocks; }
 bool PCBackup_IsEnabled(void) { return PC; }
 bool CartBackup_IsPCModeActive(void) { return PCActive; }
 bool OSD_IsVisible(void) { return Visible; }
+static unsigned Openings;
+unsigned OSD_Openings(void) { return Openings; }
 bool VirtualCart_IsActive(void) { return Active; }
 bool VirtualCart_IsBusy(void) { return Busy; }
 esp_err_t VirtualCart_Start(const char *Path) {
@@ -316,6 +319,18 @@ int main(void) {
     /* Started from the menu, and over before the menu asked. */
     Reset(); Present=true; Run(); BootResume_GameStarted(); assert(!BootResume_CartridgePlaying());
     Reset(); StartUpMenu=true; Present=true; Run(); assert(MenuOpens==1 && BootResume_CartridgePlaying());
+    /* Start-up Home: the cartridge waits under that first menu (Home offers it
+     * as a row, by its header title) until the menu closes or opens again. */
+    { char T[24]; assert(BootResume_CartridgeTitle(T,sizeof(T)) && !strcmp(T,"Tetris Dx")); }
+    assert(Visible && BootResume_CartridgeWaiting() && BootResume_CartridgeWaiting());
+    Visible=false; assert(!BootResume_CartridgeWaiting()); Visible=true; assert(!BootResume_CartridgeWaiting());
+    Reset(); StartUpMenu=true; Present=true; Run(); assert(BootResume_CartridgeWaiting());
+    ++Openings; assert(!BootResume_CartridgeWaiting()); --Openings; assert(!BootResume_CartridgeWaiting());
+    Reset(); StartUpMenu=true; Present=true; Run(); assert(BootResume_CartridgeWaiting());
+    BootResume_GameStarted(); assert(!BootResume_CartridgeWaiting());
+    /* Start-up Last game boots the cartridge: never waiting. Nor without one. */
+    Reset(); Present=true; Run(); Visible=true; assert(!BootResume_CartridgeWaiting());
+    Reset(); StartUpMenu=true; Run(); assert(MenuOpens==1 && !BootResume_CartridgeWaiting());
     Reset(); Run(); Active=false; assert(!BootResume_CartridgePlaying());
     Reset(); InsertAt=2; Run(); assert(!Starts && BootResume_CartridgePlaying());   /* put in late */
     Reset(); Present=MagicCart=true; BAt=1; Run(); assert(!BootResume_CartridgePlaying());

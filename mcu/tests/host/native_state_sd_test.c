@@ -53,10 +53,11 @@ static int CardRename(const char *from, const char *to)
 static uint8_t Slot[256 * 1024];
 static bool SlotSource, NoStateCommands;
 static unsigned Imports, StateBlockReads;
+static unsigned CoreLayout;   /* the GB core's state layout, native status bits 11..8 */
 
 static void SlotStatus(CartLinkResponse_t *r)
 {
-    const uint32_t status = 0x53530008 | (Valid ? 2 : 0);
+    const uint32_t status = 0x53530008 | (Valid ? 2 : 0) | (CoreLayout & 15u) << 8;
     for (int i = 0; i < 4; i++) r->Data[i] = status >> (8 * i);
 }
 static bool NativeCommandHook(uint8_t cmd, uint16_t conf, uint8_t high, CartLinkResponse_t *r)
@@ -76,6 +77,9 @@ static bool NativeCommandHook(uint8_t cmd, uint16_t conf, uint8_t high, CartLink
         ++LoadCommands;
         assert(Slot[4] == 0xce && Slot[5] == 0xb0);
         memcpy(Ram, Slot + kStateFileCoreBytes, sizeof(Ram)); Dirty = true;
+        SlotStatus(r); return true;
+    case 12: /* status: the fixture's, with the core's state layout when one is set */
+        if (!CoreLayout) return false;
         SlotStatus(r); return true;
     case 14:
         if (NoStateCommands) { r->Status = 1; return true; }
@@ -206,8 +210,17 @@ int main(void)
     memset(Ram, 0x33, sizeof(Ram)); Dirty = true;
     assert(VirtualCart_StateCapture(false) == ESP_OK && !VirtualCart_LastStateSdFailed()); Idle();
     PowerCycle(0x44);
+    /* The same state on a core with another layout (gb-gbc-next): refused, nothing
+     * changed, and reported as the other core's, not as damaged. */
+    CoreLayout = 2;
+    files = CountFiles(dir); loads = LoadCommands;
+    assert(VirtualCart_StateCapture(true) == ESP_ERR_INVALID_VERSION); Idle();
+    assert(VirtualCart_LastStateOtherCore() && LoadCommands == loads && CountFiles(dir) == files);
+    for (unsigned i = 0; i < sizeof(Ram); i++) assert(Ram[i] == 0x44);
+    CoreLayout = 0;
     ActiveInfo.GlobalChecksum ^= 1;
     assert(VirtualCart_StateCapture(true) == ESP_ERR_INVALID_VERSION); Idle();
+    assert(!VirtualCart_LastStateOtherCore());       /* another game: not the other core */
     ActiveInfo.GlobalChecksum ^= 1;
 
     /* 5. Interrupted publication (only ".old" left) is recovered and loads. */
@@ -359,6 +372,22 @@ int main(void)
         assert(VirtualCart_AutoSaves(list, &count, NativeSession) == ESP_ERR_NOT_FOUND && !count && !Mounted); Idle();
         assert(VirtualCart_NativeSlotInfo(&supported, &mask, &uncertain, &session) == ESP_OK && mask == 7);
         memcpy(ActiveRomPath, path, sizeof(path)); memcpy(ActiveStatePath[2], latest, sizeof(latest));
+    }
+    /* On the opt-in core (state layout 2) its own auto saves are listed, load and recover. */
+    {
+        CoreLayout = 2;
+        for (unsigned n = 0; n < 2; ++n) {
+            memset(Ram, 0xc0 + n, sizeof(Ram)); Dirty = true;
+            assert(VirtualCart_StateCaptureSlot(false, 3, 0) == ESP_OK && !VirtualCart_LastStateSdFailed()); Idle();
+        }
+        assert(VirtualCart_AutoSaves(list, &count, NativeSession) == ESP_OK && count == 2 && list[0].Slot == 3); Idle();
+        PowerCycle(0x12); assert(VirtualCart_StateCaptureSlot(true, list[1].Slot, 0) == ESP_OK); Idle(); assert(Ram[0] == 0xc0);
+        char temp[400]; snprintf(temp, sizeof(temp), "%s.tmp", ActiveStatePath[2]);
+        assert(!rename(ActiveStatePath[2], temp) && RecoverAutoState() && FileSize(temp) < 0);
+        PowerCycle(0x12); assert(VirtualCart_StateCaptureSlot(true, 3, 0) == ESP_OK); Idle(); assert(Ram[0] == 0xc1);
+        CoreLayout = 0;   /* the standard core: only its own older ones, not the other core's */
+        assert(VirtualCart_AutoSaves(list, &count, NativeSession) == ESP_OK && count); Idle();
+        for (unsigned i = 0; i < count; ++i) assert(list[i].Slot > 3);
     }
     /* The history can't be written: the new auto save is still made. */
     {
