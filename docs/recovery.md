@@ -16,7 +16,7 @@ Every run of the installer saves an MCU backup in a new folder: `Halcyon-backup-
 
 - The installer never writes the MCU bootloader and never erases the whole flash. The MCU's built-in ROM loader can always be reached over USB.
 - The FPGA is programmed through a separate USB programming chip. It works whatever the FPGA flash holds, even after an interrupted write.
-- The Chromatic's USB serial port is provided by the FPGA. When the FPGA isn't running a working core, the serial port is missing, but the programming chip still works. **Restore backup** repairs the FPGA first for exactly this reason.
+- The Chromatic's USB serial port is provided by the FPGA. When the FPGA isn't running a working core, the serial port is missing, but the programming chip still works. **More > Restore a backup…** on the Update tab repairs the FPGA first for exactly this reason.
 - The installer writes the MCU partition table last. Until then, your old firmware still starts.
 
 ## What happened → what to do
@@ -25,16 +25,17 @@ Every run of the installer saves an MCU backup in a new folder: `Halcyon-backup-
 |---|---|
 | The installer ends on **Almost done** (common on Windows after Uninstall or Restore) | Everything was written and verified; only the final check couldn't reach the firmware. Turn the Chromatic off and on, wait for its menu, then press **Check again**. |
 | The installer stopped with an error during install or update | Press **Update** again (or run `python halcyon.py update`). It picks up where it left off. |
+| "Another Project Halcyon installer or halcyon.py is using the Chromatic" | Only one installer window or `halcyon.py` uses the Chromatic at a time. Let the other one finish (or close it), then try again. The lock goes away by itself when that program ends. |
 | An FPGA write failed after all its attempts | Unplug, power-cycle, reconnect, then run the same operation again. |
-| The screen stays dark after a failed FPGA write | Run the installer again. If no Chromatic port is listed, use **Restore backup** (it doesn't need one). |
+| The screen stays dark after a failed FPGA write | Run the installer again. If no Chromatic port is listed, use **More > Restore a backup…** on the Update tab (it doesn't need one). |
 | "The USB programmer stopped responding" or "The FPGA isn't answering", or the screen goes dark while the cable is plugged in | Unplug the USB cable, wait 5 seconds, plug it back in with the Chromatic switched on, then run the same operation again. |
 | Linux: "This user can't open the Chromatic's serial port" or "USB programmer isn't accessible" | Nothing was written. Add the udev rule from [Linux: USB permissions](../installer/README.md#linux-usb-permissions), replug the Chromatic, then run the same operation again. |
 | "The Chromatic did not enter its programming mode" | Nothing was written. Turn the Chromatic off and on, stay in its menu without starting a game, wait a minute, then run the same operation again. Seen once, within a minute after the firmware resumed a game on the other game system at power-on. The installer already waits and retries twice before showing this. |
-| The installer refuses with "partition table checksum" or "unsupported layout" | Use **Restore backup**. |
+| The installer refuses with "partition table checksum" or "unsupported layout" | Use **More > Restore a backup…** on the Update tab. |
 | The Chromatic starts but Settings → About shows the wrong versions | Press **Update** again, or use **More > Uninstall**. `python halcyon.py status` shows what the Chromatic runs. If a different version answered after a write, the installer stops with an error rather than call it done: run the update again. |
-| You want Halcyon gone | **Uninstall**, then ModRetro's updater if you want full stock. |
-| Uninstall refuses ("no earlier application") | Use **Restore backup**. |
-| ModRetro's updater or ChroMagician fails on the FPGA | Expected while Halcyon is installed. **Uninstall** (or **Restore backup**) first. |
+| You want Halcyon gone | **More > Uninstall** on the Update tab, then ModRetro's updater if you want full stock. |
+| Uninstall refuses ("no earlier application") | Use **More > Restore a backup…** on the Update tab. |
+| ModRetro's updater or ChroMagician fails on the FPGA | Expected while Halcyon is installed. **More > Uninstall** (or **More > Restore a backup…**) on the Update tab first. |
 
 **A faint high-pitched whine during install, update or restore is normal.** It starts while the MCU is held in programming mode (most likely the power circuitry) and stops when the installer finishes. Don't unplug because of it.
 
@@ -52,7 +53,7 @@ If the Chromatic isn't detected: unplug it, turn it off and on, plug it back in,
 
 **More > Uninstall (back to ChroMagic)** writes the ChroMagic 1.0.1 FPGA and switches the MCU back to the application you had before Halcyon (or Magic Trick) was installed. That application was never touched by the install. Your settings stay as they are now.
 
-### 3. Restore backup
+### 3. Restore a backup
 
 **More > Restore a backup…** (or `python halcyon.py restore`) puts the device back the way your first backup saved it, whatever state it's in now:
 
@@ -64,7 +65,7 @@ This takes 10–20 minutes. The device ends up with the ChroMagic 1.0.1 FPGA and
 
 ### 4. Back to full stock
 
-After **Uninstall** or **Restore backup**, ModRetro's official updater works normally again. Use it to install stock firmware. Don't use it before then: it can't write the FPGA while Halcyon is installed, and it doesn't retry.
+After **More > Uninstall** or **More > Restore a backup…**, ModRetro's official updater works normally again. Use it to install stock firmware. Don't use it before then: it can't write the FPGA while Halcyon is installed, and it doesn't retry.
 
 ### 5. Still stuck
 

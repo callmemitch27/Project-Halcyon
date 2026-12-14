@@ -2,7 +2,7 @@
 
 The desktop app for Project Halcyon: it reads what your ModRetro Chromatic has, shows what an update would change, installs or updates it, restores a backup, manages the games on your SD card and writes game carts. The same engine runs from the command line (`halcyon.py`).
 
-> **Version 1.3.0.** The installer is Project Halcyon 1.3.0 and installs the MCU firmware `halcyon-1.3.0` (built from `mcu/` with `mcu/tools/build_wifi.sh`) with four FPGA cores: Magic Trick's, with colour temperature on every core, and fast forward and the link cable bridge on the GB/GBC core. The opt-in `gb-gbc-next` Game Boy core is bundled too: the **Game Boy** row on the Update tab has a Standard / Experimental switch, and the installer keeps the core your Chromatic already has. It started as Magic Trick's installer `1.0.0-beta.28`, rebranded and restyled; its install, backup and recovery logic is unchanged.
+> **Version 1.3.0.** The installer is Project Halcyon 1.3.0 and installs the MCU firmware `halcyon-1.3.0` (built from `mcu/` with `mcu/tools/build_wifi.sh`) with four FPGA cores: Magic Trick's, with colour temperature on every core, and fast forward and the link cable bridge on the GB/GBC core. The opt-in `gb-gbc-next` Game Boy core is bundled too: the **Game Boy** row on the Update tab has a Standard / Experimental switch, and the installer keeps the core your Chromatic already has. It started as Magic Trick's installer `1.0.0-beta.28`; its write paths, backups and recovery come from there, and the pick list now decides what is written.
 
 > **Beta firmware, installed at your own risk.** Project Halcyon and Magic Trick are independent community projects, not made, endorsed or supported by ModRetro. The installer rewrites your Chromatic's MCU and FPGA firmware and may void your warranty. Read the [recovery guide](../docs/recovery.md) before you install.
 
@@ -79,6 +79,7 @@ python halcyon.py restore [BACKUP] [--yes]
 - **--no-backup** reads only the partition table (for MCU-only updates, keeping an earlier backup); **--fresh-backup** forces a full one.
 - **backup** takes a verified backup and writes nothing else. **restore** takes an `mcu-backup.bin` or its folder; by default it picks the newest backup of the connected Chromatic from every backups folder the installer has used.
 - Backups go to the installer's backups folder (`Documents/Project Halcyon/backups`, or the folder chosen in the app) unless `--backup-dir` says otherwise.
+- One installer window or `halcyon.py` uses the Chromatic at a time (a lock on `~/.halcyon-installer.lock`, let go when the program ends): while one is working, the other refuses, and the Update tab waits to read the Chromatic.
 - Exit code 0 is success, 1 a refusal or failure, 2 a wrong argument (found before the Chromatic is touched). A different version answering after a write is a failure, exit 1.
 
 **halcyon_mcu.py** is now an alias for `halcyon.py update --only mcu --mcu IMAGE` and stays MCU-only: if the Chromatic also needs cores (a stock layout, an old FPGA, an unreadable core record) it refuses, as it always did, and points to `halcyon.py update`. It never runs the FPGA programmer. Its default backup folder is now the installer's backups folder, not `~/Documents/Halcyon-backup-*`.
@@ -93,7 +94,7 @@ Choose **More > Uninstall (back to ChroMagic)** on the Update tab. The installer
 
 ModRetro's updater and ChroMagician can't reflash the FPGA of a device running Magic Trick 1.0: their FPGA writes fail and they don't retry. Uninstall with this app first.
 
-## Restore backup
+## Restore a backup
 
 Choose **More > Restore a backup…** on the Update tab. It offers this Chromatic's newest backup from your backups folders; pick `mcu-backup.bin` from your **first** install (the one marked stock layout) if it offers another. It works whatever state the device is in, even with no USB serial port: it writes the ChroMagic 1.0.1 FPGA first, then puts back your saved MCU flash. Use it when install, update or uninstall can't finish. Afterwards ModRetro's updater works normally.
 
@@ -139,23 +140,23 @@ The **Cartridge** tab turns a rewritable Game Boy cart into a multi-game cart fo
 
 **Connect.** Put the cart in and switch the Chromatic on. It reaches the cart only from its Game Boy side: the cart's own Game Boy game or the menu. If the cart starts a Game Gear or Lynx game by itself (a Magic Trick cart with one game), switch off and on holding **B** to stay in the menu. Then either turn Wi-Fi off and **USB transfers** on (Settings > Wi-Fi & USB) and plug in a USB cable, or open **Settings > Wi-Fi & USB > Wi-Fi** for Wi-Fi (faster: a 2 MB cart reads in about 80 s instead of about 110 s). The installer picks USB when a Chromatic is plugged in.
 
-**1. READ CART.** The whole cart, and its save memory, are copied to your computer first (`Documents/Magic Trick/Cartridge backups`, a `.bin` and a `.sav`; the folder keeps Magic Trick's name so backups made with its installer still show up). **RESTORE A CART BACKUP** (or **RESTORE BACKUP…** once a cart is read) puts one back exactly, save included. **BACKUP FOLDER** opens the folder; the files are for the installer, not to be opened.
+**1. Read cart.** The whole cart, and its save memory, are copied to your computer first (`Documents/Magic Trick/Cartridge backups`, a `.bin` and a `.sav`; the folder keeps Magic Trick's name so backups made with its installer still show up). **Restore a cart backup** (on the tab, or in the editor once a cart is read) puts one back exactly, save included. **Open backup folder** opens the folder; the files are for the installer, not to be opened.
 
 **2. Choose what kind of cart.**
 
-- **KEEP IT:** the cart's own game stays first (it still plays on any Game Boy), and your games go in its free space.
-- **OWN GAME:** put a Game Boy or Game Boy Color game of your choice first, instead of the cart's game, and an original Game Boy or Game Boy Color plays it (not tested on original hardware yet). The cart acts like an MBC5 cartridge, the chip most Game Boy Color games use; the installer warns when a game was made for another chip (MBC1 games may not run, MBC2 and special chips won't, an MBC3 game's clock won't work) or saves more than the cart's 32 KB of save memory. **BLANK SAVE** wipes the old game's save (it's in your backup). You can still add more games for the Chromatic.
-- **MAGIC TRICK CART:** only games for the Chromatic, behind a title card. With one game, the Chromatic starts straight into it.
+- **Keep it:** the cart's own game stays first (it still plays on any Game Boy), and your games go in its free space.
+- **Own game:** put a Game Boy or Game Boy Color game of your choice first, instead of the cart's game, and an original Game Boy or Game Boy Color plays it (not tested on original hardware yet). The cart acts like an MBC5 cartridge, the chip most Game Boy Color games use; the installer warns when a game was made for another chip (MBC1 games may not run, MBC2 and special chips won't, an MBC3 game's clock won't work) or saves more than the cart's 32 KB of save memory. **Blank save** wipes the old game's save (it's in your backup). You can still add more games for the Chromatic.
+- **Chromatic cart:** only games for the Chromatic, behind a title card. With one game, the Chromatic starts straight into it.
 
 **3. Add games** (`.gb`, `.gbc`, `.gg`, `.lnx`, `.lyx`, or zips with them). The first bar shows how full the cart is; the second shows how much of the Chromatic's internal memory the games' saves and save states could need when there's no SD card (about 1.2 MB).
 
-**4. Box art.** **FIND ART** looks up box art for released games (the same catalogue as the SD card library), including the cart's own game. Homebrew isn't in it: select the game and use **PICK ART…** with any picture. Gameplay clips can't go on a cart.
+**4. Box art.** **Find** (Box art) looks up box art for released games (the same catalogue as the SD card library), including the cart's own game. Homebrew isn't in it: select the game and use **Pick** with any picture. Gameplay clips can't go on a cart.
 
-**5. WRITE TO CART.** Only the parts that change are written and every block is checked. Writing is slow, about 4 to 5 KB/s: about 5 minutes for 1 MB.
+**5. Write to cart.** Only the parts that change are written and every block is checked. Writing is slow, about 4 to 5 KB/s: about 5 minutes for 1 MB.
 
-To update a build, select its row and choose **REPLACE ROM**. The cart entry keeps its name and box art. For added games, choose the microSD option to back up existing saves and states over USB or Wi-Fi. Then choose whether to keep them or start fresh. A fresh start clears only the backed-up files after the replacement ROM passes verification. This firmware keeps added games’ internal saves on the Chromatic when there is no microSD. Choose the internal storage option to keep those saves in place. For the first game on the cart, the save choice applies to the physical cartridge’s save chip. Leave the game and let the Chromatic finish writing its save before using **Read Cart** or **Write to Cart**.
+To update a build, select its row and choose **Replace ROM**. The cart entry keeps its name and box art. For added games, choose the microSD option to back up existing saves and states over USB or Wi-Fi. Then choose whether to keep them or start fresh. A fresh start clears only the backed-up files after the replacement ROM passes verification. This firmware keeps added games’ internal saves on the Chromatic when there is no microSD. Choose the internal storage option to keep those saves in place. For the first game on the cart, the save choice applies to the physical cartridge’s save chip. Leave the game and let the Chromatic finish writing its save before using **Read Cart** or **Write to Cart**.
 
-**BACKUP HISTORY** lists timestamped save snapshots and lets you export individual `.sav` files. Every cart read creates a new backup, even when the ROM image matches an earlier read. The progress screen reports the active phase and shows measured ROM transfer counts during reads and writes.
+**Backup history** lists timestamped save snapshots and lets you export individual `.sav` files. Every cart read creates a new backup, even when the ROM image matches an earlier read. The progress screen reports the active phase and shows measured ROM transfer counts during reads and writes.
 
 **On the Chromatic.** At power-on the cart's own game starts by itself, straight from the cart, like on any Game Boy. Choosing it in **Games > Cartridge** instead copies it into the Chromatic's memory first (about 7 s for 256 KB, 30 s for 1 MB), so it has save states. Its in-game save always stays on the cart: it's copied in when the game loads and written back when you leave it or at the next power-on. Game Gear and Lynx games are always copied in. With an SD card in, the cart's games keep their saves and states on the card (`CHROMAGIC/CART`); without one, in the Chromatic's internal memory. A cart with no Magic Trick games, such as a stock MR.TETRIS, also shows its game in **Games > Cartridge**, so a Chromatic without an SD card has something to play and save states for it.
 
@@ -172,7 +173,7 @@ The full step-by-step is in the [recovery guide](../docs/recovery.md).
 - Keep the backup folder and its `installation.json`. It records how far the installer got.
 - If a step fails, run the installer again. The Chromatic's FPGA can always be reached over USB, even when an FPGA write was interrupted. If the screen stays dark, the FPGA slot is incomplete; running the installer again rewrites it.
 - If the Chromatic isn't detected, unplug it, power-cycle it and reconnect. Don't erase flash and don't overwrite your only backup.
-- If the installer refuses to start ("partition table checksum", "unsupported layout") or Uninstall finds no earlier application, use **Restore backup**.
+- If the installer refuses to start ("partition table checksum", "unsupported layout") or Uninstall finds no earlier application, use **More > Restore a backup…** on the Update tab.
 - Still stuck? [Open a GitHub issue](https://github.com/callmemitch27/Project-Halcyon/issues/new) with `installation.json` and the log. Never attach the backup itself, ROMs or saves.
 
 ## Status
