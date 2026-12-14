@@ -22,6 +22,22 @@ IMAGES = {
 OPTIONAL_IMAGES = {
     'fpga_gb_next': ('halcyon-gb-gbc-next.fs', '6adccae0e5286b185d6a5f72381d45a78e1996b530a59a0705d5b2f51599aaad'),
 }
+# Game Boy cores earlier releases wrote to slot 0 (the fpga_gb and fpga_gb_next digests in this file at each
+# release, from git history), so a unit on an older core still reads as Standard or Experimental: an old
+# Experimental core is rebuilt as Experimental, never silently put on Standard.
+PAST_GB_CORES = {
+    '7c1c028b19ea2413b6e2ed0ec8d22bda76123f3fb919dbfe81ee314d59a872de': 'opt-in',   # gb-gbc-next, 1.2.0
+    '957cc70290cc92db99d5b43713e51691d63aed2b5521a9dafa0b88c8dffedb4b': 'stock',    # 1.2.0
+    'c5326635e6aa65dc4915c9b133f4afe31be6ba8a78544aadb05212e1ff1310f9': 'stock',    # 0.3.0, 1.0.0
+    '5750b2333752a37062ea6aab04f11d8848cf4ec86ee80955d0f6230d65004919': 'stock',    # 0.2.0, 0.2.1
+    '65f12f8006faca7d3db691e0f8219c0060089308e910d20616a6a6a36a5d2503': 'stock',    # 0.1.0, Magic Trick beta.27
+    '6d3bf3dabc947fc4865ce8e749426afea3888d18040bc772ff284a4b62ff33bc': 'stock',    # Magic Trick installer beta.12
+    '4d9c4da100d480c947ed4742bd79eab810c6019559e3fc01370b717d65fe81f2': 'stock',    # Magic Trick installer beta.10
+    'cf69fbcd12999ac389572c5db231f047102dfb8596f0de672ce6db468913e121': 'stock',    # Magic Trick installer beta.9
+    '5210fb75d41977324339b88c7fd5ecd665049a4921d145cd670cf574b66ca7e0': 'stock',    # Magic Trick installer beta.8
+    'cc4de5b69bf5afe6e06566ea7fde32bd2cc09b4c16e7845a066eae08fd1f6a11': 'stock',    # Magic Trick installer beta.6
+    '9ac2459b9fd62d9f7be8e6f0a4b514db8a582334ff7418db657abea14f10f795': 'stock',    # Magic Trick installer beta
+}
 TABLE_OFFSET = 0x8000
 STOCK_APP = (0x10000, 0x100000)
 THREE_SYSTEMS_APP = (0x260000, 0x1A0000)
@@ -284,7 +300,7 @@ def gb_core(record, running=None):
         return 'stock'
     if written is not None and written == OPTIONAL_IMAGES['fpga_gb_next'][1]:
         return 'opt-in'
-    return 'unknown'
+    return PAST_GB_CORES.get(written, 'unknown')   # a core an earlier release wrote
 
 
 def read_installed_cores(port, folder, log=print):
@@ -637,6 +653,16 @@ def earlier_backup(folder, mac, roots=None):
         return None
     best = max(found, key=lambda f: (f[0], f[1]))
     return best[2], best[3]
+
+
+def restore_backup(mac, roots):
+    """For Restore: this unit's newest full backup (one made on the standard layout preferred) in any of roots,
+    as its mcu-backup.bin path, or None."""
+    roots = [Path(r) for r in roots]
+    found = earlier_backup(roots[0] / 'Halcyon-restore', mac, roots) if mac and roots else None
+    return found[0] / 'mcu-backup.bin' if found else None
+
+
 BACKUP_SETTLE = 60   # seconds
 NOT_PROGRAMMABLE = ('The Chromatic did not enter its programming mode, so the backup could not be read. Nothing was '
                     'written. Turn the Chromatic off and on, stay in its menu without starting a game, wait a minute, '

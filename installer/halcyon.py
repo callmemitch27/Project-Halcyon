@@ -187,10 +187,9 @@ def restore(args):
         if not mac:
             raise Stop('The Chromatic did not give its MAC address, so its backup cannot be found. '
                        'Name the backup: python halcyon.py restore PATH. Nothing was written.')
-        found = core.earlier_backup(root / 'Halcyon-restore', mac, roots=settings.known_roots())
-        if not found:
+        chosen = core.restore_backup(mac, [root, *settings.known_roots()])
+        if chosen is None:
             raise Stop(f'No backup of this Chromatic ({mac}) was found in the backups folders. Nothing was written.')
-        chosen = found[0] / 'mcu-backup.bin'
     _, app = core.check_restore_backup(chosen)
     print(f'Restore {chosen} (MCU {app}) and the ChroMagic 1.0.1 FPGA.')
     if not args.yes and input('Write this? [y/N] ').strip().lower() != 'y':

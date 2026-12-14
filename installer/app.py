@@ -1054,7 +1054,7 @@ class App:
         body = self.update_body
         for child in body.winfo_children():
             child.destroy()
-        self.row_widgets = {}
+        self.row_widgets, self.gb_switch, self.gb_note = {}, None, None
         device = self.device
         p = self.current_plan() if device is not None else None
         if device is None:
@@ -1073,8 +1073,13 @@ class App:
                 self.row_widgets[row.key] = widget
                 indent = (TickRow.BOX + 14, 0)
                 if row.key == 'gb' and (self.has_next or self.gb_value() == 'experimental'):
-                    Segmented(body, [('standard', 'Standard'), ('experimental', 'Experimental')], self.gb_value(),
-                              self.set_gb, font=self.f_small).pack(anchor='w', padx=indent, pady=(0, 10))
+                    self.gb_switch = Segmented(body, [('standard', 'Standard'), ('experimental', 'Experimental')],
+                                               self.gb_value(), self.set_gb, font=self.f_small)
+                    self.gb_switch.pack(anchor='w', padx=indent, pady=(0, 10))
+                elif row.key == 'gb' and row.ticked:   # nothing to switch to: still say which core is written
+                    self.gb_note = self.label(body, 'Writes the %s core' % self.gb_value().capitalize(),
+                                              self.f_small, T.dim)
+                    self.gb_note.pack(anchor='w', padx=indent, pady=(0, 10))
                 if is_backup and device.earlier is not None:
                     fresh = CheckRow(self, body, 'Make a fresh one', lambda: self.toggle('backup'), font=self.f_small)
                     fresh.set(self.choice.fresh_backup)
@@ -1113,7 +1118,8 @@ class App:
             if self.device.earlier is not None:
                 self.choice = replace(self.choice, fresh_backup=not self.choice.fresh_backup)
         else:
-            ticked = {r.key for r in self.current_plan().rows if r.ticked and r.key != 'backup'}
+            # The user's own ticks only: a lock's tick (Game Boy after Game Gear + NES) goes when the lock does.
+            ticked = {r.key for r in self.current_plan().rows if r.ticked and not r.locked and r.key != 'backup'}
             self.choice = replace(self.choice, ticks=frozenset(ticked ^ {key}))
         self.draw_update()
 
@@ -1314,9 +1320,41 @@ class App:
 
     def begin_restore(self):
         """Recovery: put back the backup made before the first install. Works without
-        a USB serial port, because the FPGA (which provides it) is repaired first."""
+        a USB serial port, because the FPGA (which provides it) is repaired first. This unit's newest backup
+        (by the MAC read with the list) is offered first, from every backups folder; else a file picker."""
         if self.busy or self.needs_consent():
             return
+        mac = self.device.mac if self.device is not None else None
+        chosen = None
+        if mac:
+            try:
+                chosen = core.restore_backup(mac, settings.known_roots())
+                if chosen is not None:
+                    _, app = core.check_restore_backup(chosen)
+            except (OSError, ValueError):
+                chosen = None   # damaged or not one Restore can use: let the user pick
+        if chosen is not None:
+            answer = messagebox.askyesnocancel('Project Halcyon', (
+                'Restore this Chromatic\'s backup?\n\n' + str(chosen) + '\n\nThe installer writes the ChroMagic '
+                'FPGA, then puts back your saved MCU flash (application ' + app + ' and your settings). Choose No '
+                'to pick another backup file.'))
+            if answer is None:
+                return
+            if not answer:
+                chosen = None
+        if chosen is None:
+            chosen = self.pick_restore_backup()
+            if chosen is None:
+                return
+        if not self.take_device('restore'):
+            return
+        folder = Path(chosen).parent.parent / ('Halcyon-restore-' + self.stamp())
+        work = (lambda: demo_work(DEMO_SPEED, DEMO_FAIL, PLANS['restore'])) if self.demo is not None else \
+            (lambda: core.restore(chosen, folder, self.log))
+        self.run('restore', work, folder, lock='restore')
+
+    def pick_restore_backup(self):
+        """The file picker for Restore, then its one confirm. Returns the chosen backup, or None."""
         try:
             where = {'initialdir': str(settings.backups_root())}
         except OSError:
@@ -1325,22 +1363,17 @@ class App:
             title='Choose mcu-backup.bin from your first install',
             filetypes=[('MCU backup', '*.bin'), ('All files', '*')], **where)
         if not chosen:
-            return
+            return None
         try:
             _, app = core.check_restore_backup(chosen)
         except (OSError, ValueError) as exc:
-            messagebox.showerror('Project Halcyon', str(exc)); return
+            messagebox.showerror('Project Halcyon', str(exc)); return None
         if not messagebox.askyesno('Project Halcyon', (
                 'Restore this backup?\n\nThe installer writes the ChroMagic FPGA, then puts back your saved MCU '
                 'flash (application ' + app + ' and your settings). Keep the Chromatic on and plugged in until it '
                 'says Done.')):
-            return
-        if not self.take_device('restore'):
-            return
-        folder = Path(chosen).parent.parent / ('Halcyon-restore-' + self.stamp())
-        work = (lambda: demo_work(DEMO_SPEED, DEMO_FAIL, PLANS['restore'])) if self.demo is not None else \
-            (lambda: core.restore(chosen, folder, self.log))
-        self.run('restore', work, folder, lock='restore')
+            return None
+        return chosen
 
     # ---------- SD card library ----------
     def show_library(self):
@@ -1706,7 +1739,6 @@ class App:
         self.history = [APP_NAME + ' ' + APP_VERSION + ' (installer core ' + core.INSTALLER_VERSION + ', MCU image ' +
                         core.RELEASE + ') on ' + sys.platform,
                         'Started ' + datetime.datetime.now().isoformat(timespec='seconds')]
-        self.show_running()
 
         def worker():
             error = None
@@ -1743,7 +1775,15 @@ class App:
                 if lock:
                     core.DEVICE_LOCK.release(lock)
                 self.events.put(('finished', error))
-        threading.Thread(target=worker, daemon=True).start()
+        try:
+            self.show_running()
+            threading.Thread(target=worker, daemon=True).start()
+        except BaseException:   # it never started: free the window and the device
+            self.busy = False
+            self.tabs.set_enabled(True)
+            if lock:
+                core.DEVICE_LOCK.release(lock)
+            raise
 
     def show_running(self, again=False):
         """The progress screen. again: drawn again after a light or dark switch, so keep the details open
@@ -1813,7 +1853,7 @@ class App:
         unticked ones, then Restart and check."""
         p = self.update_plan
         first = {}
-        for i, step in enumerate(s for s in self.plan if s != 'fpga_chromagic'):
+        for i, step in enumerate(self.plan):   # the temporary core is Game Boy's: its row comes first
             first.setdefault(STEP_ROW.get(step), i)
         items = [r for r in p.rows if r.key != 'backup']
         ticked = sorted((r for r in items if r.key in first), key=lambda r: first[r.key])
@@ -3034,6 +3074,10 @@ class App:
     def finished(self, error):
         self.busy = False
         self.tabs.set_enabled(True)
+        if self.operation in ('update', 'backup', 'uninstall', 'restore'):
+            # The Chromatic may have changed: the Update tab reads it again rather than show the old rows.
+            self.device = self.read_port = self.read_error = None
+            self.choice, self.reading = plan.Choice(), False
         if self.operation in CART_OPS:
             return self.cart_finished(error)
         stage = None
@@ -3165,6 +3209,10 @@ class App:
     def check_again(self):
         if self.busy:
             return
+        if not core.DEVICE_LOCK.try_take('recheck'):
+            held = DEVICE_BUSY.get(core.DEVICE_LOCK.owner(), 'Another job is using your Chromatic')
+            self.set_recheck_note('flag', held + '. Wait until it finishes, then press Check again.')
+            return
         self.busy = True
         self.set_recheck_note('mid', 'Asking the Chromatic. This can take up to a minute.')
         folder = self.folder
@@ -3174,8 +3222,15 @@ class App:
                 ok, found = core.recheck(folder)
             except (OSError, ValueError) as exc:
                 ok, found = False, str(exc)
+            finally:
+                core.DEVICE_LOCK.release('recheck')
             self.events.put(('recheck', (ok, found)))
-        threading.Thread(target=worker, daemon=True).start()
+        try:
+            threading.Thread(target=worker, daemon=True).start()
+        except BaseException:
+            self.busy = False
+            core.DEVICE_LOCK.release('recheck')
+            raise
 
     def rechecked(self, result):
         ok, found = result

@@ -22,6 +22,13 @@ class GbCore(unittest.TestCase):
     def test_other_digest_is_unknown(self):
         self.assertEqual(core.gb_core({core.SLOT_GB: 'a' * 64}, RUNNING), 'unknown')
 
+    def test_past_release_cores_keep_their_kind(self):
+        self.assertEqual(core.gb_core({core.SLOT_GB: '7c1c028b19ea2413b6e2ed0ec8d22bda76123f3fb919dbfe81ee314d59a872de'},
+                                      RUNNING), 'opt-in')   # 1.2.0 gb-gbc-next
+        self.assertEqual(core.gb_core({core.SLOT_GB: '957cc70290cc92db99d5b43713e51691d63aed2b5521a9dafa0b88c8dffedb4b'},
+                                      RUNNING), 'stock')    # 1.2.0 standard
+        self.assertFalse(set(core.PAST_GB_CORES) & {STOCK, NEXT})
+
     def test_not_a_halcyon_fpga_is_unknown(self):
         self.assertEqual(core.gb_core({core.SLOT_GB: NEXT}, {'fpga': '1.0'}), 'unknown')
 

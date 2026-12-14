@@ -7,6 +7,8 @@ import test_safety as ts
 
 GB, GG, NES, LYNX = ts.GB, ts.GG, ts.NES, ts.LYNX
 OLD_GB = 'a' * 64
+PAST_NEXT = '7c1c028b19ea2413b6e2ed0ec8d22bda76123f3fb919dbfe81ee314d59a872de'      # 1.2.0 gb-gbc-next
+PAST_STANDARD = '957cc70290cc92db99d5b43713e51691d63aed2b5521a9dafa0b88c8dffedb4b'  # 1.2.0 standard
 NEXT = 'b' * 64
 NEXT_NAME = core.OPTIONAL_IMAGES['fpga_gb_next'][0]
 CURRENT = {core.SLOT_GB: GB, core.SLOT_GG: GG, core.SLOT_NES: NES, core.SLOT_LYNX: LYNX}
@@ -150,6 +152,35 @@ class Locks(unittest.TestCase):
             with patch.object(core, 'gb_core', return_value=answer) as gb_core:
                 self.assertEqual(plan.installed_gb(device()), expected)
             gb_core.assert_called_once_with(CURRENT, core.TARGET)
+
+    def test_past_experimental_core_stays_experimental(self):
+        # Halcyon 1.2.0's gb-gbc-next: rebuilt as the current Experimental core, never put on Standard.
+        d = device(running=OLD_RELEASE, record={**CURRENT, core.SLOT_GB: PAST_NEXT})
+        with patch.object(core, 'bundled', return_value=True):
+            self.assertEqual(plan.installed_gb(d), 'experimental')
+            p = plan.make_plan(d)
+        self.assertEqual(p.gb_key, 'fpga_gb_next')
+        self.assertEqual((p.row('gb').ticked, p.row('gb').locked, p.row('gb').status), (True, False, 'rebuilt'))
+        self.assertIn('fpga_gb', p.steps)
+
+    def test_past_experimental_core_kept_when_not_bundled(self):
+        d = device(running=OLD_RELEASE, record={**CURRENT, core.SLOT_GB: PAST_NEXT})
+        with patch.object(core, 'bundled', return_value=False):
+            p = plan.make_plan(d)
+        self.assertEqual(p.gb_key, 'fpga_gb_next')
+        self.assertEqual((p.row('gb').ticked, p.row('gb').locked, p.row('gb').reason), (False, True, plan.KEPT))
+        self.assertFalse([s for s in p.steps if s.startswith('fpga_')])
+
+    def test_past_standard_core_reads_standard(self):
+        d = device(running=OLD_RELEASE, record={**CURRENT, core.SLOT_GB: PAST_STANDARD})
+        self.assertEqual(plan.installed_gb(d), 'standard')
+        p = plan.make_plan(d)
+        self.assertEqual((p.gb_key, p.row('gb').ticked, p.row('gb').status), ('fpga_gb', True, 'rebuilt'))
+
+    def test_unknown_core_defaults_to_standard(self):
+        d = device(running=OLD_RELEASE, record={**CURRENT, core.SLOT_GB: OLD_GB})
+        self.assertEqual(plan.installed_gb(d), 'unknown')
+        self.assertEqual(plan.make_plan(d).gb_key, 'fpga_gb')
 
     def test_choosing_standard_overrides_keep(self):
         with patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (NEXT_NAME, NEXT)}), \

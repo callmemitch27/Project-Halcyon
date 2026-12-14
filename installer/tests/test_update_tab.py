@@ -87,6 +87,9 @@ class UpdateTab(unittest.TestCase):
         self.assertTrue(a.row_widgets['gb'].locked and a.row_widgets['gb'].ticked)
         a.toggle('ggnes')
         self.assertFalse(a.row_widgets['ggnes'].ticked)
+        # The lock's tick was never the user's: Game Boy goes back to unticked and nothing is written.
+        self.assertFalse(a.row_widgets['gb'].ticked or a.row_widgets['gb'].locked)
+        self.assertEqual(a.current_plan().writes, [])
         a.set_gb('experimental')
         self.assertEqual(a.choice.gb, 'experimental')
 
@@ -110,6 +113,93 @@ class UpdateTab(unittest.TestCase):
         self.assertIn('lynx', a.choice.ticks)
         self.assertEqual(kwargs['expect'], OLD)
         self.assertEqual(kwargs['roots'], settings.known_roots())
+
+    def test_gb_core_shown_whenever_the_gb_row_is_ticked(self):
+        a = self.app
+        with patch.object(a, 'has_next', True):
+            self.show(OLD)
+            self.assertEqual(a.gb_switch.value, 'standard')
+        with patch.object(a, 'has_next', False):
+            self.show(OLD)
+            self.assertIsNone(a.gb_switch)
+            self.assertIn('Standard', a.gb_note.cget('text'))
+            self.show(UP_TO_DATE)   # not ticked, nothing bundled to switch to: no switch, no note
+            self.assertIsNone(a.gb_switch)
+            self.assertIsNone(a.gb_note)
+
+    def test_running_rows_follow_the_write_order(self):
+        a = self.show(OLD)
+        a.toggle('ggnes')   # needs the temporary core in slot 0 first, which is the Game Boy row's
+        a.update_plan = a.current_plan()
+        a.plan = list(a.update_plan.steps)
+        self.assertEqual(a.plan[2:4], ['mcu', 'fpga_chromagic'])
+        self.assertEqual([r.key for r in a.running_rows()], ['backup', 'mcu', 'gb', 'ggnes', 'lynx', 'confirm'])
+        a = self.show(STOCK)
+        a.update_plan = a.current_plan()
+        a.plan = list(a.update_plan.steps)
+        self.assertEqual([r.key for r in a.running_rows()], ['backup', 'mcu', 'ggnes', 'lynx', 'gb', 'confirm'])
+
+    def test_restore_preselects_this_units_backup(self):
+        a = self.show(OLD)
+        found = Path(settings.backups_root()) / 'Halcyon-backup-20261201-120000' / 'mcu-backup.bin'
+        works = []
+        with patch.object(core, 'restore_backup', return_value=found) as pick, \
+                patch.object(core, 'check_restore_backup', return_value=(b'', '0.13.4-art31')), \
+                patch.object(app, 'ask_open_filename') as picker, patch.object(app, 'messagebox') as box, \
+                patch.object(core, 'restore') as restore, \
+                patch.object(a, 'run', side_effect=lambda op, work, folder, **kw: works.append((op, work, kw))):
+            box.askyesnocancel.return_value = True
+            a.begin_restore()
+            picker.assert_not_called()
+            pick.assert_called_once_with(OLD.mac, settings.known_roots())
+            self.assertIn(str(found), box.askyesnocancel.call_args[0][1])
+            op, work, kw = works[0]
+            work()
+        self.assertEqual((op, kw), ('restore', {'lock': 'restore'}))
+        self.assertEqual(restore.call_args[0][0], found)
+
+    def test_restore_falls_back_to_the_file_picker(self):
+        a = self.show(None)
+        works = []
+        with patch.object(core, 'restore_backup', return_value=None), \
+                patch.object(core, 'check_restore_backup', return_value=(b'', '0.13.4-art31')), \
+                patch.object(app, 'ask_open_filename', return_value='C:/b/mcu-backup.bin') as picker, \
+                patch.object(app, 'messagebox') as box, \
+                patch.object(a, 'run', side_effect=lambda op, work, folder, **kw: works.append(op)):
+            box.askyesno.return_value = True
+            a.begin_restore()
+        picker.assert_called_once()
+        self.assertEqual(works, ['restore'])
+
+    def test_a_run_that_fails_to_start_frees_the_device(self):
+        a = self.show(OLD)
+        with patch.object(app.threading, 'Thread', side_effect=RuntimeError('no threads')):
+            with self.assertRaises(RuntimeError):
+                a.begin_update()
+        self.assertFalse(a.busy)
+        self.assertTrue(a.tabs.enabled)
+        self.assertIsNone(core.DEVICE_LOCK.owner())
+
+    def test_check_again_takes_the_device(self):
+        a = self.show(OLD)
+        a.result, a.folder = {'note': None}, None
+        a.recheck_note = tkinter.Label(a.screen)
+        core.DEVICE_LOCK.try_take('inspect')
+        with patch.object(core, 'recheck') as recheck:
+            a.check_again()
+        recheck.assert_not_called()
+        self.assertFalse(a.busy)
+        core.DEVICE_LOCK.release('inspect')
+        done = threading.Event()
+        with patch.object(core, 'recheck', side_effect=lambda folder: (done.set(), (False, None))[1]):
+            a.check_again()
+            done.wait(5)
+        for _ in range(50):
+            if core.DEVICE_LOCK.owner() is None:
+                break
+            time.sleep(0.02)
+        self.assertIsNone(core.DEVICE_LOCK.owner())
+        a.poll_events()
 
     def test_update_refuses_while_the_device_is_busy(self):
         a = self.show(OLD)
@@ -169,6 +259,9 @@ class UpdateTab(unittest.TestCase):
         statuses = {k: w.row.status for k, w in a.row_widgets.items()}
         self.assertEqual(statuses['mcu'], 'written, verified')
         self.assertEqual(statuses['ggnes'], 'skipped')
+        # The Chromatic changed: the Update tab reads it again instead of showing the rows from before the run.
+        self.assertIsNone(a.device)
+        self.assertIsNone(a.read_port)
 
     def test_first_run_needs_consent_once(self):
         settings.save({})
