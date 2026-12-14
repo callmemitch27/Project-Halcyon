@@ -1,7 +1,10 @@
 #pragma once
-/* Wireless link cable (docs/link-cable.md): the Game Boy link port over Wi-Fi
- * between two units, speaking Shiny Relay's CWL2 packets on the LAN. Built
- * only with CONFIG_CHROMAGIC_WIFI_FILES (wifi_link.c). */
+/* Wireless link cable (docs/link-cable.md): the Game Boy link port between
+ * Chromatics. Two players speak Shiny Relay's CWL2; four players run the
+ * four-player adapter (components/cwl/dmg07.c). Either goes over the saved
+ * Wi-Fi network or direct (ESP-NOW, no router), as Settings > Wi-Fi & USB
+ * chooses (components/osd/system/link_mode.c). Built only with
+ * CONFIG_CHROMAGIC_WIFI_FILES (wifi_link.c). */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

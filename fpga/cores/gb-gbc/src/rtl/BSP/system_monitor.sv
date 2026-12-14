@@ -51,6 +51,8 @@ module system_monitor(
     output  reg         LED_Yellow,
     output  reg         LED_White,
     output  reg [15:0]  system_control,
+    output  reg         color_temp_night, // colour temperature style (UART 0x15, byte 0 bit 0): 1 night, 0 classic
+    output  reg         turbo_request,   // fast forward (UART 0x14, byte 0 bit 0)
     output  reg [31:0]  debug_system,
     output  reg [63:0]  paletteBGIn,
     output  reg [63:0]  paletteOBJ0In,
@@ -266,6 +268,8 @@ module system_monitor(
     begin
         if(reset) begin
             system_control <= 16'd0;
+            color_temp_night <= 1'b0;
+            turbo_request  <= 1'b0;
             MCU_buttons    <= 9'd0;
             request_gpd   <= 1'b0;
         end else begin
@@ -308,6 +312,12 @@ module system_monitor(
                 end
                 if(rx_address == 7'd4) begin
                     system_control  <=  rx_data[15:0];
+                end
+                if(rx_address == 7'h15 && rx_length == 1) begin
+                    color_temp_night <= rx_data[0];
+                end
+                if(rx_address == 7'h14 && rx_length == 1) begin
+                    turbo_request   <=  rx_data[0];
                 end
                 if(rx_address == 7'd2) begin
                     request_buttons <= 1'b1;

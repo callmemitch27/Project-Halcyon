@@ -1,11 +1,15 @@
-# Magic Trick three-system firmware: needs the Wi-Fi partition table (app at 0x260000).
+# Project Halcyon (Magic Trick three-system layout): needs the Wi-Fi partition table (app at 0x260000).
+# Version scheme: halcyon-MAJOR.MINOR.PATCH. Bump all three lines together.
 CONFIG_CHROMAGIC_WIFI_FILES=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.wifi.csv"
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
-CONFIG_APP_PROJECT_VER="1.0.0-beta.17"
-CONFIG_CHROMATIC_FW_VER_STR="Magic Trick 1.0 beta"
-CONFIG_CHROMATIC_FW_ID_STR="Magic Trick 1.0 beta (ChroMagic)"
+CONFIG_APP_PROJECT_VER="halcyon-1.2.0"
+CONFIG_CHROMATIC_FW_VER_STR="Halcyon 1.2.0"
+# Must contain "ChroMagic" and stay within 32 characters for ChroMagician. The installer expects
+# "Halcyon " + the version above without "halcyon-" + " (ChroMagic)", e.g. for halcyon-1.2.0-test.1:
+# "Halcyon 1.2.0-test.1 (ChroMagic)" (installer/core.py TARGET).
+CONFIG_CHROMATIC_FW_ID_STR="Halcyon 1.2.0 (ChroMagic)"
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=2
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=8
 CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=8
@@ -30,3 +34,5 @@ CONFIG_LWIP_TCP_SND_BUF_DEFAULT=2880
 # Closed connections leave TIME_WAIT after 2*MSL. The file server closes every
 # connection; at 60 s MSL those records ate the heap during long transfers.
 CONFIG_LWIP_TCP_MSL=2000
+# Wi-Fi Files is IPv4 only. IPv6 cost about 1 KB of static RAM all the time, Wi-Fi on or off.
+CONFIG_LWIP_IPV6=n

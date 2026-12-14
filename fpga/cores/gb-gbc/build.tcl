@@ -48,7 +48,9 @@ add_file -type verilog "../../esp32t/src/rtl/USB/USBUVCUART/sync_fifo/sync_tx_pk
 
 add_file -type verilog "../../esp32t/src/gowin_pll_preevt/gowin_pll.v"
 add_file -type verilog "src/top.v"
-set_option -place_option 3
+# Placement 1: with the night colour temperature style (#8) option 1 meets timing
+# (pclk 33.78 MHz against 33.55); options 2, 3 and 4 leave nets unrouted.
+set_option -place_option 1
 set_option -opt_goal area
 set_option -enable_dsrm 1
 set_option -map_option 2

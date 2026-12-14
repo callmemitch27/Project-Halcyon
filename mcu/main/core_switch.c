@@ -28,8 +28,9 @@ bool CoreSwitch_IsTarget(bool GameGear) { return CoreSwitch_IsCore(GameGear ? kC
 CoreSystem_t CoreSwitch_SystemForPath(const char *Path)
 {
     const char *Extension = Path ? strrchr(Path, '.') : NULL;
-    /* Master System games run on the Game Gear core in SMS mode. */
-    if (Extension && (!strcasecmp(Extension, ".gg") || !strcasecmp(Extension, ".sms"))) return kCoreSystem_GG;
+    /* Master System and SG-1000 games run on the Game Gear core in SMS mode. */
+    if (Extension && (!strcasecmp(Extension, ".gg") || !strcasecmp(Extension, ".sms") ||
+                      !strcasecmp(Extension, ".sg"))) return kCoreSystem_GG;
     if (Extension && (!strcasecmp(Extension, ".lnx") || !strcasecmp(Extension, ".lyx") ||
                       !strcasecmp(Extension, ".o"))) return kCoreSystem_Lynx;
     if (Extension && !strcasecmp(Extension, ".nes")) return kCoreSystem_NES;

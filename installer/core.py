@@ -1,20 +1,26 @@
-"""Magic Trick installer: three-system firmware install, upgrade and uninstall with backup gates."""
+"""Project Halcyon installer (built on Magic Trick's): three-system firmware install, upgrade and uninstall with backup gates."""
 import hashlib, json, os, re, struct, subprocess, sys, threading, time
 from pathlib import Path
 import fpga
 
-RELEASE = '1.0.0-beta.17'          # firmware this installer installs
-INSTALLER_VERSION = '1.0.0-beta.28'
+RELEASE = 'halcyon-1.2.0'          # MCU firmware this installer installs
+INSTALLER_VERSION = '1.2.0'
 FIRMWARE_DIR = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'firmware'
 IMAGES = {
-    'mcu': ('magic-trick-1.0.0-beta.17-mcu.bin', '1a4e34a63cce52d60af25e4a18fe7cf71267a76a23b6f0e4538b83558ba43ef8'),
+    'mcu': ('halcyon-1.2.0-mcu.bin', '6d1f0eaf04c9f7d516dec952cb69b4c8a9f5ba759d520e4f4a70c1bc6bf661b0'),
     'table_three_systems': ('partition-table-three-systems.bin', '20e934b5a603f40f0851baf5e5037dd36f9f1c4c2f413f6ca47757de986203a6'),
     'table_stock': ('partition-table-stock.bin', '7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820'),
-    'fpga_gb': ('magic-trick-gb-gbc.fs', '65f12f8006faca7d3db691e0f8219c0060089308e910d20616a6a6a36a5d2503'),
-    'fpga_gg': ('magic-trick-game-gear.fs', '90b14ff592ecd62a9b22463ad2f5395d62fe82b230223a7e449b656ab42e9bcb'),
-    'fpga_nes': ('magic-trick-nes.fs', 'b7cafbfb72855cf94b85f5e34d81f045f5ea8a30aca91f5fe4f190be0532c1fe'),
-    'fpga_lynx': ('magic-trick-lynx.fs', '9dc68edd11b90f21625764439e84c81f8eee1f69485b16faabbaf0b3653d9518'),
+    'fpga_gb': ('magic-trick-gb-gbc.fs', '957cc70290cc92db99d5b43713e51691d63aed2b5521a9dafa0b88c8dffedb4b'),
+    'fpga_gg': ('magic-trick-game-gear.fs', '608db6c515631d5f726310950e48426b85bcdbc3c9aa7e34689969f26c85e756'),
+    'fpga_nes': ('magic-trick-nes.fs', '51bf5d264c447e87f6f5e855c471e2537e0fbb7618fccce7c4b776f0437d1146'),
+    'fpga_lynx': ('magic-trick-lynx.fs', '94aa4d47b82825f4f3328c3d529fe8e41e1dcf7658765ea40e1f36f2313aaf71'),
     'fpga_chromagic': ('chromagic-1.0.1-fpga.fs', '79791d915060a9898c9be6adc7ab22f298cbea9619c6bb765b8667db62c337a2'),
+}
+# Images the installer can use only when the download bundles them. 'fpga_gb_next' is the opt-in
+# Halcyon GB/GBC core (fpga/cores/gb-gbc-next), written to slot 0 in place of 'fpga_gb'. A digest
+# of None means no Gowin build of it is bundled, and it is never offered.
+OPTIONAL_IMAGES = {
+    'fpga_gb_next': ('halcyon-gb-gbc-next.fs', '7c1c028b19ea2413b6e2ed0ec8d22bda76123f3fb919dbfe81ee314d59a872de'),
 }
 TABLE_OFFSET = 0x8000
 STOCK_APP = (0x10000, 0x100000)
@@ -44,28 +50,56 @@ def emit(kind, **data):
             pass
 
 
-TARGET = {'mcu': 'v' + RELEASE, 'fpga': '50.1', 'chromatic': 'Magic Trick 1.0 beta (ChroMagic)'}
+# The 'chromatic' value the firmware reports (CONFIG_CHROMATIC_FW_ID_STR) follows RELEASE, so a
+# test or feature release never needs this line edited: halcyon-1.2.0-test.1 reports
+# 'Halcyon 1.2.0-test.1 (ChroMagic)'. ChroMagician needs 'ChroMagic' in it and at most 32 characters.
+TARGET = {'mcu': 'v' + RELEASE, 'fpga': '50.1',
+          'chromatic': 'Halcyon ' + RELEASE.removeprefix('halcyon-') + ' (ChroMagic)'}
+assert len(TARGET['chromatic']) <= 32, TARGET['chromatic']
 # A JTAG reset boots the slot the running core points to next, so after installation
 # any core may be running (50.1 GB, 50.2 GG, 50.3 Lynx, 50.4 NES); a real power-on always starts the Game Boy core.
 INSTALLED = dict(TARGET, fpga=('50.1', '50.2', '50.3', '50.4'))
 
 # Applications this installer recognises in a backup. Anything else is refused.
-KNOWN_APP = re.compile(r'0\.13\.[0-8](?:-art\d+(?:-wifi\d+)?)?|three-systems-mb\d+|1\.0\.0-beta(?:\.\d+)?')
+KNOWN_APP = re.compile(r'0\.13\.[0-8](?:-art\d+(?:-wifi\d+)?)?|three-systems-mb\d+|1\.0\.0-beta(?:\.\d+)?|'
+                       r'halcyon-\d+\.\d+\.\d+(?:-[0-9a-z.]+)?')   # Project Halcyon builds
 KNOWN_RUNNING_MCU = re.compile(r'v(?:' + KNOWN_APP.pattern + r')')
 KNOWN_RUNNING_FPGA = re.compile(r'18\.\d+|50\.[1234]')
 
 
 def image(key):
     """Return the path of a bundled image after checking its SHA-256."""
-    name, digest = IMAGES[key]
+    name, digest = IMAGES[key] if key in IMAGES else OPTIONAL_IMAGES[key]
     path = FIRMWARE_DIR / name
-    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+    if digest is None or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
         raise ValueError(f'Bundled firmware {name} is missing or damaged. Extract the complete download. Nothing was written.')
     return path
 
 
 def check_images(keys=None):
     return {k: image(k) for k in (keys or IMAGES)}
+
+
+def bundled(key):
+    """True if an optional image is in this download and intact."""
+    try:
+        image(key)
+        return True
+    except ValueError:
+        return False
+
+
+def gb_core_key(gb_next=False):
+    """The image written to the Game Boy slot (0): the stock core, or the opt-in next core."""
+    if not gb_next:
+        return 'fpga_gb'
+    if not bundled('fpga_gb_next'):
+        raise ValueError('This download has no experimental GB/GBC core. Nothing was written.')
+    return 'fpga_gb_next'
+
+
+def digest(key):
+    return (IMAGES[key] if key in IMAGES else OPTIONAL_IMAGES[key])[1]
 
 
 def is_chromatic(vid, pid):
@@ -217,7 +251,11 @@ def core_record(slots):
 
 def parse_core_record(flash):
     """Read the record from a full MCU flash image. Anything unexpected reads as 'nothing known'."""
-    sector = flash[CORE_RECORD_OFFSET:CORE_RECORD_OFFSET + CORE_RECORD_SIZE]
+    return parse_core_sector(flash[CORE_RECORD_OFFSET:CORE_RECORD_OFFSET + CORE_RECORD_SIZE])
+
+
+def parse_core_sector(sector):
+    """Read the record from its own flash sector (see parse_core_record)."""
     if not sector.startswith(CORE_RECORD_MAGIC):
         return {}
     size = int.from_bytes(sector[8:10], 'little')
@@ -234,7 +272,32 @@ def parse_core_record(flash):
             if re.fullmatch(r'0x[0-9a-f]{6}', k) and isinstance(v, str) and re.fullmatch(r'[0-9a-f]{64}', v)}
 
 
-def fpga_plan(layout, running, record):
+def gb_core(record, running=None):
+    """Which Game Boy / Game Boy Color core slot 0 holds, from the core record: 'stock', 'opt-in'
+    or 'unknown'. Both report FPGA 50.1 (the minor number is the slot, which core switching relies
+    on), so the record is the only way to tell. A core written by another tool reads as 'unknown'
+    only if that tool also cleared the record; the installer's own writes always update it."""
+    if running is not None and not running.get('fpga', '').startswith('50.'):
+        return 'unknown'
+    written = record.get(SLOT_GB)
+    if written == IMAGES['fpga_gb'][1]:
+        return 'stock'
+    if written is not None and written == OPTIONAL_IMAGES['fpga_gb_next'][1]:
+        return 'opt-in'
+    return 'unknown'
+
+
+def read_installed_cores(port, folder, log=print):
+    """Read only the core record sector (4 KiB) and return {'gb': gb_core(...), 'record': {...}}.
+    Nothing is written. The read briefly resets the MCU, as the backup does."""
+    path = Path(folder) / 'core-record.bin'
+    running = version(port)
+    read_flash(port, CORE_RECORD_OFFSET, CORE_RECORD_SIZE, path, log)
+    record = parse_core_sector(path.read_bytes())
+    return {'gb': gb_core(record, running), 'record': record}
+
+
+def fpga_plan(layout, running, record, gb_key='fpga_gb'):
     """Which FPGA writes an install needs:
     (write ChroMagic first, write Game Gear, write NES, write Lynx, write Game Boy)."""
     multiboot_in_slot0 = layout == 'three-systems' or (running is not None and running.get('fpga', '').startswith('50.'))
@@ -242,7 +305,7 @@ def fpga_plan(layout, running, record):
     gg_current = trusted and record.get(SLOT_GG) == IMAGES['fpga_gg'][1]
     lynx_current = trusted and record.get(SLOT_LYNX) == IMAGES['fpga_lynx'][1]
     nes_current = trusted and record.get(SLOT_NES) == IMAGES['fpga_nes'][1]
-    gb_current = trusted and record.get(SLOT_GB) == IMAGES['fpga_gb'][1]
+    gb_current = trusted and record.get(SLOT_GB) == digest(gb_key)
     write_gg = not gg_current
     write_lynx = not lynx_current
     write_nes = not nes_current
@@ -621,10 +684,13 @@ def confirm(expected, log, sleep, window=CONFIRM_WINDOW):
     raise NoVersionAnswer(message) if after is None else ValueError(message)
 
 
-def install(port, backup_dir, log, sleep=time.sleep):
-    """Install or upgrade Magic Trick 1.0 beta (MCU, both FPGA cores, partition table)."""
-    files, running = preconditions(port, log, ['mcu', 'table_three_systems', 'fpga_gb', 'fpga_gg', 'fpga_nes',
+def install(port, backup_dir, log, sleep=time.sleep, gb_next=False):
+    """Install or upgrade Project Halcyon (MCU, both FPGA cores, partition table).
+    gb_next writes the opt-in next GB/GBC core to slot 0 instead of the stock one (bundled builds only)."""
+    gb_key = gb_core_key(gb_next)
+    files, running = preconditions(port, log, ['mcu', 'table_three_systems', gb_key, 'fpga_gg', 'fpga_nes',
                                                'fpga_lynx', 'fpga_chromagic'])
+    files['fpga_gb'] = files[gb_key]   # the window's progress step stays 'fpga_gb' for either core
     s = Session(port, backup_dir, log, 'install', sleep)
     data, layout, app = s.backup()
     port = s.port   # can change if the backup had to restart the FPGA
@@ -632,9 +698,9 @@ def install(port, backup_dir, log, sleep=time.sleep):
     # slot 1 is partly erased the engine keeps reading it and blocks further flash access,
     # so slot 1 must only be written while a non-multiboot image is in slot 0 (fpga_plan).
     record = parse_core_record(data) if layout == 'three-systems' else {}
-    temporary, write_gg, write_nes, write_lynx, write_gb = fpga_plan(layout, running, record)
+    temporary, write_gg, write_nes, write_lynx, write_gb = fpga_plan(layout, running, record, gb_key)
     s.checkpoint('fpga_planned', core_record=record, write_chromagic=temporary, write_gg=write_gg, write_nes=write_nes,
-                 write_lynx=write_lynx, write_gb=write_gb)
+                 write_lynx=write_lynx, write_gb=write_gb, gb_core=gb_key)
     emit('plan', steps=['check', 'backup', 'mcu'] + (['fpga_chromagic'] if temporary else []) +
          (['fpga_gg'] if write_gg else []) + (['fpga_nes'] if write_nes else []) +
          (['fpga_lynx'] if write_lynx else []) +
@@ -645,19 +711,20 @@ def install(port, backup_dir, log, sleep=time.sleep):
     #    the old table still boots the old app, so nothing changes yet.
     emit('step', key='mcu')
     s.checkpoint('mcu_write_started')
-    log('Writing the Magic Trick MCU application.')
+    log('Writing the Project Halcyon MCU application.')
     write_and_verify(port, THREE_SYSTEMS_APP[0], files['mcu'], log)
     s.checkpoint('mcu_verified')
 
+    gb_label = 'Game Boy / Game Boy Color' + (' (experimental)' if gb_next else '')
     # 2. FPGA: Game Gear and Lynx slots first (never booted at power-on), Game Boy slot 0 last.
     steps = ([('fpga_chromagic', SLOT_GB, 'temporary ChroMagic')] if temporary else []) + \
             ([('fpga_gg', SLOT_GG, 'Game Gear')] if write_gg else []) + \
             ([('fpga_nes', SLOT_NES, 'NES')] if write_nes else []) + \
             ([('fpga_lynx', SLOT_LYNX, 'Atari Lynx')] if write_lynx else []) + \
-            ([('fpga_gb', SLOT_GB, 'Game Boy / Game Boy Color')] if write_gb else [])
+            ([('fpga_gb', SLOT_GB, gb_label)] if write_gb else [])
     for slot, label, writing in ((SLOT_GG, 'Game Gear', write_gg), (SLOT_NES, 'NES', write_nes),
                                  (SLOT_LYNX, 'Atari Lynx', write_lynx),
-                                 (SLOT_GB, 'Game Boy / Game Boy Color', write_gb)):
+                                 (SLOT_GB, gb_label, write_gb)):
         if not writing:
             log(f'The {label} FPGA core on your Chromatic is already this version. Skipping it.')
     keep = {slot: digest for slot, digest in record.items()
@@ -681,7 +748,7 @@ def install(port, backup_dir, log, sleep=time.sleep):
 
     if steps:
         port = reconnect_after_fpga(log, sleep)
-        port = write_record(port, s.folder, {SLOT_GB: IMAGES['fpga_gb'][1], SLOT_GG: IMAGES['fpga_gg'][1],
+        port = write_record(port, s.folder, {SLOT_GB: digest(gb_key), SLOT_GG: IMAGES['fpga_gg'][1],
                                       SLOT_NES: IMAGES['fpga_nes'][1], SLOT_LYNX: IMAGES['fpga_lynx'][1]}, log)
         s.checkpoint('core_record_written')
     # 3. Partition table last: this switches the MCU to the new application.
@@ -702,7 +769,7 @@ def install(port, backup_dir, log, sleep=time.sleep):
             'wait for its menu, then press CHECK AGAIN (or check Status). Backup: ' + str(s.folder))
         return
     s.checkpoint('complete')
-    log('Magic Trick ' + RELEASE + ' is installed. Turn the Chromatic off and on once. Backup: ' + str(s.folder))
+    log('Project Halcyon ' + RELEASE.removeprefix('halcyon-') + ' is installed. Turn the Chromatic off and on once. Backup: ' + str(s.folder))
 
 
 def uninstall(port, backup_dir, log, sleep=time.sleep):
@@ -713,9 +780,9 @@ def uninstall(port, backup_dir, log, sleep=time.sleep):
     port = s.port   # can change if the backup had to restart the FPGA
     if layout != 'three-systems':
         s.checkpoint('nothing_to_uninstall')
-        raise ValueError('Magic Trick 1.0 is not installed (standard layout found). Nothing was written.')
+        raise ValueError('Project Halcyon is not installed (standard layout found). Nothing was written.')
     previous = app_info(data, STOCK_APP[0])
-    if not known_app(previous) or previous[1].startswith(('three-systems', '1.0.0')):
+    if not known_app(previous) or previous[1].startswith(('three-systems', '1.0.0', 'halcyon-')):
         s.checkpoint('no_previous_app')
         raise ValueError('No earlier application was found at 0x10000 to restore. Nothing was written. '
                          'Open a GitHub issue with installation.json.')
@@ -771,7 +838,7 @@ def check_restore_backup(path):
     data = path.read_bytes()
     layout, app = validate_backup(data)
     if layout != 'stock':
-        raise ValueError('This backup was made while Magic Trick 1.0 was installed. Choose the mcu-backup.bin '
+        raise ValueError('This backup was made while Project Halcyon or Magic Trick was installed. Choose the mcu-backup.bin '
                          'from your first install (its backup.json says "layout": "stock"). Nothing was written.')
     meta = path.with_name('backup.json')
     if meta.is_file():

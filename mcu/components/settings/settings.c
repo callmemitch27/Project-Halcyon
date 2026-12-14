@@ -26,6 +26,8 @@ static const char* NVS_KeyStr[kNumSettingKeys] = {
     [kSettingKey_LynxStretch]      = "lynx-stretch",
     [kSettingKey_StartUp]          = "startup",
     [kSettingKey_GameList]         = "game-list",
+    [kSettingKey_MenuTheme]        = "menu-theme",
+    [kSettingKey_LinkMode]         = "link-mode",
 };
 
 const SettingValue_t DefaultSettings[kNumSettingKeys] = {
@@ -86,6 +88,14 @@ const SettingValue_t DefaultSettings[kNumSettingKeys] = {
         .U8 = 0,
     },
     [kSettingKey_GameList] = {  /* 0 = covers, 1 = list only */
+        .eType = kSettingDataType_U8,
+        .U8 = 0,
+    },
+    [kSettingKey_MenuTheme] = { /* MenuTheme_t */
+        .eType = kSettingDataType_U8,
+        .U8 = 0,
+    },
+    [kSettingKey_LinkMode] = {  /* link_mode.h: players (bits 0-1), by (bit 2); 0 = 2 players, direct */
         .eType = kSettingDataType_U8,
         .U8 = 0,
     },

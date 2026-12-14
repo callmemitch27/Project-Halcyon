@@ -342,6 +342,7 @@ module top #(parameter ISSIMU=0)
 
     wire [31:0] debug_system;
     wire [15:0] system_control;
+    wire        color_temp_night;   // colour temperature style, from system_monitor
     wire [17:0] LCD_DB_UVC;
     wire menuDisabled;
     wire slideOutActive;
@@ -367,7 +368,40 @@ module top #(parameter ISSIMU=0)
         .core_frame_valid(core_frame_valid_h)
     );
 
-    wire gbc_mode;   // GBC game running (color temperature applies)
+    // Fast forward (UART 0x14): the core runs at 2x and the panel keeps its
+    // rate, showing every other frame from the PSRAM frame buffer. See
+    // src/rtl/BSP/ff_video_retimer.v. Outside fast forward the ff_* display
+    // and write signals equal display_gb_lcd_*.
+    wire turbo_request_g;
+    wire turbo_allowed_h, turbo_abort_h, turbo_speedup_h, turbo_active_h, turbo_display_h;
+    wire ff_dsp_clkena, ff_dsp_vsync, ff_dsp_on, ff_wr_clkena, ff_wr_vsync;
+    wire [1:0] ff_dsp_mode, ff_wr_mode;
+    wire [14:0] ff_dsp_data, ff_wr_data;
+    ff_video_retimer u_ff_video_retimer(
+        .hclk(hClk),
+        .reset(~lock_o),
+        .turbo_allowed(turbo_allowed_h),
+        .abort(turbo_abort_h),
+        .in_clkena(display_gb_lcd_clkena),
+        .in_mode(display_gb_lcd_mode),
+        .in_vsync(display_gb_lcd_vsync),
+        .in_on(display_gb_lcd_on),
+        .in_data(display_gb_lcd_data),
+        .speedup(turbo_speedup_h),
+        .turbo_active(turbo_active_h),
+        .turbo_display(turbo_display_h),
+        .wr_clkena(ff_wr_clkena),
+        .wr_mode(ff_wr_mode),
+        .wr_vsync(ff_wr_vsync),
+        .wr_data(ff_wr_data),
+        .dsp_clkena(ff_dsp_clkena),
+        .dsp_mode(ff_dsp_mode),
+        .dsp_vsync(ff_dsp_vsync),
+        .dsp_on(ff_dsp_on),
+        .dsp_data(ff_dsp_data)
+    );
+
+    wire gbc_mode;   // GBC game running (reported to the MCU)
     vid_system_top #(ISSIMU)
     u_vid_system_top(
         .appear_off(appear_off),
@@ -399,7 +433,14 @@ module top #(parameter ISSIMU=0)
         .colorCorrectionEnableUVC(system_control[3]),
         // system_control[10:8]: color temperature level (0 neutral .. 5).
         .colorTempLevel(system_control[10:8]),
-        .colorTempApply(gbc_mode), // Game Boy Color games only, as in ModRetro's firmware
+        // Every game, Game Boy (DMG) games too: ported from Shiny Relay FPGA 18.33
+        // (GPL-3.0, esp32t/src/rtl/EMU/CORE/video.v, "warm whites"), which dropped
+        // the stage's GBC-only enable. A DMG game's colours (built-in palettes,
+        // custom .pal palettes, the boot ROM's colorization) all reach the stage as
+        // RGB555, so one stage covers them. NEUTRAL (0) leaves every pixel as is,
+        // and the maintenance picture is black, which the stage never moves.
+        .colorTempApply(1'b1),
+        .colorTempNight(color_temp_night),
         .voltageLow(low_battery),
         .lowBattDispMode(system_control[14:13]),
         .showTimer(1'b0), // system_control[10:8] is the color temperature level
@@ -423,11 +464,16 @@ module top #(parameter ISSIMU=0)
         .hWrBurstQ2(hWrBurstQ2),
 
         .LCD_INIT_DONE(LCD_INIT_DONE),
-        .gb_lcd_clkena(display_gb_lcd_clkena),
-        .gb_lcd_mode(display_gb_lcd_mode),
-        .gb_lcd_on(display_gb_lcd_on),
-        .gb_lcd_vsync(display_gb_lcd_vsync),
-        .gb_lcd_data_in(display_gb_lcd_data)
+        .gb_lcd_clkena(ff_dsp_clkena),
+        .gb_lcd_mode(ff_dsp_mode),
+        .gb_lcd_on(ff_dsp_on),
+        .gb_lcd_vsync(ff_dsp_vsync),
+        .gb_lcd_data_in(ff_dsp_data),
+        .gb_wr_clkena(ff_wr_clkena),
+        .gb_wr_data_in(ff_wr_data),
+        .gb_wr_mode1(ff_wr_mode[1]),
+        .gb_wr_vsync(ff_wr_vsync),
+        .turbo_display(turbo_display_h)
     );
 
     wire [15:0] left, right;
@@ -559,10 +605,12 @@ module top #(parameter ISSIMU=0)
         .hGBWrite(hGBWrite),
         .hGBData(hGBData),
 
-        // mm_burst_read_to_stream
-        .hValid(display_gb_lcd_clkena),
-        .hHsync(display_gb_lcd_mode[1]),
-        .hVsync(display_gb_lcd_vsync),
+        // mm_burst_read_to_stream (display timing) and the frame writer's VSYNC
+        .hValid(ff_dsp_clkena),
+        .hHsync(ff_dsp_mode[1]),
+        .hVsync(ff_dsp_vsync),
+        .hGBVsync(ff_wr_vsync),
+        .hTurbo(turbo_display_h),
         .hWrBurstQ(hWrBurstQ),
         .hWrBurstQ2(hWrBurstQ2),
 
@@ -1263,6 +1311,10 @@ module top #(parameter ISSIMU=0)
         .virtual_quiesce_h(virtual_quiesce_h),
         .virtual_quiesced_h(virtual_quiesced_h),
         .virtual_core_reset_h(virtual_core_reset_h),
+        .turbo_request_g(turbo_request_g),
+        .turbo_allowed_h(turbo_allowed_h),
+        .turbo_abort_h(turbo_abort_h),
+        .turbo_speedup_h(turbo_speedup_h),
 
         .customPaletteEna(paletteBGIn[63]),
         .paletteOff(system_control[12]),
@@ -1562,6 +1614,7 @@ module top #(parameter ISSIMU=0)
         .reload_n(GW_BACKGROUND_RECONFIG_N), .reload_hold(core_reload_hold_g),
         .clk(gClk),
         .reset(~lock_o),
+        .turbo_request(turbo_request_g),
         .BTN_A(BTN_A_filtered),
         .BTN_B(BTN_B_filtered),
         .BTN_DPAD_DOWN(BTN_DPAD_DOWN_filtered),
@@ -1596,6 +1649,7 @@ module top #(parameter ISSIMU=0)
         .LED_Yellow(LED_Yellow),
         .LED_White(LED_White),
         .system_control(system_control),
+        .color_temp_night(color_temp_night),
         .paletteBGIn(paletteBGIn),
         .paletteOBJ0In(paletteOBJ0In),
         .paletteOBJ1In(paletteOBJ1In),

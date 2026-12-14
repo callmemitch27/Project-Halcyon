@@ -66,6 +66,31 @@ static bool MagicTrickHeader(const uint8_t *Block)
  * instead of under the intro (BootResume_ReleaseCartridge). The engine's own
  * ~10 s idle watchdog releases it if the MCU never does. */
 static bool HeldForIntro;
+static bool PlaysCartridge;
+/* The cartridge's header title, for the menu ("Play cartridge"). */
+static char CartTitle[17];
+/* Start-up Home opened the menu over the cartridge: until that menu closes, the
+ * cartridge only runs under it and has not been played (BootResume_CartridgeWaiting). */
+static enum { kCartWaitNo, kCartWaitArmed, kCartWaitOpen } CartWait;
+static unsigned CartWaitOpening;
+
+/* Header bytes 0x134-0x143 (0x134-0x142 on a Game Boy Color cart), printable
+ * ASCII up to the first zero, in title case ("TETRIS" -> "Tetris"). */
+static void ReadCartTitle(const uint8_t *Block)
+{
+    const unsigned Length = (Block[0x143] & 0x80) ? 15 : 16;
+    unsigned N = 0;
+    bool WordStart = true;
+    for (unsigned I = 0; I < Length && Block[0x134 + I]; ++I) {
+        char C = (char)Block[0x134 + I];
+        if (C < 0x20 || C > 0x7e) break;
+        if (C >= 'A' && C <= 'Z' && !WordStart) C = (char)(C - 'A' + 'a');
+        WordStart = !((C >= 'A' && C <= 'Z') || (C >= 'a' && C <= 'z') || (C >= '0' && C <= '9') || C == '\'');
+        CartTitle[N++] = C;
+    }
+    while (N && CartTitle[N - 1] == ' ') --N;
+    CartTitle[N] = '\0';
+}
 
 static esp_err_t CheckPhysicalHeader(bool *Present, bool *pMagicTrick, bool HoldCartridge)
 {
@@ -94,6 +119,7 @@ static esp_err_t CheckPhysicalHeader(bool *Present, bool *pMagicTrick, bool Hold
             else *Present = false;
         }
     }
+    if (Result == ESP_OK && *Present) ReadCartTitle(Block);
     /* Release the physical bus even if an enter/read reply timed out. No mapper,
      * RAM, or flash writes are performed by this probe. A plain cartridge that
      * read cleanly may stay held for the intro. */
@@ -138,6 +164,7 @@ BootResumeCartridge_t BootResume_CheckCartridge(void)
     if (Interrupted()) return Cartridge;
     PwrMgr_InhibitSleep();
     Cartridge.Result = CartridgePresent(&Cartridge.Present, &Cartridge.MagicTrick, true);
+    PlaysCartridge = Cartridge.Result == ESP_OK && Cartridge.Present && !Cartridge.MagicTrick;
     PwrMgr_AllowSleep();
     return Cartridge;
 }
@@ -154,6 +181,34 @@ void BootResume_ReleaseCartridge(void)
 }
 
 bool BootResume_CartridgeHeld(void) { return HeldForIntro; }
+
+bool BootResume_CartridgePlaying(void)
+{
+    if (VirtualCart_IsActive() || VirtualCart_IsBusy()) PlaysCartridge = false;
+    return PlaysCartridge;
+}
+
+void BootResume_GameStarted(void) { PlaysCartridge = false; }
+
+bool BootResume_CartridgeTitle(char *Title, size_t Size)
+{
+    if (!Title || !Size) return false;
+    snprintf(Title, Size, "%s", CartTitle);
+    return Title[0] != '\0';
+}
+
+bool BootResume_CartridgeWaiting(void)
+{
+    if (CartWait == kCartWaitNo) return false;
+    if (!BootResume_CartridgePlaying()) { CartWait = kCartWaitNo; return false; }
+    if (!OSD_IsVisible()) {
+        if (CartWait == kCartWaitOpen) CartWait = kCartWaitNo;   /* closed: now it is played */
+        return false;
+    }
+    if (CartWait == kCartWaitArmed) { CartWait = kCartWaitOpen; CartWaitOpening = OSD_Openings(); }
+    else if (OSD_Openings() != CartWaitOpening) { CartWait = kCartWaitNo; return false; }
+    return true;
+}
 
 bool BootResume_TakeHeldCartridge(void)
 {
@@ -337,7 +392,13 @@ static SkipWindow_t SkipWindow(const char *pTag)
     return kWindowClear;
 }
 
-/* A dedicated Magic Trick cart is in: boot its game (staged by this GB core,
+static esp_err_t StartGame(const char *pPath)
+{
+    PlaysCartridge = false;
+    return VirtualCart_Start(pPath);
+}
+
+/* A dedicated Halcyon cart is in: boot its game (staged by this GB core,
  * which then switches cores) instead of leaving its explanation program up.
  * Returns true when the menu should open instead (B held, several games,
  * or a failed load). */
@@ -353,7 +414,7 @@ static bool BootCartGame(void)
     if (Result != ESP_OK) { CART_DIAG("BOOT_CART skip=%s", Result == ESP_ERR_INVALID_SIZE ? "several_games" : esp_err_to_name(Result)); return true; }
     if (Interrupted()) { CART_DIAG("BOOT_CART interrupted"); return false; }
     CART_DIAG("BOOT_CART start=%s", Path);
-    Result = VirtualCart_Start(Path);
+    Result = StartGame(Path);
     if (Result != ESP_OK) { CART_DIAG("BOOT_CART start_error=%s", esp_err_to_name(Result)); return true; }
     while (VirtualCart_IsBusy()) vTaskDelay(pdMS_TO_TICKS(50));
     if (!VirtualCart_IsActive()) { CART_DIAG("BOOT_CART load_failed"); return true; }
@@ -389,7 +450,7 @@ void BootResume_Run(const BootResumeCartridge_t *Cartridge)
         /* Explicit selection outranks cartridge auto-resume. The pending record
          * is already durably removed: a failed load cannot cause a reboot loop. */
         printf("CORE_SWITCH resume=%s\n", Path);
-        const esp_err_t StartResult = VirtualCart_Start(Path);
+        const esp_err_t StartResult = StartGame(Path);
         LYNX_DIAG("boot start=%s", esp_err_to_name(StartResult));
         if (StartResult != ESP_OK) goto Fallback;
         while (VirtualCart_IsBusy()) vTaskDelay(pdMS_TO_TICKS(50));
@@ -404,13 +465,18 @@ void BootResume_Run(const BootResumeCartridge_t *Cartridge)
     bool Present = Cartridge ? Cartridge->Present : true;
     esp_err_t Result = Cartridge ? Cartridge->Result : ESP_ERR_INVALID_STATE;
     if (Result != ESP_OK) { printf("BOOT_RESUME skip=cartridge_unknown\n"); goto Fallback; }
+    /* START-UP = GAMES MENU outranks an inserted cartridge too: the menu opens
+     * over it, and its games stay in the library's Cartridge folder. */
+    if (StartUp_GetMode() == kStartUpMode_GamesMenu) {
+        printf("BOOT_RESUME skip=startup_menu cartridge=%d\n", Present ? 1 : 0);
+        goto Fallback;
+    }
     if (Present && Cartridge && Cartridge->MagicTrick) {
         CART_DIAG("BOOT_CART magic_trick_cart");
         if (BootCartGame()) goto Fallback;
         goto Done;
     }
     if (Present) { printf("BOOT_RESUME skip=cartridge\n"); goto Done; }
-    if (StartUp_GetMode() == kStartUpMode_GamesMenu) { printf("BOOT_RESUME skip=startup_menu\n"); goto Fallback; }
     Result = LastGame_Read(Path);
     if (Result != ESP_OK) { printf("BOOT_RESUME skip=no_last_game\n"); goto Fallback; }
 
@@ -423,13 +489,13 @@ void BootResume_Run(const BootResumeCartridge_t *Cartridge)
     if (Interrupted()) goto Done;
     Result = CartridgePresent(&Present, NULL, false);
     if (Result != ESP_OK) { printf("BOOT_RESUME skip=cartridge_unknown\n"); goto Fallback; }
-    if (Present) { printf("BOOT_RESUME skip=cartridge\n"); goto Done; }
+    if (Present) { PlaysCartridge = true; printf("BOOT_RESUME skip=cartridge\n"); goto Done; }
     uint16_t Held;
     if (!FreshButtons(&Held)) { printf("BOOT_RESUME skip=buttons_unknown\n"); goto Fallback; }
     if (Held & kButtonBits_B) { printf("BOOT_RESUME skip=held_b\n"); goto Fallback; }
     if (Interrupted()) goto Done;
     printf("BOOT_RESUME start=last_game\n");
-    Result = VirtualCart_Start(Path);
+    Result = StartGame(Path);
     if (Result != ESP_OK) { printf("BOOT_RESUME start_error=%s\n", esp_err_to_name(Result)); goto Fallback; }
     while (VirtualCart_IsBusy()) vTaskDelay(pdMS_TO_TICKS(50));
     if (!VirtualCart_IsActive()) { printf("BOOT_RESUME load_failed\n"); goto Fallback; }
@@ -437,6 +503,7 @@ void BootResume_Run(const BootResumeCartridge_t *Cartridge)
     goto Done;
 Fallback:
     BootResume_ReleaseCartridge();
+    if (PlaysCartridge) CartWait = kCartWaitArmed;
     if (!EndCard(false)) OpenMenu();
 Done:
     (void)EndCard(true);

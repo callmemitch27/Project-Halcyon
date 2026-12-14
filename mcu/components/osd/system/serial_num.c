@@ -15,15 +15,9 @@
 enum {
     kSNBufferLen = 11, // Accounts for NUL terminator
     kNumSNChars = kSNBufferLen - 1,
-
-    kTextX_px = 80,
-    kTextY_px = 45,
 };
 
-static const lv_point_t SNOrigin = {.x = kTextX_px, .y = kTextY_px };
-
 typedef struct SerialNumber {
-    lv_obj_t* pSerialNumObj;
     char SerialNumStr[kSNBufferLen];
 } SerialNumber_t;
 
@@ -36,53 +30,6 @@ static const char SNNotWritten[kSNBufferLen] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x
 static int serial_num_command(int argc, char **argv);
 static OSD_Result_t register_serial_num_dump(void);
 #endif
-
-OSD_Result_t SerialNum_Draw(void* arg)
-{
-    if (arg == NULL)
-    {
-        return kOSD_Result_Err_NullDataPtr;
-    }
-
-    lv_obj_t *const pScreen = (lv_obj_t *const) arg;
-
-
-    if (_Ctx.pSerialNumObj == NULL)
-    {
-        _Ctx.pSerialNumObj = lv_label_create(pScreen);
-
-        // Print the firmware version
-        lv_obj_add_style(_Ctx.pSerialNumObj, OSD_GetStyleTextWhite(), 0);
-        lv_obj_align(_Ctx.pSerialNumObj, LV_ALIGN_TOP_LEFT, SNOrigin.x, SNOrigin.y);
-        lv_label_set_text(_Ctx.pSerialNumObj, (const char*)_Ctx.SerialNumStr);
-    }
-    else
-    {
-        lv_obj_move_foreground(_Ctx.pSerialNumObj);
-    }
-
-    return kOSD_Result_Ok;
-}
-
-OSD_Result_t SerialNum_OnTransition(void* arg)
-{
-    (void)(arg);
-
-    const lv_obj_t** ToDelete[] = {
-        (const lv_obj_t**)&_Ctx.pSerialNumObj,
-    };
-
-    for (size_t i = 0; i < ARRAY_SIZE(ToDelete); i++)
-    {
-        if (*ToDelete[i] != NULL)
-        {
-            lv_obj_del((lv_obj_t*)*ToDelete[i]);
-            *(ToDelete[i]) = NULL;
-        }
-    }
-
-    return kOSD_Result_Ok;
-}
 
 OSD_Result_t SerialNum_Initialize(void)
 {
@@ -121,6 +68,8 @@ OSD_Result_t SerialNum_Initialize(void)
 
     return eResult;
 }
+
+const char *SerialNum_Get(void) { return _Ctx.SerialNumStr; }
 
 bool SerialNum_IsPresent(void)
 {

@@ -382,6 +382,7 @@ module top #(parameter ISSIMU=0)
         .colorCorrectionEnableUVC(system_control[3]),
         .colorTempLevel(3'd0),
         .colorTempApply(1'b0),
+        .colorTempNight(1'b0),
         .voltageLow(low_battery),
         .lowBattDispMode(system_control[14:13]),
         .showTimer(1'b0), //system_control[8]),

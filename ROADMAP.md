@@ -26,42 +26,40 @@ The vendored core in `fpga/esp32t/src/Gameboy_MiSTer` matches upstream `44f43d5`
 
 **Risks:** merge conflicts in `gb.v`, `sprites.v` and `video.v`, which ModRetro and Magic Trick both modified; timing closure; games that relied on old inaccuracies; flash-cart timing.
 
+**Status (2026-12-08):** picks 1, 2, 5 and 7 are in the opt-in core `fpga/cores/gb-gbc-next/` (image `halcyon-gb-gbc-next.fs`, built with `cd fpga/cores/gb-gbc-next && gw_sh build.tcl`) with save-state layout 3, so its states never load on the stock core (layout 0) or the reverse; the default `gb-gbc` build is unchanged. Pick 4 touches only the vendored `sgb.v`, which no build uses; picks 3 (Workboy only) and 6 (bug not present: this tree never took upstream's 16-bit OAM) need nothing. It has 2X SPEED like the stock core (2026-12-13) and builds with Gowin V1.9.12.04, meeting timing. The installer can write the core to slot 0 instead of the stock one once its image is bundled (`install(..., gb_next=True)`); a way to choose it in the installer window is still to come. Next: a hardware test, bundle the image with its SHA-256, then the gate below.
+
 **Gate for each pick:** Blargg (cpu_instrs, instr_timing, mem_timing, dmg_sound/cgb_sound), Mooneye acceptance, dmg-acid2, cgb-acid2, then a fixed game list (Link's Awakening DX, Pokémon Crystal with RTC, Super Mario Land 2, Wario Land 3, Tetris DX, one EverDrive cart). Ship as an opt-in core until it passes.
 
 ## 2. Game browser overhaul (MCU only)
 
 - ~~Jump to letter~~: done, Left/Right in a game folder (see CHANGES.md)
 - ~~Search with an on-screen keyboard that filters as you type~~: done (Start; the open system folder and its subfolders)
-- ~~Filters: Favourites, Has saves, Has cheats~~: done. Still to do: Fan translations / Unlicensed tags
+- ~~Filters: Favourites, Has saves, Has cheats, Translated, Unlicensed~~: done (translated / unlicensed by folder name or file name tag, see `docs/game-browser.md`)
 - ~~On-device favourites~~: done (`CHROMAGIC/FAVORITES.TXT`, virtual Favourites folder per system)
-- Sort by name, last played, most played
+- ~~Sort by name, last played, most played~~: done (play counts in `CHROMAGIC/PLAYS.BIN`)
+- ~~Index file~~: done, the installer writes it (`CHROMAGIC/INDEX/<SYSTEM>.TXT`) and the browser reads it, so folders over 600 games open as one list (`docs/game-browser.md`)
 
 **Design rule:** the installer's SD card library writes an index file to the card (title, system, path, flags). The browser pages through that index instead of scanning folders, which keeps RAM use flat. With no index, the browser falls back to today's folder view.
 
 ## 3. Ports from Shiny Relay (GPL-3.0)
 
-- **Color Temp for Game Boy games** (Shiny Relay FPGA 18.33): today only colour games are warmed.
-- **Screen shake fix** for games played from PSRAM (Shiny Relay 18.32). First confirm Magic Trick shows the 1 to 2 pixel shake in Super Mario Land.
+- ~~**Color Temp for Game Boy games**~~ (Shiny Relay FPGA 18.33): done, hardware test pending (see CHANGES.md). Settings > Colours & theme > Colour temperature now works in every game. Menu+Up/Down still cycles palettes in Game Boy games and changes the colour temperature in colour games.
+- **Screen shake fix** for games played from PSRAM (Shiny Relay 18.32): not ported, because the code says our tree doesn't have the cause. Shiny Relay's PSRAM cart stops the whole core's clock enable on a cache miss, so a row's last pixel can reach `ST7785_panel_master.v` after the 16 hClk window that ends the row. Ours only holds the CPU (T80 `WAIT_n` in `gb.v`) and cart DMA; the PPU's clock enable stops only for save states, so the last pixel always arrives about one 4 hClk core step after the mode 3 fall. Still to do: a hardware check with Super Mario Land from SD (moving platforms). If it shakes, port 18.32's row-end change in `ST7785_panel_master.v` (no block RAM).
 
 Each port is credited in CHANGES.md with the Shiny Relay version and file.
 
 ## 4. Double speed for SD games
 
-Findings from reading the code:
+Built on `halcyon/fast-forward` (see CHANGES.md, 2026-12-09); passed a hardware test on one Chromatic on 2026-12-11 (PR #28). What it does:
 
-- `rtl/EMU/CORE/speedcontrol.vhd` already contains the MiSTer fast-forward state machine; Magic Trick ties `speedup` to `1'b0`.
-- `hClk` is about 16.777 MHz, so fast-forward gives exactly 2x. No new clock, no new timing paths.
-- `system_control[15]` is free for an MCU to FPGA fast-forward flag.
-- The SD virtual cart stalls the CPU on cache misses through `cart_wait`, so 2x reads are safe.
+- `speedcontrol.vhd`'s MiSTer FASTFORWARD state gives exactly 2x on `hClk`. No new clock, no new timing paths.
+- The request comes from UART command `0x14` (the quick sheet's FAST FORWARD row) or Menu+B held. `system_control[15]` was not free after all: Lynx stretch uses it.
+- SD games only: the virtual cart stalls the CPU on cache misses through `cart_wait`, so 2x reads are safe. Physical cartridges stay at 1x.
+- The panel stays genlocked, at 1x: `ff_video_retimer.v` writes every other core frame into the PSRAM frame buffer at 2x and drives the panel from a 1x timing generator that reads it back.
+- Sound plays at 2x tempo, one octave up. Normal pitch would need audio from the kept frames stretched back to 1x (one block RAM), with a seam every frame.
+- The cartridge RTC counts from a free-running `hClk` divider, not the CPU clock enable, so it keeps real time.
 
-Work:
-
-1. FPGA: wire `speedup` to `system_control[15]`, gated off for physical cartridges.
-2. FPGA: stop the LCD genlock while fast-forwarding. `ST7785_panel_master.v` resets the panel frame on each Game Boy VSYNC, which would cut every panel frame in half at 2x. Let the panel free-run at 60 Hz and drop every other frame.
-3. MCU: hold-to-fast-forward hotkey (pattern: `color_temp_hotkey.c`), using `software_mute` to mute audio.
-4. Check the RTC keeps real time at 2x (`virtual_cart_rtc`).
-
-Physical cartridges stay at 1x: bus timing at 2x is unsafe, and 4x for CGB double-speed games is worse.
+Left: the Game Gear core.
 
 ## 5. Wireless link cable
 
@@ -70,6 +68,13 @@ Base on Shiny Relay's CWL2 protocol (`docs/PROTOCOL.md` in Shiny Relay): a small
 - ~~LAN link (FPGA bridge in the GB/GBC core, ESP32 link task, SYSTEM > LINK CABLE)~~: written and simulated, see `docs/link-cable.md`. The Gowin build fits and closes timing, and a one-unit hardware test against a PC test peer passed (2026-12-11). Still to do: a two-unit hardware test (Pokemon trade and battle, Tetris, a Shiny Relay unit as the partner).
 - Later, if there is room: ESP-NOW (no router), Shiny Relay's internet relay, send-ahead.
 
+## Before the first release
+
+- **Installer: hardware test with the bundled halcyon-0.1.0.** Install from stock and from ChroMagic, update over Magic Trick 1.0 and over Halcyon, uninstall, and restore a first-install backup, on a real Chromatic.
+- **Release notes:** the apps are unsigned, so explain the macOS Gatekeeper and Windows SmartScreen prompts.
+
 ## Done
 
 - **Installer, Wi-Fi uploads:** `Target.write()` no longer drops its cached folder listing after every file. Over Wi-Fi that forced a full re-listing of `CHROMAGIC/ART/<system>` per cover, which slowed down quadratically and timed out the Chromatic's file server around 40 covers in. Offered upstream as an issue.
+- **Installer, branding and look:** renamed to the Project Halcyon Installer 0.1.0 and redesigned in the Reprint Paper palette (light and dark, following the system live), with WCAG AA contrast checked by `installer/tests/test_theme.py`.
+- **Housekeeping:** removed Magic Trick's `website/` folder.

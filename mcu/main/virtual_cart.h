@@ -8,6 +8,8 @@
 esp_err_t VirtualCart_Start(const char *pPath);
 esp_err_t VirtualCart_Stop(void);
 bool VirtualCart_IsActive(void);
+/* Halcyon: the running SD game's ROM path (false when no SD game runs). */
+bool VirtualCart_ActiveRomPath(char *pPath, size_t Size);
 bool VirtualCart_IsBusy(void);
 
 esp_err_t VirtualCart_RegisterConsoleCommands(void);
@@ -16,6 +18,9 @@ esp_err_t VirtualCart_StateCapture(bool load);
 
 /* True when the last successful native save could not be written to the SD card. */
 bool VirtualCart_LastStateSdFailed(void);
+/* After a failed load: the state was saved by the other Game Boy core (its state layout
+ * differs), not damaged. Reset by every VirtualCart_StateCaptureSlot. */
+bool VirtualCart_LastStateOtherCore(void);
 esp_err_t VirtualCart_NativeInfo(bool *Supported, bool *Valid, bool *Uncertain, uint32_t *Session);
 void VirtualCart_RegisterStateWait(void (*Callback)(void));
 

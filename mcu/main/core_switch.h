@@ -22,7 +22,7 @@ bool CoreSwitch_IsCore(CoreSystem_t System);
  * the physical cartridge slot reads as empty and PC mode is tracked in software. */
 static inline bool CoreSwitch_HasCartStub(void) { return CoreSwitch_IsCore(kCoreSystem_Lynx) || CoreSwitch_IsCore(kCoreSystem_NES); }
 CoreSystem_t CoreSwitch_Current(void);
-/* The core a game file needs (.gg/.sms Game Gear; .lnx/.lyx/.o Lynx; .nes NES; else GB). */
+/* The core a game file needs (.gg/.sms/.sg Game Gear; .lnx/.lyx/.o Lynx; .nes NES; else GB). */
 CoreSystem_t CoreSwitch_SystemForPath(const char *Path);
 /* A reload boots the running image's static next slot, so the cores form a
  * cycle GB -> GG -> NES -> Lynx -> GB; reaching a core can take three reloads. */

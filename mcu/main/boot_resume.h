@@ -1,11 +1,12 @@
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include "esp_err.h"
 
 typedef struct {
     esp_err_t Result;
     bool Present;
-    /* A dedicated Magic Trick cart (header title "MAGIC TRICK", written by
+    /* A dedicated Halcyon cart (header title "MAGIC TRICK", written by
      * tools/mtcart.py): its single game boots instead of the cart's own
      * explanation program. */
     bool MagicTrick;
@@ -22,6 +23,16 @@ void BootResume_ReleaseCartridge(void);
 bool BootResume_TakeHeldCartridge(void);
 /* Whether the start-up hold is still on (the cartridge kept in maintenance). */
 bool BootResume_CartridgeHeld(void);
+/* A normal cartridge was found at start-up and no other game has been started since. */
+bool BootResume_CartridgePlaying(void);
+/* A game was started from the menu or the console: its load takes the cartridge's place, even if it fails. */
+void BootResume_GameStarted(void);
+/* The cartridge's header title in title case ("Tetris"); false if none was read. */
+bool BootResume_CartridgeTitle(char *Title, size_t Size);
+/* The menu opened at power-on over a cartridge (Start-up Home) is still the
+ * first one: the cartridge runs under it but has not been played yet. Turns
+ * false for good once that menu closes or a game starts. UI task. */
+bool BootResume_CartridgeWaiting(void);
 /* A start-up continuing a core switch: open the menu overlay over the loading
  * card the caller drew. BootResume_Run calls Hide and closes the overlay once
  * the game runs (or leaves the menu up when it falls back). */

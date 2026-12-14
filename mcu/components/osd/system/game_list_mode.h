@@ -14,8 +14,6 @@ typedef enum GameListMode
     kNumGameListModes,
 } GameListMode_t;
 
-OSD_Result_t GameList_Draw(void *arg);
 OSD_Result_t GameList_OnButton(const Button_t Button, const ButtonState_t State, void *arg);
-OSD_Result_t GameList_OnTransition(void *arg);
 bool GameList_IsListOnly(void);
 OSD_Result_t GameList_ApplySetting(SettingValue_t const *const pValue);

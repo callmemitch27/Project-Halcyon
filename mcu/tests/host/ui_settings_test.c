@@ -1,0 +1,246 @@
+/* Settings: every setting of the old menu, through its new row, saves the same key and value. */
+#undef NDEBUG
+#include "ui_host.h"
+#include "button.h"
+#include "battery.h"
+#include "mutex.h"
+#include "osd.h"
+#include "settings.h"
+#include "brightness.h"
+#include "fw.h"
+#include "serial_num.h"
+#include "custom_palettes.h"
+#include "gbc_color_temp.h"
+#include "info_ui.h"
+#include "cart_backup_ui.h"
+#include "native_state_ui.h"
+#include "palette_ui.h"
+#include "link_mode.h"
+#include "pc_backup_mode.h"
+#include "settings_ui.h"
+#include "style.h"
+
+#include "../../components/osd/screens/info_ui.c"
+
+static uint8_t ShortcutSlot;
+static bool Visible, Playing, WifiOn, ShortcutsOn = true, SerialThere = true;
+static int SavedKey = -1;
+static uint32_t Saved;
+static bool Touched[kNumSettingKeys];
+static const char *NoUsb;
+bool OSD_IsVisible(void) { return Visible; }
+unsigned OSD_Openings(void) { return 0; }
+uint16_t Button_GetHeldBits(void) { return 0; }
+MutexResult_t Mutex_Take(MutexKey_t Key) { (void)Key; return kMutexResult_Ok; }
+MutexResult_t Mutex_Give(MutexKey_t Key) { (void)Key; return kMutexResult_Ok; }
+OSD_Result_t Settings_Update(const SettingKey_t Key, const uint32_t Value) { SavedKey = Key; Saved = Value; Touched[Key] = true; return kOSD_Result_Ok; }
+OSD_Result_t Settings_Commit(void) { return kOSD_Result_Ok; }
+bool WifiFilesUI_IsBusy(void) { return WifiOn; }
+void NativeStateUI_ReadView(NativeStateView *View) { *View = (NativeStateView){.Available = true, .Shortcuts = ShortcutsOn, .Slot = ShortcutSlot}; }
+void NativeStateUI_SetShortcuts(bool On) { ShortcutsOn = On; }
+static const UiScreen_t OldStub = {.StockAccent = kMenuAccent_System};
+static void PaintStub(UiPaint_t *P) { UiPaint_Title(P, "Old", false); }
+const UiScreen_t WifiUI = {.StockAccent = kMenuAccent_System, .Paint = PaintStub}, CartBackupUI = {.StockAccent = kMenuAccent_System, .Paint = PaintStub};
+static bool Running(void) { return Playing; }
+static const char *NoUsbText(void) { return NoUsb; }
+
+static OSD_Widget_t Nav, Battery;
+static lv_obj_t *Screen;
+static void Tick(void) { lv_tick_inc(20); assert(Nav.fnDraw(Screen) == kOSD_Result_Ok); Battery.fnDraw(Screen); lv_refr_now(NULL); }
+static void Press(Button_t B) { assert(Nav.fnOnButton(B, kButtonState_Pressed, NULL) == kOSD_Result_Ok); Tick(); }
+static void Reopen(void) { Visible = false; Tick(); Visible = true; Tick(); }
+static void Picture(const char *Name) { char All[64]; snprintf(All, sizeof(All), "%u-%s", MenuTheme_Get(), Name); HostPicture(All); }
+
+/* Opens a page by name and returns it. */
+static const SettingPage_t *OpenPage(const char *Name)
+{
+    Reopen();
+    for (unsigned I = 0; I < SettingPageCount; ++I, Press(kButton_Down))
+        if (!strcmp(SettingPages[I].Name, Name)) { Press(kButton_A); return &SettingPages[I]; }
+    assert(!"no such page");
+    return NULL;
+}
+static const SettingItem_t *GoTo(const SettingPage_t *Page, const char *Name)
+{
+    for (unsigned I = 0; I < Page->Count; ++I, Press(kButton_Down)) if (!strcmp(Page->Items[I].Name, Name)) return &Page->Items[I];
+    assert(!"no such setting");
+    return NULL;
+}
+
+/* Name and values as shown, in the order A goes through them, and what each saves. */
+static const struct { const char *Page, *Name; int Key; const char *Shown[13]; uint8_t Values[13]; } All[] = {
+    {"Screen", "Frame blend", kSettingKey_FrameBlend, {"Off", "On"}, {0, 1}},
+    {"Screen", "Streaming colour", kSettingKey_ColorCorrectUSB, {"Raw", "Corrected"}, {0, 1}},
+    {"Screen", "Transitions", kSettingKey_ScreenTransitCtl, {"Classic", "Smooth"}, {0, 1}},
+    {"Screen", "Lynx/SMS screen", kSettingKey_LynxStretch, {"Original", "Stretch"}, {0, 1}},
+    {"Screen", "Low battery icon", kSettingKey_LowBattIconCtl, {"Always", "Blink", "Hide"}, {0, 1, 2}},
+    {"Brightness & sound", "Silent mode", kSettingKey_SilentMode, {"Off", "On"}, {0, 1}},
+    {"Controls", "Diagonals", kSettingKey_DPadCtl, {"Allow", "Ignore"}, {0, 1}},
+    {"Colours & theme", "Menu theme", kSettingKey_MenuTheme, {"Classic", "Soft Tabs", "Kingfisher", "Mono", "Amber", "Pocket LCD", "Grape"}, {0, 1, 2, 3, 4, 5, 6}},
+    {"Colours & theme", "Colour temperature", kSettingKey_GBCColorTemp, {"Neutral", "Classic 1", "Classic 2", "Classic 3", "Classic 4", "Classic 5", "5500K", "5000K", "4500K", "4000K", "3500K", "3000K", "2700K"}, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}},
+    {"Game library", "Game list", kSettingKey_GameList, {"Covers", "List only"}, {0, 1}},
+    {"Game library", "Start-up", kSettingKey_StartUp, {"Last game", "Home"}, {0, 1}},
+    {"Wi-Fi & USB", "Link mode", kSettingKey_LinkMode, {"2, direct", "2, Wi-Fi", "Host, direct", "Host, Wi-Fi", "Join, direct", "Join, Wi-Fi"}, {0, 4, 1, 5, 2, 6}},
+    {"Wi-Fi & USB", "USB transfers", kSettingKey_PCBackupMode, {"Off", "On"}, {0, 1}},
+    {"Wi-Fi & USB", "Player number", kSettingKey_PlayerNum, {"1", "2", "3", "4", "5", "6", "7", "8"}, {1, 2, 3, 4, 5, 6, 7, 8}},
+};
+
+/* A and Right go forwards, Left back, and every one goes round at the end. */
+static void TestEverySetting(void)
+{
+    Style_SetGBCMode(true);
+    for (unsigned T = 0; T < sizeof(All) / sizeof(All[0]); ++T) {
+        const SettingItem_t *Item = GoTo(OpenPage(All[T].Page), All[T].Name);
+        unsigned Count = 0;
+        while (Count < 13 && All[T].Shown[Count]) ++Count;
+        assert(!strcmp(Item->Value(), All[T].Shown[0]));
+        for (unsigned I = 1; I <= Count; ++I) {
+            SavedKey = -1;
+            Press(I & 1 ? kButton_A : kButton_Right);
+            assert(SavedKey == All[T].Key && Saved == All[T].Values[I % Count]);
+            assert(!strcmp(Item->Value(), All[T].Shown[I % Count]));
+        }
+        for (unsigned I = Count; I-- > 0;) {
+            SavedKey = -1;
+            Press(kButton_Left);
+            assert(SavedKey == All[T].Key && Saved == All[T].Values[I]);
+            assert(!strcmp(Item->Value(), All[T].Shown[I]));
+        }
+        SavedKey = -1; Press(kButton_B);             /* back, not "previous value" */
+        assert(SavedKey == -1 && UiNav_Current() == &SettingsUI_Main);
+    }
+    Style_SetGBCMode(false);
+}
+
+static void TestBrightness(void)
+{
+    SettingValue_t V = {.eType = kSettingDataType_U8, .U8 = 8};
+    Brightness_ApplySetting(&V);
+    const SettingItem_t *Item = GoTo(OpenPage("Brightness & sound"), "Brightness");
+    unsigned Max = 0;
+    assert(Item->Level(&Max) == 8 && Max >= 10);
+    Press(kButton_Right); assert(SavedKey == kSettingKey_Brightness && Saved == 9 && Item->Level(&Max) == 9);
+    Press(kButton_Left); Press(kButton_Left); assert(Saved == 7);
+    for (unsigned I = 0; I < 40; ++I) Press(kButton_Left);
+    assert(Item->Level(&Max) == 1);
+    for (unsigned I = 0; I < 40; ++I) Press(kButton_Right);
+    assert(Item->Level(&Max) == Max);
+    Brightness_SetLowPowerOverride(true); SavedKey = -1;
+    assert(strstr(Item->Blocked(), "ower save")); Press(kButton_Left); assert(SavedKey == -1);
+    Brightness_SetLowPowerOverride(false); assert(!Item->Blocked());
+}
+
+static void TestBlocked(void)
+{
+    const SettingPage_t *Page = OpenPage("Wi-Fi & USB");
+    const SettingItem_t *Item = GoTo(Page, "USB transfers");
+    SavedKey = -1; WifiOn = true; Tick();
+    assert(Item->Blocked()); Press(kButton_A); assert(SavedKey == -1); Picture("settings-usb-blocked");
+    WifiOn = false; NoUsb = "No USB transfers while\na Lynx game is loaded"; PCBackupMode_RegisterUnavailable(NoUsbText);
+    assert(!strcmp(Item->Blocked(), NoUsb)); Press(kButton_A); assert(SavedKey == -1);
+    NoUsb = NULL; assert(!Item->Blocked()); Press(kButton_A); assert(SavedKey == kSettingKey_PCBackupMode); Press(kButton_A);
+    Press(kButton_Up); Press(kButton_Up); Press(kButton_Up); Press(kButton_A); assert(UiNav_Current() == &WifiUI);   /* past Link mode and Link cable */
+    Press(kButton_B); Press(kButton_B);
+    (void)OpenPage("Cartridge backup"); assert(UiNav_Current() == &CartBackupUI);
+
+    const SettingItem_t *Keys = GoTo(OpenPage("Controls"), "Save state shortcuts");
+    assert(!strcmp(Keys->Value(), "On")); Press(kButton_A); assert(!ShortcutsOn && !strcmp(Keys->Value(), "Off")); Press(kButton_A);
+}
+
+/* The wireless link cable: off unless main registers it; its row's text for each state. */
+static void TestLinkCable(void)
+{
+    const SettingItem_t *Item = GoTo(OpenPage("Wi-Fi & USB"), "Link cable");
+    assert(!strcmp(Item->Value(), "Off") && Item->Blocked());
+    char Buf[16];
+    LinkStatus_t S = {0};
+    assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_Two, Buf, sizeof(Buf)), "Off"));
+    strcpy(S.Message, "No network"); assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_Two, Buf, sizeof(Buf)), "No network"));
+    S.On = true; assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_Two, Buf, sizeof(Buf)), "Starting"));
+    S.Ready = true; assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_Two, Buf, sizeof(Buf)), "Looking"));
+    S.Linked = true; assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_Two, Buf, sizeof(Buf)), "Linked"));
+    S.Units = 1; assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_FourHost, Buf, sizeof(Buf)), "Waiting"));
+    S.Units = 3; assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_FourHost, Buf, sizeof(Buf)), "3 players"));
+    assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_FourJoin, Buf, sizeof(Buf)), "Looking"));
+    S.Player = 4; assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_FourJoin, Buf, sizeof(Buf)), "Player 4"));
+}
+
+static void TestPalette(void)
+{
+    SettingValue_t V = {.eType = kSettingDataType_U8, .U8 = kPalette_Blue};
+    Style_ApplySetting(&V); Style_Initialize();
+    const SettingPage_t *Page = OpenPage("Colours & theme");
+    const SettingItem_t *Item = GoTo(Page, "Game Boy palette");
+    assert(!Item->Blocked() && !strcmp(Item->Value(), "Blue"));
+    Press(kButton_A); assert(UiNav_Current() == &PaletteUI);
+    SavedKey = -1;
+    Press(kButton_Down); assert(Style_GetCurrID() == kPalette_Pastel && SavedKey == -1);     /* tried, not saved */
+    Press(kButton_A); assert(SavedKey == kSettingKey_PaletteStyleID && Saved == kPalette_Pastel && UiNav_Current() != &PaletteUI);
+    assert(Style_GetCurrID() == kPalette_Pastel);
+    SavedKey = -1;
+    Press(kButton_A); Press(kButton_Down); Press(kButton_Down); Press(kButton_B);
+    assert(Style_GetCurrID() == kPalette_Pastel && SavedKey == -1);
+    Press(kButton_A); Press(kButton_Up); assert(Style_GetCurrID() == kPalette_Blue);
+    Visible = false; Tick(); assert(Style_GetCurrID() == kPalette_Pastel && SavedKey == -1);   /* menu closed */
+
+    /* See-through only while a game runs. */
+    GoTo(OpenPage("Colours & theme"), "Game Boy palette");
+    assert(HostPixel(80, 130) != kSeeThrough); Playing = true; Tick(); assert(HostPixel(80, 130) == kSeeThrough); Picture("settings-colours-glass");
+    Press(kButton_A); assert(HostPixel(80, 130) == kSeeThrough); Picture("palette-glass"); Playing = false; Tick(); assert(HostPixel(80, 130) != kSeeThrough);
+    Press(kButton_B);
+    /* Palette is for Game Boy games only; colour temperature is for every game. */
+    const SettingItem_t *Temp = Item + 1;
+    assert(!strcmp(Temp->Name, "Colour temperature") && !Temp->Blocked);
+    Style_SetGBCMode(true); assert(Item->Blocked());
+    Press(kButton_A); assert(UiNav_Current() != &PaletteUI); Style_SetGBCMode(false);
+}
+
+static void TestEverythingIsThere(void)
+{
+    for (unsigned I = 0; I < kNumSettingKeys; ++I) assert(Touched[I] || I == kSettingKey_ColorCorrectLCD);
+    GoTo(OpenPage("Controls"), "Button shortcuts"); Press(kButton_A); assert(UiNav_Current() == &InfoUI_Shortcuts); UiRow_t Keys; GetShortcut(2, &Keys); assert(!strcmp(Keys.Name, "Save slot 1")); ShortcutSlot = 2; GetShortcut(2, &Keys); assert(!strcmp(Keys.Name, "Save slot 2")); GetShortcut(3, &Keys); assert(!strcmp(Keys.Name, "Load slot 2")); Picture("shortcuts");
+    Press(kButton_B); (void)OpenPage("About"); assert(UiNav_Current() == &InfoUI_About); Picture("about");
+    /* All eight pages fit one screen, and each page's rows and note stay above the hint bar. */
+    assert(SettingPageCount == 8);
+    for (unsigned I = 0; I < SettingPageCount; ++I) {
+        assert(SettingPages[I].Count <= 5);
+        for (unsigned J = 0; J < SettingPages[I].Count; ++J) {
+            const SettingItem_t *Item = &SettingPages[I].Items[J];
+            assert(Item->Help && !!Item->Step != !!Item->Opens && Item->Help[strlen(Item->Help) - 1] == '.');
+            char Line[2][64] = {"", ""};
+            sscanf(Item->Help, "%63[^\n]\n%63[^\n]", Line[0], Line[1]);
+            assert(UiPaint_Width(Line[0], false) <= 144 && UiPaint_Width(Line[1], false) <= 144 && !strchr(Line[1], '\n'));
+        }
+    }
+}
+
+static void Pictures(void)
+{
+    Reopen(); Picture("settings");
+    for (unsigned I = 0; I < SettingPageCount; ++I) {
+        (void)OpenPage(SettingPages[I].Name);
+        /* Solid while no game runs, and the whole title fits beside the icons. */
+        for (int X = 0; X < 160 * 144; ++X) assert(HostFrame[X].full != kSeeThrough);
+        const uint32_t Now = lv_tick_get();
+        static lv_color_t Bar[160 * 13]; memcpy(Bar, HostFrame, sizeof(Bar));
+        while (lv_tick_elaps(Now) < 3000) Tick();
+        assert(!memcmp(Bar, HostFrame, sizeof(Bar)));
+        char Name[32]; snprintf(Name, sizeof(Name), "settings-%u", I); Picture(Name);
+    }
+}
+
+int main(void)
+{
+    (void)OldStub;
+    Screen = HostScreen();
+    assert(UiNav_Initialize(&Nav) == kOSD_Result_Ok && Battery_Init(&Battery) == kOSD_Result_Ok);
+    Battery_UpdateVoltage(3.8f, kBatteryKind_AA);
+    Firmware_Initialize(); SerialNum_Initialize();
+    (void)SerialThere;
+    UiNav_SetMain(kUiMain_First, SettingsUI_Pick);
+    SettingsUI_RegisterGameRunning(Running);
+    TestEverySetting(); TestBrightness(); TestBlocked(); TestLinkCable(); TestPalette(); TestEverythingIsThere();
+    for (unsigned T = 0; T < kNumMenuThemes; ++T) { MenuTheme_Set(T); Pictures(); }
+    puts("ui settings: ok");
+    return 0;
+}

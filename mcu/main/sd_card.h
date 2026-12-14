@@ -16,7 +16,7 @@ esp_err_t SDCard_Mount(sdmmc_card_t **ppCard);
  * games or backups in bulk: USB/Wi-Fi transfers, cart backup). */
 esp_err_t SDCard_MountPhysical(sdmmc_card_t **ppCard);
 /* True while SDCard_Mount has the internal store at /sdcard instead of a
- * card: with no microSD card and a cartridge carrying Magic Trick games,
+ * card: with no microSD card and a cartridge carrying Halcyon games,
  * saves and states for those games live in ~1.3 MB of the MCU flash
  * (0x110000-0x25F000, free in every layout the installer writes). */
 bool SDCard_IsVirtual(void);

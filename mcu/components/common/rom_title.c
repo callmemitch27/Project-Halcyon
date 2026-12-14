@@ -26,7 +26,7 @@ bool RomTitle_IsDemo(const char *Name)
     return false;
 }
 
-void RomTitle_Make(const char *Name, bool Directory, char *Output, size_t Size)
+static void Make(const char *Name, bool Directory, bool Upper, char *Output, size_t Size)
 {
     if (!Size) return;
     if (!Name) Name = "";
@@ -42,13 +42,16 @@ void RomTitle_Make(const char *Name, bool Directory, char *Output, size_t Size)
             while (Name < End && ((unsigned char)*Name & 0xc0) == 0x80) ++Name;
             C = '?'; /* The menu font is ASCII; preserve the original path. */
         }
-        if (C >= 'a' && C <= 'z') C -= 'a' - 'A';
+        if (Upper && C >= 'a' && C <= 'z') C -= 'a' - 'A';
         if (C == '_' || C < ' ') C = ' ';
         Output[Used++] = (char)C;
     }
     while (Used && Output[Used - 1] == ' ') --Used;
     Output[Used] = '\0';
 }
+
+void RomTitle_Make(const char *Name, bool Directory, char *Output, size_t Size) { Make(Name, Directory, true, Output, Size); }
+void RomTitle_Show(const char *Name, bool Directory, char *Output, size_t Size) { Make(Name, Directory, false, Output, Size); }
 
 int RomTitle_Compare(const char *Left, const char *Right, bool Directory)
 {
