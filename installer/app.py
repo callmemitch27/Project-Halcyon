@@ -168,8 +168,15 @@ STEP_ROW = {'check': 'backup', 'backup': 'backup', 'mcu': 'mcu', 'table': 'mcu',
 CONFIRM_ROW = plan.Row('confirm', 'Restart and check', '', False, False)
 # Who holds core.DEVICE_LOCK, in words, when another job asks for the Chromatic.
 DEVICE_BUSY = {'inspect': 'The installer is still reading your Chromatic',
+               'update': 'The Update tab is writing to your Chromatic',
+               'backup': 'The installer is backing up your Chromatic',
+               'uninstall': 'The installer is uninstalling Project Halcyon from your Chromatic',
+               'restore': 'The installer is putting a backup back on your Chromatic',
+               'recheck': 'The installer is checking that your Chromatic started up',
                'library': 'The Library tab is using your Chromatic',
                'cartridge': 'The Cartridge tab is using your Chromatic'}
+# Said before Restore starts, whichever way the backup was chosen.
+RESTORE_KEEP_ON = 'Keep the Chromatic on and plugged in until it says Done.'
 # How the library reaches the SD card: key, label, speed note.
 ROUTES = [('folder', 'Card reader', 'Fastest. Take the SD card out of the Chromatic and put it in this computer.'),
           ('wifi', 'Wi-Fi', 'No cable needed. On the Chromatic, open Settings > Wi-Fi & USB > Wi-Fi.'),
@@ -396,6 +403,13 @@ class PixelButton(tk.Canvas if tk else object):
         if self.enabled:
             self.command()
 
+    def set_text(self, text):
+        if text != self.text:
+            self.text = text
+            self.w = self.font.measure(text) + 2 * (4 if self.kind == 'quiet' else 20)
+            self.configure(width=self.w)
+            self.draw()
+
     def set_enabled(self, enabled):
         self.enabled = enabled
         if not enabled:
@@ -612,29 +626,6 @@ class Indicator(tk.Canvas if tk else object):
             rounded(self, 1, 1, s - 1, s - 1, R_SMALL, self.master.cget('bg'), T.dim, 2)
 
 
-class OptionTile(Card):
-    """A selectable card: a radio mark, a name and a short note. Clicking anywhere on it picks it."""
-    def __init__(self, app, master, name, note, command, note_fg=None, wrap=230):
-        super().__init__(master, pad=(18, 14))
-        head = tk.Frame(self.body, bg=self.fill); head.pack(fill='x')
-        self.mark = Indicator(head); self.mark.pack(side='left')
-        self.name = app.label(head, name, app.f_title_small, T.mid); self.name.pack(side='left', padx=(10, 0))
-        self.note = app.label(self.body, note, app.f_small, note_fg or T.mid, wrap=wrap)
-        self.note.pack(anchor='w', pady=(6, 0))
-        for w in (self, self.shape, self.body, head, self.mark, self.name, self.note):
-            w.configure(cursor='hand2')
-            on_click(w, lambda e: command())
-        self.selected = None
-
-    def set(self, on):
-        if on == self.selected:
-            return
-        self.selected = on
-        self.set_outline(T.accent if on else T.rule, 2 if on else 1)
-        self.mark.set(on)
-        self.name.configure(fg=T.ink if on else T.mid)
-
-
 class ScrollBar(tk.Canvas if tk else object):
     """A slim scroll bar in the theme's track and thumb colours (native ones ignore colours on macOS).
     Works like tk.Scrollbar for the widget it scrolls: pass that widget's yview (or xview) as command, and
@@ -747,6 +738,7 @@ class App:
         self.consent = demo is not None or settings.consented(APP_VERSION)
         self.device, self.choice, self.read_port, self.read_error, self.reading = None, plan.Choice(), None, None, False
         self.ports, self.row_widgets, self.update_plan, self.tab = [], {}, None, 'Update'
+        self.device_wait, self.card_root = None, None   # a Library or Cartridge job waiting for the device
         self.has_next = core.bundled('fpga_gb_next')
         core.EVENT_HOOK = lambda kind, data: self.events.put(('event', (kind, data)))
 
@@ -811,17 +803,11 @@ class App:
     def link(self, master, text, command, fg=None, font=None, hover=None):
         fg, hover = fg or T.mid, hover or T.accent
         link = self.label(master, text, font or self.f_small, fg, cursor='hand2')
+        link.command = command
         on_click(link, lambda e: command())
         link.bind('<Enter>', lambda e: link.configure(fg=hover))
         link.bind('<Leave>', lambda e: link.configure(fg=fg))
         return link
-
-    def eyebrow(self, master, text, pady=(18, 8)):
-        """A small capitalised section heading with a hairline after it."""
-        row = tk.Frame(master, bg=master['bg']); row.pack(fill='x', pady=pady)
-        self.label(row, text.upper(), self.f_eyebrow, T.dim).pack(side='left')
-        tk.Frame(row, bg=T.rule, height=1).pack(side='left', fill='x', expand=True, padx=(12, 0), pady=(2, 0))
-        return row
 
     def card(self, master, outline=None, line=1, pad=(20, 16), **pack):
         """A rounded card; returns the frame to put things in."""
@@ -829,14 +815,20 @@ class App:
         card.pack(**({'fill': 'x', 'pady': 5} | pack))
         return card.body
 
-    def action_card(self, master, title, text, wrap=560, **pack):
-        """A card with a title and a sentence on the left; returns (card body, the frame for buttons, the words)."""
-        body = self.card(master, **pack)
-        words = tk.Frame(body, bg=T.surface); words.pack(side='left', fill='x', expand=True)
-        self.label(words, title, self.f_title, T.ink).pack(anchor='w')
-        self.label(words, text, self.f_body, T.mid, wrap=wrap).pack(anchor='w', pady=(4, 0))
-        buttons = tk.Frame(body, bg=T.surface); buttons.pack(side='right', padx=(16, 0))
-        return body, buttons, words
+    def ruled_row(self, master, title, note, buttons):
+        """One row of a tab after a rule: the title and a dim note on the left, buttons [(text, command, kind)]
+        on the right. Returns the frame of the words; its note_line takes a link after the note."""
+        self.rule(master)
+        row = tk.Frame(master, bg=master['bg']); row.pack(fill='x', pady=12)
+        side = tk.Frame(row, bg=row['bg']); side.pack(side='right', padx=(16, 0))
+        for text, command, kind in buttons:
+            self.button(side, text, command, kind).pack(side='left', padx=(8, 0))
+        words = tk.Frame(row, bg=row['bg']); words.pack(side='left', fill='x', expand=True)
+        self.label(words, title, self.f_body, T.ink).pack(anchor='w')
+        words.note_line = tk.Frame(words, bg=row['bg']); words.note_line.pack(anchor='w', pady=(2, 0))
+        if note:
+            self.label(words.note_line, note, self.f_small, T.dim, wrap=560).pack(side='left')
+        return words
 
     def notice(self, master, text, role=None, title=None, wrap=780):
         """A note in a card: a warning (role 'flag': outlined and titled in the warning colour) or information."""
@@ -1118,8 +1110,15 @@ class App:
             if self.device.earlier is not None:
                 self.choice = replace(self.choice, fresh_backup=not self.choice.fresh_backup)
         else:
-            # The user's own ticks only: a lock's tick (Game Boy after Game Gear + NES) goes when the lock does.
-            ticked = {r.key for r in self.current_plan().rows if r.ticked and not r.locked and r.key != 'backup'}
+            # The user's own ticks: a lock's tick (Game Boy after Game Gear + NES) goes when the lock does, unless
+            # the row was ticked before the lock (in the user's ticks, or ticked by default as not current).
+            if self.choice.ticks is not None:
+                base = set(self.choice.ticks)
+            else:
+                defaults = plan.make_plan(self.device, plan.Choice())
+                base = {r.key for r in defaults.rows if r.key != 'backup' and r.status != 'current'}
+            ticked = {r.key for r in self.current_plan().rows
+                      if r.ticked and r.key != 'backup' and (not r.locked or r.key in base)}
             self.choice = replace(self.choice, ticks=frozenset(ticked ^ {key}))
         self.draw_update()
 
@@ -1336,8 +1335,8 @@ class App:
         if chosen is not None:
             answer = messagebox.askyesnocancel('Project Halcyon', (
                 'Restore this Chromatic\'s backup?\n\n' + str(chosen) + '\n\nThe installer writes the ChroMagic '
-                'FPGA, then puts back your saved MCU flash (application ' + app + ' and your settings). Choose No '
-                'to pick another backup file.'))
+                'FPGA, then puts back your saved MCU flash (application ' + app + ' and your settings). ' +
+                RESTORE_KEEP_ON + '\n\nChoose No to pick another backup file.'))
             if answer is None:
                 return
             if not answer:
@@ -1370,59 +1369,80 @@ class App:
             messagebox.showerror('Project Halcyon', str(exc)); return None
         if not messagebox.askyesno('Project Halcyon', (
                 'Restore this backup?\n\nThe installer writes the ChroMagic FPGA, then puts back your saved MCU '
-                'flash (application ' + app + ' and your settings). Keep the Chromatic on and plugged in until it '
-                'says Done.')):
+                'flash (application ' + app + ' and your settings). ' + RESTORE_KEEP_ON)):
             return None
         return chosen
 
     # ---------- SD card library ----------
     def show_library(self):
+        """The Library tab: the SD card (with what is on it, once a card in a card reader was chosen), how to
+        reach it, and one ruled row per action. The actions are begin_library's, as before."""
         if self.busy:
             return
         self.clear(); self.mode = 'library'; self.set_tab('Library')
-        self.set_status('mid', 'SD card library')
         self.route = getattr(self, 'route', 'folder')
         self.replace = getattr(self, 'replace', False)
-        self.screen_title('SD card library', self.show_update, subtitle='Add games, box art, cheats and gameplay clips. '
-                          'Everything goes in the right folder with the right name. Nothing on the card is deleted '
-                          'unless you use Remove games.')
-        self.eyebrow(self.screen, 'Step 1: How to reach your SD card')
-        routes = tk.Frame(self.screen, bg=T.bg); routes.pack(fill='x')
-        self.route_rows = {}
-        for column, (key, name, note) in enumerate(ROUTES):
-            routes.columnconfigure(column, weight=1, uniform='routes')
-            tile = OptionTile(self, routes, name, note, lambda k=key: self.pick_route(k),
-                              T.flag if key == 'usb' else None)
-            tile.grid(row=0, column=column, sticky='nsew', padx=(0 if column == 0 else 5, 0 if column == 2 else 5))
-            self.route_rows[key] = tile
+        root = getattr(self, 'card_root', None)
+        counts = self.card_counts(root) if root else None
+        self.set_status('mid', 'SD card: %s' % root if counts else 'SD card library')
+        top = tk.Frame(self.screen, bg=T.bg); top.pack(fill='x', pady=(6, 0))
+        self.route_switch = Segmented(top, [(key, name) for key, name, _ in ROUTES], self.route, self.pick_route,
+                                      font=self.f_small)
+        self.route_switch.pack(side='right', anchor='n', pady=(6, 0))
+        words = tk.Frame(top, bg=T.bg); words.pack(side='left', fill='x', expand=True)
+        self.label(words, 'SD card', self.f_display, T.ink).pack(anchor='w')
+        if counts:
+            games, art, cheats, clips = counts
+            self.label(words, '%s · %d with box art · %d with cheats · %s' % (
+                library.plural(games, 'game'), art, cheats, library.plural(clips, 'clip')),
+                self.f_small, T.dim).pack(anchor='w', pady=(2, 0))
+        self.route_note = self.label(self.screen, '', self.f_small, T.dim, wrap=820)
+        self.route_note.pack(anchor='w', pady=(8, 0))
+        self.wait_line = self.label(self.screen, '', self.f_small, T.flag, wrap=820)
+        self.wait_line.pack(anchor='w', pady=(2, 8))
         self.draw_routes()
-        self.eyebrow(self.screen, 'Step 2: What to do')
-        for key, title, text, buttons in [
-                ('games', 'Add games', 'Pick game files (.gb .gbc .gg .sms .sg .nes .lnx) or a folder of them. Zip files are '
-                 'fine. No need to sort them: each game is put in its system\'s folder for you.',
-                 [('Files', 'files'), ('Folder', 'folder')]),
-                ('covers', 'Get box art', 'Finds box art for every game on the card that has none yet. ' +
-                 library.ART_CREDIT, [('Start', None)]),
-                ('cheats', 'Get cheats', 'Adds Game Genie, GameShark and Action Replay cheats for every Game Boy, '
-                 'Game Boy Color, Game Gear and NES game on the card that has some. Then press Select on a game. '
-                 'New games get theirs when you add them.', [('Start', None)]),
-                ('previews', 'Add gameplay clips', 'Pick video clips, 10 seconds or longer, or a folder of them. '
-                 'Each clip needs the same name as its game, for example Tetris.mp4.',
-                 [('Files', 'files'), ('Folder', 'folder')]),
-                ('remove', 'Remove games', 'Pick games on the card to delete, with their box art and clips. Their '
-                 'saves and save states stay on the card.', [('Choose', None)])]:
-            _, row, words = self.action_card(self.screen, title, text, wrap=520)
-            if key == 'previews':
-                self.link(words, 'How do I get clips?', self.clips_help, T.accent, self.f_small,
-                          T.ink).pack(anchor='w', pady=(6, 0))
-            for label, pick in reversed(buttons):
-                self.button(row, label, (lambda k=key, p=pick: self.begin_library(k, p)),
-                            'primary' if key == 'covers' else 'secondary').pack(side='right', padx=(8, 0))
-        self.replace_box = CheckRow(self, self.screen, 'Replace box art, clips and cheats already there',
+        no_art = counts[0] - counts[1] if counts else 0
+        art_note = ('%s %s none. ' % (library.plural(no_art, 'game'), 'has' if no_art == 1 else 'have') if counts
+                    else 'For every game on the card that has none yet. ')
+        play = lambda key, pick=None: (lambda: self.begin_library(key, pick))
+        self.ruled_row(self.screen, 'Add games', 'Any mix of .gb .gbc .gg .sms .sg .nes .lnx files, or zips of them. '
+                       'Each goes in its system\'s folder.',
+                       [('Files', play('games', 'files'), 'secondary'), ('Folder', play('games', 'folder'), 'secondary')])
+        self.ruled_row(self.screen, 'Box art', art_note + library.ART_CREDIT,
+                       [('Get %d' % no_art if no_art else 'Get box art', play('covers'), 'secondary')])
+        self.ruled_row(self.screen, 'Cheats', 'Game Genie, GameShark and Action Replay, for Game Boy, Game Gear and '
+                       'NES games. Select on a game opens them. New games get theirs when you add them.',
+                       [('Get cheats', play('cheats'), 'secondary')])
+        clips = self.ruled_row(self.screen, 'Gameplay clips', '10 s or longer, named like the game.',
+                               [('Files', play('previews', 'files'), 'secondary'),
+                                ('Folder', play('previews', 'folder'), 'secondary')])
+        self.link(clips.note_line, 'How to get clips', self.clips_help, T.accent, self.f_small,
+                  T.ink).pack(side='left', padx=(6, 0))
+        self.ruled_row(self.screen, 'Remove games', 'Deletes them with their box art and clips. Saves and save '
+                       'states stay on the card.', [('Choose…', play('remove'), 'secondary')])
+        self.rule(self.screen)
+        self.replace_box = CheckRow(self, self.screen, 'Replace box art and cheats that are already there',
                                     self.toggle_replace, font=self.f_body)
-        self.replace_box.pack(anchor='w', pady=(12, 4))
+        self.replace_box.pack(anchor='w', pady=(14, 4))
         self.draw_replace()
         self.fit_window()
+
+    @staticmethod
+    def card_counts(root):
+        """(games, with box art, with cheats, clips) on the card in a card reader at root, or None if it can't
+        be read (taken out, say). Reads the folders only, never the files."""
+        try:
+            target = library.FolderTarget(root)
+            games = library.card_games(target)
+            have = {folder: library.existing(target, folder) for folder in (library.ART, cheat_packs.CHEATS,
+                                                                            library.VIDEO)}
+        except (OSError, ValueError):
+            return None
+
+        def count(folder, suffix):
+            return sum(library.mirror(path, folder, suffix).lower() in have[folder] for path, _, _ in games)
+        return (len(games), count(library.ART, '.cma'), count(cheat_packs.CHEATS, '.cmc'),
+                count(library.VIDEO, '.cmv'))
 
     def clips_help(self):
         if messagebox.askyesno('Getting gameplay clips', (
@@ -1435,7 +1455,7 @@ class App:
                 'folder.\n'
                 '4. Open the first part to unzip it. Windows 11 can do this by itself. On a Mac, use a free app '
                 'such as The Unarchiver.\n'
-                '5. Come back here, press FOLDER next to ADD GAMEPLAY CLIPS, and pick the unzipped folder.\n\n'
+                '5. Come back here, press Folder next to Gameplay clips, and pick the unzipped folder.\n\n'
                 'The clips are already named like the games, so they match by themselves. Clips for games that '
                 'aren\'t on your card are skipped. Your own recordings work too: 10 seconds or longer, named '
                 'like the game.\n\nOpen emumovies.com now?')):
@@ -1446,8 +1466,9 @@ class App:
         self.draw_routes()
 
     def draw_routes(self):
-        for key, tile in self.route_rows.items():
-            tile.set(key == self.route)
+        self.route_switch.set(self.route)
+        self.route_note.configure(text={key: note for key, _, note in ROUTES}[self.route],
+                                  fg=T.flag if self.route == 'usb' else T.dim)
 
     def toggle_replace(self):
         self.replace = not self.replace
@@ -1506,7 +1527,42 @@ class App:
             finally:
                 target.close()
         self.library_result = ''
-        self.run(operation, work, folder)
+        if self.route == 'folder':   # a card reader: the Chromatic isn't used
+            self.run(operation, work, folder)
+        else:
+            self.device_job('library', lambda: self.run(operation, work, folder, lock='library'))
+
+    def device_job(self, owner, start):
+        """Start a Library or Cartridge job that uses the Chromatic once core.DEVICE_LOCK is free. While another
+        job holds it (usually the Update tab reading the Chromatic) say so, and try again every 500 ms; leaving
+        the tab drops the job. start() passes the lock on to run (lock=owner), which frees it when the job ends."""
+        self.device_wait = {'owner': owner, 'start': start, 'mode': self.mode}
+        self.retry_device_job(self.device_wait)
+
+    def retry_device_job(self, wait):
+        if wait is not self.device_wait:
+            return   # started already, or replaced by a newer job
+        if self.busy or self.mode != wait['mode']:
+            self.device_wait = None   # the user moved on
+            return
+        if core.DEVICE_LOCK.try_take(wait['owner']):
+            self.device_wait = None
+            self.show_wait('')
+            try:
+                wait['start']()
+            except BaseException:
+                core.DEVICE_LOCK.release(wait['owner'])
+                raise
+            return
+        held = core.DEVICE_LOCK.owner()
+        self.show_wait('Waiting for the Update tab to finish reading' if held == 'inspect' else
+                       DEVICE_BUSY.get(held, 'Another job is using your Chromatic') + '. Waiting until it finishes')
+        self.root.after(500, self.retry_device_job, wait)
+
+    def show_wait(self, text):
+        line = getattr(self, 'wait_line', None)
+        if line is not None and line.winfo_exists():
+            line.configure(text=text)
 
     def ask_games(self, games):
         """From the worker thread: show the game picker and wait for the user's choice ([] = cancel)."""
@@ -1631,6 +1687,7 @@ class App:
                                             '(there\'s no CHROMAGIC folder):\n\n' + str(root) + '\n\nChoose Yes only if '
                                             'this really is the card from your Chromatic.'):
                 return None, None
+            self.card_root = root   # the Library tab counts what is on it
             return (lambda: library.FolderTarget(root)), root
         if self.route == 'wifi':
             address = self.ask_text('Wi-Fi: step 1 of 2', 'On the Chromatic, open Settings, then Wi-Fi '
@@ -2064,44 +2121,43 @@ class App:
 
     # ---------- cartridge ----------
     def show_cartridge(self):
+        """The Cartridge tab: how to reach the Chromatic and Read cart, or the editor once a cart was read."""
         if self.busy:
             return
         self.clear(); self.mode = 'cartridge'; self.set_tab('Cartridge')
         self.set_status('mid', 'Cartridge')
         state = getattr(self, 'cart', None)
-        # From the editor, BACK goes to the Cartridge start screen (connection, restore); from there, home.
-        self.screen_title('Cartridge', self.cart_forget if state else self.show_update,
-                          extra=[('Backup history', self.show_cart_backup_history)],
-                          subtitle=None if state else
-                          'Put Game Gear, Master System, NES, Lynx and Game Boy games on a rewritable Game Boy cart: '
-                          'a ModRetro cart or most flash carts. A Chromatic with Project Halcyon lists them under '
-                          'Games > Cartridge and plays them, even without an SD card. First the whole cart is copied '
-                          'to this computer as a backup.')
         if state:
             return self.cart_editor(state)
         self.cart_route = getattr(self, 'cart_route', 'wifi')
         self.cart_route_picked = getattr(self, 'cart_route_picked', False)
-        self.eyebrow(self.screen, 'How to reach the Chromatic')
-        routes = tk.Frame(self.screen, bg=T.bg); routes.pack(fill='x')
-        self.cart_route_rows = {}
-        for column, (key, name, note) in enumerate(CART_ROUTES):
-            routes.columnconfigure(column, weight=1, uniform='routes')
-            tile = OptionTile(self, routes, name, note, lambda k=key: self.pick_cart_route(k), wrap=360)
-            tile.grid(row=0, column=column, sticky='nsew', padx=(0 if column == 0 else 5, 0 if column == 1 else 5))
-            self.cart_route_rows[key] = tile
-        self.eyebrow(self.screen, 'Before you start, on the Chromatic')
-        self.cart_steps = self.label(self.screen, '', self.f_body, T.mid, wrap=820)
+        top = tk.Frame(self.screen, bg=T.bg); top.pack(fill='x', pady=(6, 0))
+        self.cart_route_switch = Segmented(top, [(key, name) for key, name, _ in CART_ROUTES], self.cart_route,
+                                           self.pick_cart_route, font=self.f_small)
+        self.cart_route_switch.pack(side='right', anchor='n', pady=(6, 0))
+        words = tk.Frame(top, bg=T.bg); words.pack(side='left', fill='x', expand=True)
+        self.label(words, 'Cartridge', self.f_display, T.ink).pack(anchor='w')
+        self.label(words, 'Put Game Gear, Master System, NES, Lynx and Game Boy games on a rewritable Game Boy cart: '
+                   'a ModRetro cart or most flash carts. A Chromatic with Project Halcyon lists them under Games > '
+                   'Cartridge and plays them, even without an SD card. First the whole cart is copied to this '
+                   'computer as a backup.', self.f_small, T.dim, wrap=560).pack(anchor='w', pady=(2, 0))
+        self.cart_route_note = self.label(self.screen, '', self.f_small, T.dim, wrap=820)
+        self.cart_route_note.pack(anchor='w', pady=(10, 0))
+        self.label(self.screen, 'Before you start, on the Chromatic', self.f_small_strong, T.ink).pack(anchor='w',
+                                                                                                    pady=(12, 2))
+        self.cart_steps = self.label(self.screen, '', self.f_small, T.mid, wrap=820)
         self.cart_steps.pack(anchor='w')
+        self.wait_line = self.label(self.screen, '', self.f_small, T.flag, wrap=820)
+        self.wait_line.pack(anchor='w', pady=(6, 8))
         self.cart_route_poll = object()
         self.cart_route_auto(self.cart_route_poll)
-        self.eyebrow(self.screen, 'Start')
-        for title, text, button, command, kind in [
-                ('Read cart', 'Back up the ROM and any save memory, then open the cartridge editor.',
-                 'Read cart', self.begin_cart_read, 'primary'),
-                ('Restore a cart backup', 'Write a backup made here back onto the cart, exactly as it was.',
-                 'Choose…', self.begin_cart_restore, 'secondary')]:
-            _, buttons, _ = self.action_card(self.screen, title, text)
-            self.button(buttons, button, command, kind).pack(side='right')
+        self.ruled_row(self.screen, 'Read cart', 'Back up the ROM and any save memory, then open the cartridge editor.',
+                       [('Read cart', self.begin_cart_read, 'primary')])
+        self.ruled_row(self.screen, 'Restore a cart backup', 'Write a backup made here back onto the cart, exactly '
+                       'as it was.', [('Choose…', self.begin_cart_restore, 'secondary')])
+        self.rule(self.screen)
+        links = tk.Frame(self.screen, bg=T.bg); links.pack(fill='x', pady=(12, 0))
+        self.link(links, 'Backup history', self.show_cart_backup_history, T.accent, self.f_small, T.ink).pack(side='left')
         self.fit_window()
 
     def pick_cart_route(self, key):
@@ -2123,8 +2179,8 @@ class App:
         self.root.after(1500, self.cart_route_auto, poll)
 
     def draw_cart_routes(self):
-        for key, tile in self.cart_route_rows.items():
-            tile.set(key == self.cart_route)
+        self.cart_route_switch.set(self.cart_route)
+        self.cart_route_note.configure(text={key: note for key, _, note in CART_ROUTES}[self.cart_route])
         last = ('3. Open Settings > Wi-Fi & USB > Wi-Fi (USB transfers off) and turn it on. It shows an address and a code (0.3.0 and '
                 'earlier: press A for the code). You\'ll type both here.' if self.cart_route == 'wifi' else
                 '3. Press Menu and open Settings > Wi-Fi & USB: turn Wi-Fi off and USB transfers on. Plug it into this '
@@ -2278,7 +2334,7 @@ class App:
                                 'games': list(info.games), 'mode': self.cart_mode_of(info), 'own_art': info.own_art}
         self.cart_loaded = None
         self.cart_result = ''
-        self.run('cart_read', work, None)
+        self.device_job('cartridge', lambda: self.run('cart_read', work, None, lock='cartridge'))
 
     @staticmethod
     def cart_done(cart, finish, failed=False):
@@ -2334,74 +2390,86 @@ class App:
         self.show_cartridge()
         self.set_status('up', 'Backup saved')
 
-    # The editor: the cart's games, how full it gets, and WRITE.
+    # The editor: the cart's games, how full it gets, and Write to cart.
     def cart_editor(self, state):
         info = state['info']
-        size = '%g MB' % (info.capacity / 1048576)
-        what = info.own_title or ('Chromatic cart' if info.dedicated else 'no game of its own')
-        head = tk.Frame(self.screen, bg=T.bg); head.pack(fill='x', pady=(2, 0))
-        self.label(head, '%s cart, %s' % (size, what), self.f_body_big, T.mid).pack(side='left')
-        self.link(head, 'Open backup folder', lambda: self.open_folder(str(state['backup'].parent)), T.accent,
-                  self.f_small, T.ink).pack(side='right')
-        row = tk.Frame(self.screen, bg=T.bg); row.pack(fill='x', side='bottom', pady=(14, 0))
-        self.cart_write_button = self.button(row, 'Write to cart', self.begin_cart_write, 'primary')
-        self.cart_write_button.pack(side='right')
-        self.button(row, 'Read again', self.begin_cart_read).pack(side='right', padx=(0, 10))
-        self.button(row, 'Restore backup…', self.begin_cart_restore).pack(side='right', padx=(0, 10))
-        self.eyebrow(self.screen, 'What kind of cart', pady=(14, 8))
-        self.cart_modes = {}
         own = info.own_title
-        options = ([('keep', 'Keep it', 'Keep %s first: it still plays on any Game Boy.' % own)] if own else []) + [
+        what = own or ('Chromatic cart' if info.dedicated else 'no game of its own')
+        top = tk.Frame(self.screen, bg=T.bg); top.pack(fill='x', pady=(6, 0))
+        options = ([('keep', 'Keep it', 'Keep %s first: it still plays on any Game Boy. Added games are for the '
+                     'Chromatic.' % own)] if own else []) + [
             ('replace', 'Own game', 'Put a Game Boy game of your choice first%s, so any Game Boy plays it. More '
              'games can still go on for the Chromatic.' % (' instead of %s' % own if own else '')),
             ('magic', 'Chromatic cart', 'Only games for the Chromatic, behind a title card. With one game, it '
              'starts straight away.')]
-        self.cart_mode_row = modes = tk.Frame(self.screen, bg=T.bg); modes.pack(fill='x')
-        for column, (key, name, text) in enumerate(options):
-            modes.columnconfigure(column, weight=1, uniform='modes')
-            tile = OptionTile(self, modes, name, text, lambda k=key: self.cart_set_mode(k),
-                              wrap=230 if len(options) == 3 else 360)
-            tile.grid(row=0, column=column, sticky='nsew',
-                      padx=(0 if column == 0 else 5, 0 if column == len(options) - 1 else 5))
-            self.cart_modes[key] = tile
-        self.cart_own_row = Card(self.screen, pad=(20, 14))
-        pick = tk.Frame(self.cart_own_row.body, bg=T.surface); pick.pack(fill='x')
+        self.cart_mode_notes = {key: note for key, _, note in options}
+        self.cart_mode_switch = Segmented(top, [(key, name) for key, name, _ in options], state['mode'],
+                                          self.cart_set_mode, font=self.f_small)
+        self.cart_mode_switch.pack(side='right', anchor='n', pady=(6, 0))
+        words = tk.Frame(top, bg=T.bg); words.pack(side='left', fill='x', expand=True)
+        self.label(words, '%g MB cart' % (info.capacity / 1048576), self.f_display, T.ink).pack(anchor='w')
+        line = tk.Frame(words, bg=T.bg); line.pack(anchor='w', pady=(2, 0))
+        self.label(line, '%s · backed up' % what, self.f_small, T.dim).pack(side='left')
+        self.link(line, 'Open backup folder', lambda: self.open_folder(str(state['backup'].parent)), T.accent,
+                  self.f_small, T.ink).pack(side='left', padx=(10, 0))
+        self.cart_mode_row = self.cart_mode_note = self.label(self.screen, '', self.f_small, T.mid, wrap=820)
+        self.cart_mode_note.pack(anchor='w', pady=(8, 0))
+        # Own game: which one goes first, and whether its save chip is wiped (shown by draw_cart).
+        self.cart_own_row = tk.Frame(self.screen, bg=T.bg)
+        pick = tk.Frame(self.cart_own_row, bg=T.bg); pick.pack(fill='x')
         self.button(pick, 'Choose game…', self.cart_pick_own).pack(side='left')
         self.cart_own_label = self.label(pick, '', self.f_body, T.ink, wrap=560)
         self.cart_own_label.pack(side='left', padx=(12, 0))
-        self.cart_save_box = CheckRow(self, self.cart_own_row.body, '', self.cart_toggle_clear, wrap=700, font=self.f_body)
+        self.cart_save_box = CheckRow(self, self.cart_own_row, '', self.cart_toggle_clear, wrap=700, font=self.f_small)
         self.cart_save_box.pack(fill='x', pady=(10, 0))
         self.cart_clear_note = self.cart_save_box.text
-        self.cart_games_title = self.eyebrow(self.screen, 'Games on the cart', pady=(16, 8)).winfo_children()[0]
-        card, self.cart_list = self.list_card(self.screen, selectmode='extended', font=self.f_mono, height=5)
-        card.pack(fill='x')
-        self.cart_empty = self.label(card.body, 'No games on the cart yet. Use Add games… to put some on.',
-                                     self.f_body, T.mid, bg=T.surface)
+        self.wait_line = self.label(self.screen, '', self.f_small, T.flag, wrap=820)
+        self.wait_line.pack(anchor='w', pady=(4, 0))
+        self.cart_games_title = self.label(self.screen, 'Games on the cart', self.f_small, T.dim)
+        self.cart_games_title.pack(anchor='w', pady=(10, 4))
+        self.rule(self.screen)
+        games = tk.Frame(self.screen, bg=T.bg); games.pack(fill='x', pady=(6, 6))
+        self.cart_list = tk.Listbox(games, activestyle='none', relief='flat', highlightthickness=0, borderwidth=0,
+                                    bg=T.bg, fg=T.ink, selectbackground=T.accent, selectforeground=T.on_accent,
+                                    exportselection=False, selectmode='extended', font=self.f_mono, height=5)
+        bar = ScrollBar(games, self.cart_list.yview); self.cart_list.configure(yscrollcommand=bar.set)
+        bar.pack(side='right', fill='y', padx=(8, 0))
+        self.cart_list.pack(side='left', fill='both', expand=True)
+        self.cart_empty = self.label(games, 'No games on the cart yet. Use Add games to put some on.', self.f_body,
+                                     T.mid)
+        self.rule(self.screen)
         buttons = tk.Frame(self.screen, bg=T.bg); buttons.pack(fill='x', pady=(10, 0))
-        for text, command in [('Add games…', self.cart_add_games), ('Replace ROM…', self.cart_replace_rom),
+        for text, command in [('Add games', self.cart_add_games), ('Replace ROM', self.cart_replace_rom),
                               ('Remove', self.cart_remove)]:
             self.button(buttons, text, command).pack(side='left', padx=(0, 8))
-        tk.Frame(buttons, bg=T.rule, width=1, height=24).pack(side='left', padx=(4, 12))
-        self.label(buttons, 'Box art', self.f_small, T.dim).pack(side='left', padx=(0, 8))
-        for text, command in [('Find art', self.cart_find_art), ('Pick art…', self.cart_pick_art),
-                              ('No art', self.cart_clear_art)]:
-            self.button(buttons, text, command).pack(side='left', padx=(0, 8))
-        self.cart_note = self.label(self.screen, '', self.f_body, T.mid, wrap=820)
+        for text, command in [('None', self.cart_clear_art), ('Pick', self.cart_pick_art), ('Find', self.cart_find_art)]:
+            self.button(buttons, text, command).pack(side='right', padx=(8, 0))
+        self.label(buttons, 'Box art', self.f_small, T.dim).pack(side='right')
+        self.cart_note = self.label(self.screen, '', self.f_small, T.mid, wrap=820)
         self.cart_note.pack(anchor='w', pady=(8, 0))
-        self.eyebrow(self.screen, 'Cart space', pady=(16, 8))
+        self.cart_bar_text = self.label(self.screen, '', self.f_small, T.mid)
+        self.cart_bar_text.pack(anchor='w', pady=(14, 4))
         self.cart_bar = tk.Canvas(self.screen, height=20, bg=T.bg, highlightthickness=0); self.cart_bar.pack(fill='x')
-        legend = tk.Frame(self.screen, bg=T.bg); legend.pack(fill='x', pady=(6, 0))
-        self.cart_bar_text = self.label(legend, '', self.f_small, T.mid); self.cart_bar_text.pack(side='left')
+        legend = tk.Frame(self.screen, bg=T.bg); legend.pack(fill='x', pady=(4, 0))
         self.cart_legend = []
-        for text, role in [('Box art', 'ink'), ('Games', 'accent'), (info.own_title or 'Cart program', 'dim')]:
+        for text, role in [('Box art', 'ink'), ('Games', 'accent'), (own or 'Cart program', 'dim')]:
             name = self.label(legend, text, self.f_small, T.mid); name.pack(side='right', padx=(0, 14))
             swatch = tk.Canvas(legend, width=12, height=12, bg=T.bg, highlightthickness=0)
             rounded(swatch, 0, 0, 12, 12, 3, T[role]); swatch.pack(side='right', padx=(0, 6))
             self.cart_legend.append(name)
-        self.eyebrow(self.screen, 'Saves and states without an SD card', pady=(16, 8))
+        self.label(self.screen, 'Saves and states without an SD card', self.f_small, T.mid).pack(anchor='w', pady=(10, 4))
         self.store_bar = tk.Canvas(self.screen, height=20, bg=T.bg, highlightthickness=0); self.store_bar.pack(fill='x')
         self.store_bar_text = self.label(self.screen, '', self.f_small, T.mid, wrap=820)
-        self.store_bar_text.pack(anchor='w', pady=(6, 0))
+        self.store_bar_text.pack(anchor='w', pady=(4, 0))
+        bottom = tk.Frame(self.screen, bg=T.bg); bottom.pack(fill='x', pady=(16, 0))
+        self.cart_write_button = self.button(bottom, 'Write to cart', self.begin_cart_write, 'primary')
+        self.cart_write_button.pack(side='right')
+        for i, (text, command) in enumerate([('Backup history', self.show_cart_backup_history),
+                                             ('Restore a cart backup', self.begin_cart_restore),
+                                             ('Read again', self.begin_cart_read), ('Close cart', self.cart_forget)]):
+            if i:
+                self.label(bottom, '·', self.f_small, T.dim).pack(side='left', padx=6)
+            self.link(bottom, text, command, T.accent, self.f_small, T.ink).pack(side='left')
         for canvas in (self.cart_bar, self.store_bar):
             canvas.bind('<Configure>', lambda e: self.draw_cart())
         self.screen.after(50, self.draw_cart)
@@ -2525,8 +2593,8 @@ class App:
         info = state['info']
         mode = state['mode']
         dedicated = mode == 'magic'
-        for key, tile in getattr(self, 'cart_modes', {}).items():
-            tile.set(key == mode)
+        self.cart_mode_switch.set(mode)
+        self.cart_mode_note.configure(text=self.cart_mode_notes.get(mode, ''))
         own = state.get('own_rom')
         if mode == 'replace':
             self.cart_own_row.pack(fill='x', pady=(10, 0), after=self.cart_mode_row)
@@ -2542,8 +2610,8 @@ class App:
                       (new, old)))
         else:
             self.cart_own_row.pack_forget()
-        self.cart_games_title.configure(text='MORE GAMES (FOR THE CHROMATIC)' if mode == 'replace' else
-                                        'GAMES ON THE CART' if mode == 'magic' else 'ADDED GAMES (FOR THE CHROMATIC)')
+        self.cart_games_title.configure(text='More games (for the Chromatic)' if mode == 'replace' else
+                                        'Games on the cart' if mode == 'magic' else 'Added games (for the Chromatic)')
         self.cart_list.delete(0, 'end')
         # The game that goes first stays on the cart: show it as a fixed first row.
         first = ((own['title'], len(own['image'])) if mode == 'replace' and own else
@@ -2571,7 +2639,7 @@ class App:
         self.draw_segments(self.cart_bar, parts[:-1], info.capacity, colours)
         free = info.capacity - used
         self.cart_bar_text.configure(
-            text='%d%% full, %.2f MB of %g MB used, %s' % (round(100 * used / info.capacity), used / 1048576,
+            text='Space · %d%% full, %.2f MB of %g MB used, %s' % (round(100 * used / info.capacity), used / 1048576,
                                                              info.capacity / 1048576,
                                                              '%d KB free' % (free // 1024) if free >= 0 else
                                                              '%d KB too much' % (-free // 1024)),
@@ -2599,6 +2667,7 @@ class App:
         if warn and target is not None:
             note = ' '.join(own['notes']) + ' ' + note
         self.cart_note.configure(text=note, fg=T.down if target is None else (T.flag if warn else T.mid))
+        self.cart_write_button.set_text('Write to cart · %d KB' % (moved // 1024) if changed else 'Write to cart')
         self.cart_write_button.set_enabled(changed)
 
     def cart_selected(self):
@@ -2729,7 +2798,7 @@ class App:
             library.emit('step', key='cart_editor')
 
         self.cart_result = ''
-        self.run('cart_save_snapshot', work, None)
+        self.device_job('cartridge', lambda: self.run('cart_save_snapshot', work, None, lock='cartridge'))
 
     def cart_save_target(self, port):
         route, detail = port
@@ -3068,7 +3137,7 @@ class App:
                     raise ValueError('ROM verified on the cartridge. SD save cleanup stopped. %s' % exc) from exc
                 self.cart_result += ' The selected SD saves were backed up and cleared.'
         self.cart_result = ''
-        self.run(operation, work, None)
+        self.device_job('cartridge', lambda: self.run(operation, work, None, lock='cartridge'))
 
     # ---------- finished ----------
     def finished(self, error):

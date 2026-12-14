@@ -4,6 +4,7 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 import app
+import core
 import cart_backups
 import cartridge
 import library
@@ -34,12 +35,21 @@ class ReplaceRom(TestCase):
         self.editor.draw_cart = Mock()
         self.editor.show_cartridge = Mock()
         self.editor.cart_connection = lambda: ('usb', 'simulated')
-        self.editor.run = lambda op, work, folder: work()
+        self.editor.run = self.run_now
+        self.editor.mode, self.editor.device_wait = 'cartridge', None
         self.sd = self.root / 'SD'
         self.save = self.sd / 'CHROMAGIC' / 'CART' / 'Test Game.SAV'
         self.save.parent.mkdir(parents=True)
         self.save.write_bytes(b'old progress')
         self.editor.cart_save_target = lambda port: library.FolderTarget(self.sd)
+
+    @staticmethod
+    def run_now(operation, work, folder, lock=None):
+        """App.run without the window: the work at once, then the device lock freed as run frees it."""
+        try:
+            work()
+        finally:
+            core.DEVICE_LOCK.release(lock)
 
     def select_new_rom(self, keep):
         def choice(title, text, **kwargs):

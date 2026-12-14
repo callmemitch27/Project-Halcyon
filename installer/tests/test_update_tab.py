@@ -93,6 +93,17 @@ class UpdateTab(unittest.TestCase):
         a.set_gb('experimental')
         self.assertEqual(a.choice.gb, 'experimental')
 
+    def test_toggle_ggnes_keeps_a_default_ticked_gb(self):
+        a = self.show(OLD)   # its Game Boy core is out of date, so Game Boy is ticked by default
+        defaults = plan.make_plan(OLD).writes
+        self.assertTrue(a.row_widgets['gb'].ticked and not a.row_widgets['gb'].locked)
+        a.toggle('ggnes')
+        self.assertTrue(a.row_widgets['gb'].locked and a.row_widgets['gb'].ticked)
+        a.toggle('ggnes')
+        # Game Boy was ticked before the lock: it stays ticked when the lock goes.
+        self.assertTrue(a.row_widgets['gb'].ticked and not a.row_widgets['gb'].locked)
+        self.assertEqual(a.current_plan().writes, defaults)
+
     def test_update_calls_run_with_choice_and_expect(self):
         a = self.show(OLD)
         a.toggle('lynx')
@@ -155,6 +166,7 @@ class UpdateTab(unittest.TestCase):
             self.assertIn(str(found), box.askyesnocancel.call_args[0][1])
             op, work, kw = works[0]
             work()
+        self.assertIn(app.RESTORE_KEEP_ON, box.askyesnocancel.call_args[0][1])
         self.assertEqual((op, kw), ('restore', {'lock': 'restore'}))
         self.assertEqual(restore.call_args[0][0], found)
 
