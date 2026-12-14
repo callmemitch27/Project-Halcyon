@@ -272,5 +272,39 @@ class MatchesFpgaPlan(unittest.TestCase):
         self.assertEqual(core.fpga_plan('three-systems', ts.MB1, {}), (True, True, True, True, True))
 
 
+
+class ReadError(unittest.TestCase):
+    """A three-systems unit that gave no versions is a failed read, not a plan: its record can't be believed,
+    so an Experimental unit would read as unknown and default to Standard."""
+    def test_three_systems_without_versions_is_a_read_error(self):
+        self.assertTrue(plan.versions_unread(device(running=None, record={**CURRENT, core.SLOT_GB: PAST_NEXT})))
+        self.assertFalse(plan.versions_unread(device()))
+        # The other untrusted cases stay plans: an old FPGA, and the stock layout (older firmware has no fwversion).
+        self.assertFalse(plan.versions_unread(device(running=ts.MB1 | {'fpga': '18.38'})))
+        self.assertFalse(plan.versions_unread(device(layout='stock', running=None, record={})))
+        self.assertIn('Read again', plan.VERSIONS_UNREAD)
+
+
+class GgNesSlots(unittest.TestCase):
+    """Game Gear + NES is one row. Ticked by default because one slot differs, only that slot is written;
+    ticked by the user (Reinstall everything included), both are."""
+    RECORD = {**CURRENT, core.SLOT_GG: '1' * 64}
+
+    def test_default_tick_writes_only_the_slot_that_differs(self):
+        p = plan.make_plan(device(record=self.RECORD))
+        self.assertIn('fpga_gg', p.run_steps)
+        self.assertNotIn('fpga_nes', p.run_steps)
+        # The estimate counts the cores actually written: temporary, Game Gear and Game Boy.
+        self.assertEqual(p.estimate_s, 10 + 3 * 150 + 30)
+
+    def test_user_tick_writes_both(self):
+        for choice in (ticks('ggnes'), ticks('mcu', 'gb', 'ggnes', 'lynx')):
+            p = plan.make_plan(device(record=self.RECORD), choice)
+            self.assertIn('fpga_gg', p.run_steps, choice)
+            self.assertIn('fpga_nes', p.run_steps, choice)
+
+    def test_link_warning_names_this_release(self):
+        self.assertIn(core.RELEASE.removeprefix('halcyon-'), plan.LINK_WARNING)
+
 if __name__ == '__main__':
     unittest.main()

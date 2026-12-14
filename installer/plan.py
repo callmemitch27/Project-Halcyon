@@ -1,5 +1,6 @@
 """Pure planner: what the device has plus what the user ticked gives rows, ordered write steps and an estimate.
 No I/O. core.run executes a Plan; the window draws its rows."""
+import math
 from dataclasses import dataclass, field
 
 ITEMS = ('backup', 'mcu', 'gb', 'ggnes', 'lynx')
@@ -14,9 +15,21 @@ AFTER_OTHERS = 'Needed after writing other cores'
 SWITCHING = 'Switching the Game Boy core'
 FIRST_BACKUP = 'First backup of this Chromatic'
 KEPT = "Your Experimental core is kept: this download doesn't include it"
-LINK_WARNING = 'The link cable needs the 1.3.0 Game Boy core'
 MIXING = 'Mixing releases is untested'
 REWRITING = 'Already current, rewriting anyway'
+VERSIONS_UNREAD = "Couldn't read the versions. Read again."
+
+
+def link_warning():
+    """'The link cable needs the 1.3.0 Game Boy core', from core.RELEASE (also plan.LINK_WARNING)."""
+    import core   # core imports plan: read at use, not at import
+    return f"The link cable needs the {core.RELEASE.removeprefix('halcyon-')} Game Boy core"
+
+
+def __getattr__(name):
+    if name == 'LINK_WARNING':
+        return link_warning()
+    raise AttributeError(f"module 'plan' has no attribute {name!r}")
 
 
 @dataclass(frozen=True)
@@ -55,6 +68,7 @@ class Plan:
     estimate_s: int
     record_after: dict
     table: bool
+    run_steps: list = field(default_factory=list)   # steps as core.run writes them (Game Gear + NES per slot)
 
     @property
     def writes(self):
@@ -71,6 +85,13 @@ def _running_fpga(device):
 def trusted(device):
     """The core record is believed only on the three-systems layout with a 50.x core answering."""
     return device.layout == 'three-systems' and _running_fpga(device).startswith('50.')
+
+
+def versions_unread(device):
+    """A three-systems unit that gave no versions: a failed read, not a plan. Planned, its record couldn't be
+    believed, so an Experimental unit would read as unknown and default to Standard. The window and halcyon.py
+    say VERSIONS_UNREAD instead. (Stock firmware too old for fwversion, and an old FPGA, stay plans.)"""
+    return device.layout == 'three-systems' and device.running is None
 
 
 def installed_gb(device):
@@ -146,7 +167,7 @@ def make_plan(device, choice=Choice()):
     gb_record = device.record.get(core.SLOT_GB)
     warnings = {}
     if ticked['mcu'] and not ticked['gb'] and not keep_experimental and gb_record != core.digest(gb_key):
-        warnings['gb'] = LINK_WARNING
+        warnings['gb'] = link_warning()
     if ticked['gb'] and not ticked['mcu'] and not mcu_current:
         warnings['mcu'] = MIXING
     for k, on in ticked.items():
@@ -192,8 +213,22 @@ def make_plan(device, choice=Choice()):
             rows.append(Row(key, LABELS[key], statuses[key], on, key in locked,
                             locked[key][1] if key in locked else '', warnings.get(key, '')))
 
+    # Game Gear + NES ticked by default because it differs: only the slot whose record differs is written
+    # (with a trusted record). Ticked by the user (Reinstall everything too) or while current: both are.
+    run_steps = list(steps)
+    by_default = choice.ticks is None or 'ggnes' not in choice.ticks
+    if ticked['ggnes'] and by_default and not is_current['ggnes'] and is_trusted:
+        same = {key for key, slot in (('fpga_gg', core.SLOT_GG), ('fpga_nes', core.SLOT_NES))
+                if device.record.get(slot) == core.digest(key)}
+        run_steps = [step for step in steps if step not in same]
+
     est = ESTIMATE_S
     estimate = est['backup_full'] if fresh else est['backup_reused']
-    estimate += est['mcu'] * ticked['mcu'] + est['fpga_core'] * sum(s.startswith('fpga_') for s in steps)
+    estimate += est['mcu'] * ticked['mcu'] + est['fpga_core'] * sum(s.startswith('fpga_') for s in run_steps)
     estimate += est['table'] * stock + est['confirm']
-    return Plan(rows, steps, gb_key, temporary, estimate, record_after, stock)
+    return Plan(rows, steps, gb_key, temporary, estimate, record_after, stock, run_steps)
+
+
+def minutes(p):
+    """The estimate in whole minutes, rounded up (the window's button and halcyon.py)."""
+    return max(1, math.ceil(p.estimate_s / 60))

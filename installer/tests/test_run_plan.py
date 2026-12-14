@@ -75,6 +75,25 @@ class RunPlan(unittest.TestCase):
                                                     (core.SLOT_GB, core.IMAGES['fpga_gb'][0])])
         self.assertEqual(self.records, [{core.SLOT_NES: NES, core.SLOT_LYNX: LYNX}, CURRENT])
 
+    def test_reinstall_everything_writes_both_ggnes_slots(self):
+        # A user tick (Reinstall everything, or Game Gear + NES on its own) writes both slots, even when only
+        # one differs; the default tick writes only the one that differs (the test above).
+        record = {**CURRENT, core.SLOT_GG: '1' * 64}
+        for choice in (ticks('mcu', 'gb', 'ggnes', 'lynx'), ticks('ggnes')):
+            _, writes, error, _ = self.run_plan(choice, running=core.TARGET, record=record)
+            self.assertIsNone(error, choice)
+            written = self.fpga_writes(writes)
+            self.assertIn((core.SLOT_GG, core.IMAGES['fpga_gg'][0]), written, choice)
+            self.assertIn((core.SLOT_NES, core.IMAGES['fpga_nes'][0]), written, choice)
+
+    def test_versions_unread_on_three_systems_refuses(self):
+        # A failed version read is not a plan: never run one (an Experimental unit would become Standard).
+        record = {**CURRENT, core.SLOT_GB: test_gb_next.NEXT_DIGEST}
+        events, writes, error, _ = self.run_plan(Choice(), running=None, record=record)
+        self.assertEqual(str(error), plan.VERSIONS_UNREAD)
+        self.assertEqual(writes, [])
+        self.assertNotIn('read_flash', events)
+
     def test_device_changed_since_read_refuses(self):
         events, writes, error, _ = self.run_plan(Choice(), running=core.TARGET, expect=seen(OLD_RELEASE, CURRENT))
         self.assertEqual(str(error), core.DEVICE_CHANGED)
@@ -227,6 +246,59 @@ class ProgrammerFree(unittest.TestCase):
                 with self.assertRaises(ValueError) as caught:
                     confirm(dict(core.INSTALLED), lambda s: None, lambda s: None)
             self.assertEqual(str(caught.exception), core.not_confirmed(OLD_RELEASE))
+
+
+
+class OtherProcess(unittest.TestCase):
+    """core.PROCESS_LOCK: one installer or halcyon.py at a time on the Chromatic, across processes."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = patch.object(core, 'LOCK_FILE', Path(self.tmp.name) / 'halcyon-installer.lock')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.other = core.ProcessLock()   # a second holder: its own file handle, as another process has
+        self.addCleanup(self.other.release)
+
+    def test_another_holder_blocks_inspect_and_run(self):
+        self.assertTrue(self.other.try_take())
+        touched = AssertionError('the Chromatic was used')
+        with patch.object(core, 'device_ports', side_effect=touched), patch.object(core, 'version', side_effect=touched), \
+                patch.object(core, 'read_flash', side_effect=touched), patch.object(core, 'run_tool', side_effect=touched):
+            for call in (lambda: core.inspect('test', Path(self.tmp.name) / 'b'),
+                         lambda: core.run('test', Path(self.tmp.name) / 'b', lambda s: None, ticks('mcu')),
+                         lambda: core.backup_only('test', Path(self.tmp.name) / 'b', lambda s: None, programmer=False),
+                         lambda: core.uninstall('test', Path(self.tmp.name) / 'b', lambda s: None),
+                         lambda: core.restore(Path(self.tmp.name) / 'x.bin', Path(self.tmp.name) / 'r', lambda s: None)):
+                with self.assertRaises(core.DeviceInUse) as caught:
+                    call()
+                self.assertIn('halcyon.py', str(caught.exception))
+        self.assertTrue(core.PROCESS_LOCK.busy())
+
+    def test_release_frees_it(self):
+        self.assertTrue(self.other.try_take())
+        self.assertFalse(core.PROCESS_LOCK.try_take())
+        self.other.release()
+        self.assertFalse(core.PROCESS_LOCK.busy())
+        self.assertTrue(core.PROCESS_LOCK.try_take())
+        self.assertTrue(core.PROCESS_LOCK.try_take())   # re-entrant in one process (install calls run)
+        self.assertFalse(self.other.try_take())
+        core.PROCESS_LOCK.release()
+        self.assertFalse(self.other.try_take())        # still held once
+        core.PROCESS_LOCK.release()
+        self.assertTrue(self.other.try_take())
+
+    def test_runs_take_it(self):
+        _, writes, error, stage = RunPlan.perform(self, 'run', **UPDATE, running=OLD_RELEASE, record=CURRENT,
+                                                  choice=ticks('mcu'), expect=seen(OLD_RELEASE, CURRENT))
+        self.assertIsNone(error)
+        self.assertFalse(core.PROCESS_LOCK.busy())     # released at the end
+        seen_held = []
+        with patch.object(core, 'check_local_images', side_effect=lambda images: seen_held.append(
+                self.other.try_take()) or {}):
+            with self.assertRaises(Exception):
+                core.run('test', Path(self.tmp.name) / 'b', lambda s: None, ticks('mcu'))
+        self.assertEqual(seen_held, [False])           # held while run works
 
 
 class WaitForVersion(unittest.TestCase):

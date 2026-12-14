@@ -175,6 +175,12 @@ DEVICE_BUSY = {'inspect': 'The installer is still reading your Chromatic',
                'recheck': 'The installer is checking that your Chromatic started up',
                'library': 'The Library tab is using your Chromatic',
                'cartridge': 'The Cartridge tab is using your Chromatic'}
+# Another installer window or halcyon.py holds the Chromatic (core.PROCESS_LOCK): the Update tab's own read waits,
+# and the actions refuse.
+ELSEWHERE_NOTE = 'Another Project Halcyon installer or halcyon.py is using your Chromatic. It is read when that finishes.'
+ELSEWHERE_BUSY = ('Another Project Halcyon installer or halcyon.py is using your Chromatic. Wait until it finishes, '
+                  'then try again.')
+RESTORE_MENU = 'More > Restore a backup… on the Update tab'
 # Said before Restore starts, whichever way the backup was chosen.
 RESTORE_KEEP_ON = 'Keep the Chromatic on and plugged in until it says Done.'
 # How the library reaches the SD card: key, label, speed note.
@@ -737,6 +743,7 @@ class App:
             self.demo_root = Path(tempfile.mkdtemp())
         self.consent = demo is not None or settings.consented(APP_VERSION)
         self.device, self.choice, self.read_port, self.read_error, self.reading = None, plan.Choice(), None, None, False
+        self.elsewhere = None   # ELSEWHERE_NOTE while another process holds the Chromatic
         self.ports, self.row_widgets, self.update_plan, self.tab = [], {}, None, 'Update'
         self.device_wait = None   # a Library or Cartridge job waiting for the device
         self.card_root = self.counts_cache = None   # the card reader's card, and what is on it
@@ -1051,8 +1058,8 @@ class App:
         device = self.device
         p = self.current_plan() if device is not None else None
         if device is None:
-            text = self.read_error or ('Reading your Chromatic (its menu restarts briefly)' if self.reading
-                                       else 'Connect one Chromatic')
+            text = self.read_error or self.elsewhere or ('Reading your Chromatic (its menu restarts briefly)'
+                                                         if self.reading else 'Connect one Chromatic')
             self.device_line.configure(text=text, fg=T.flag if self.read_error else T.dim)
         else:
             self.device_line.configure(text=self.describe(device), fg=T.dim)
@@ -1096,7 +1103,7 @@ class App:
             self.link(bottom, 'Read again', self.read_again, T.accent, self.f_small, T.ink).pack(side='left', padx=(16, 0))
         text = 'Update'
         if p is not None:
-            minutes = max(1, math.ceil(p.estimate_s / 60))
+            minutes = plan.minutes(p)
             text = ('%s · about %d min' % ('Install' if device.layout == 'stock' else 'Update', minutes) if p.writes
                     else 'Nothing to write')
         self.update_button = self.button(bottom, text, self.begin_update, 'primary')
@@ -1173,7 +1180,7 @@ class App:
             self.set_status('flag', 'Plug in and switch on your Chromatic')
         if self.consent and len(ports) != 1:
             if self.device is not None or self.read_port is not None or self.read_error or self.reading:
-                self.device = self.read_port = self.read_error = None
+                self.device = self.read_port = self.read_error = self.elsewhere = None
                 self.reading, self.choice = False, plan.Choice()
                 self.draw_update()
         elif self.consent and ports[0] != self.read_port:
@@ -1209,6 +1216,13 @@ class App:
             return self.draw_update()
         if not core.DEVICE_LOCK.try_take('inspect'):
             return
+        if core.PROCESS_LOCK.busy():   # another installer or halcyon.py: skip quietly, the next poll tries again
+            core.DEVICE_LOCK.release('inspect')
+            if self.elsewhere != ELSEWHERE_NOTE:
+                self.elsewhere = ELSEWHERE_NOTE
+                self.draw_update()
+            return
+        self.elsewhere = None
         self.read_port, self.device, self.read_error, self.reading = port, None, None, True
         self.choice = plan.Choice()
         self.draw_update()
@@ -1231,6 +1245,11 @@ class App:
             return   # unplugged or replaced while it was read
         self.reading, self.device, self.choice = False, device, plan.Choice()
         self.read_error = 'Couldn\'t read your Chromatic. ' + error if error else None
+        if error == core.DEVICE_IN_USE:   # taken by another process since the check: read when it lets go
+            self.read_port, self.read_error, self.elsewhere = None, None, ELSEWHERE_NOTE
+        elif device is not None and plan.versions_unread(device):
+            # No versions from a three-systems unit: a failed read, never a plan (its core would read as unknown).
+            self.device, self.read_error = None, plan.VERSIONS_UNREAD
         self.draw_update()
 
     @staticmethod
@@ -1244,7 +1263,11 @@ class App:
     def take_device(self, owner):
         """core.DEVICE_LOCK for a job; if another job holds it, say so plainly and return False."""
         if core.DEVICE_LOCK.try_take(owner):
-            return True
+            if not core.PROCESS_LOCK.busy():
+                return True
+            core.DEVICE_LOCK.release(owner)
+            messagebox.showinfo('Project Halcyon', ELSEWHERE_BUSY)
+            return False
         held = DEVICE_BUSY.get(core.DEVICE_LOCK.owner(), 'Another job is using your Chromatic')
         messagebox.showinfo('Project Halcyon', held + '. Wait until it finishes, then try again.')
         return False
@@ -1331,13 +1354,14 @@ class App:
                 chosen = core.restore_backup(mac, settings.known_roots())
                 if chosen is not None:
                     _, app = core.check_restore_backup(chosen)
+                    made = core.earlier_label(Path(chosen).parent, year=True)
             except (OSError, ValueError):
                 chosen = None   # damaged or not one Restore can use: let the user pick
         if chosen is not None:
             answer = messagebox.askyesnocancel('Project Halcyon', (
-                'Restore this Chromatic\'s backup?\n\n' + str(chosen) + '\n\nThe installer writes the ChroMagic '
-                'FPGA, then puts back your saved MCU flash (application ' + app + ' and your settings). ' +
-                RESTORE_KEEP_ON + '\n\nChoose No to pick another backup file.'))
+                'Restore this Chromatic\'s backup from ' + made + ' (standard layout)?\n\n' + str(chosen) +
+                '\n\nThe installer writes the ChroMagic FPGA, then puts back your saved MCU flash (application ' + app +
+                ' and your settings). ' + RESTORE_KEEP_ON + '\n\nChoose No to pick another backup file.'))
             if answer is None:
                 return
             if not answer:
@@ -3225,13 +3249,14 @@ class App:
             word, role = 'Almost done', 'flag'
             lines = ('Everything was written and verified. One last step: turn the Chromatic off and on, '
                      'wait for its menu, then press Check again.')
-            extra = ('If it doesn\'t start, open the installer again and use Restore backup. Backup: ' + folder)
+            extra = ('If it doesn\'t start, open the installer again and use ' + RESTORE_MENU + '. Backup: ' + folder)
             self.set_status('flag', 'Check your Chromatic')
         else:
             word, role = 'Stopped', 'down'
             lines = 'It stopped before finishing: ' + error
+            again = 'press Update again' if self.operation in ('update', 'install') else 'try again'
             extra = ('Your Chromatic can be recovered. Unplug the USB cable, wait 5 seconds, plug it back in with '
-                     'the Chromatic on, then try again. If it keeps stopping, use Restore backup and read '
+                     'the Chromatic on, then ' + again + '. If it keeps stopping, use ' + RESTORE_MENU + ' and read '
                      '"Installation & recovery". Your backup: ' + folder)
             self.set_status('down', 'Stopped')
         buttons = []
@@ -3339,8 +3364,10 @@ class App:
             self.save_log(self.folder)
             self.finished(None)
         elif isinstance(found, dict):
-            self.set_recheck_note('flag', 'The Chromatic answered, but with other versions: MCU %s, FPGA %s. '
-                                  'Try Uninstall or Restore backup again.' % (found.get('mcu'), found.get('fpga')))
+            then = ('Turn it off and on, then press Update again.' if self.operation in ('update', 'install') else
+                    'Try More > Uninstall or More > Restore a backup… on the Update tab again.')
+            self.set_recheck_note('flag', 'The Chromatic answered, but with other versions: MCU %s, FPGA %s. %s'
+                                  % (found.get('mcu'), found.get('fpga'), then))
         else:
             self.set_recheck_note('flag', 'No answer yet. Make sure it is switched on, plugged in and showing '
                                   'its menu, then press Check again.')

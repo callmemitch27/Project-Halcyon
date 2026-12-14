@@ -25,6 +25,9 @@ def setUpModule():
         patcher = patch.object(settings, name, return_value=value)
         patcher.start()
         unittest.addModuleCleanup(patcher.stop)
+    patcher = patch.object(core, 'LOCK_FILE', Path(_home.name) / 'halcyon-installer.lock')
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
     unittest.addModuleCleanup(_home.cleanup)
 
 
@@ -248,6 +251,55 @@ class Update(unittest.TestCase):
         inspect_reads = [(core.TABLE_OFFSET, 0xC00), (core.CORE_RECORD_OFFSET, core.CORE_RECORD_SIZE)]
         self.assertEqual(chromatic.reads, inspect_reads + [(core.TABLE_OFFSET, 0xC00)])
         self.assertEqual(chromatic.writes(), [('write', core.THREE_SYSTEMS_APP[0], 'local.bin')])
+
+
+
+class ReadErrorAndLock(unittest.TestCase):
+    def test_versions_unread_is_a_read_error_not_a_plan(self):
+        # A three-systems Chromatic that gave no versions: its Experimental core must not be planned as Standard.
+        name = core.OPTIONAL_IMAGES['fpga_gb_next'][0]
+        device = Device('three-systems', None, {**CURRENT, core.SLOT_GB: 'c' * 64}, None, '1 Dec')
+        for argv in (('status',), ('status', '--json'), ('update', '--yes'), ('update', '--all', '--yes')):
+            with one_device(), patch.object(core, 'check_port_access'), patch.object(core, 'inspect', return_value=device), \
+                    patch.object(core, 'run', side_effect=AssertionError('ran')), \
+                    patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (name, 'c' * 64)}):
+                code, out = cli(*argv)
+            self.assertEqual(code, 1, argv)
+            self.assertIn(plan.VERSIONS_UNREAD.rstrip('.'), out, argv)
+            self.assertNotIn('[', out, argv)   # no rows
+
+    def test_another_process_holding_the_chromatic_stops_it(self):
+        other = core.ProcessLock()
+        self.assertTrue(other.try_take())
+        try:
+            with one_device(), patch.object(core, 'check_port_access'), \
+                    patch.object(core, 'inspect', side_effect=AssertionError('read')), \
+                    patch.object(core, 'run', side_effect=AssertionError('ran')):
+                for argv in (('status',), ('update', '--yes'), ('backup',)):
+                    code, out = cli(*argv)
+                    self.assertEqual(code, 1, argv)
+                    self.assertIn(core.DEVICE_IN_USE, out, argv)
+        finally:
+            other.release()
+        self.assertFalse(core.PROCESS_LOCK.busy())
+
+    def test_estimate_rounds_up(self):
+        device = Device('three-systems', OLD_RELEASE, {**CURRENT, core.SLOT_GB: 'a' * 64}, None, '1 Dec')
+        with one_device(), patch.object(core, 'inspect', return_value=device), patch.object(core, 'check_port_access'):
+            code, out = cli('status')
+        self.assertEqual(plan.make_plan(device).estimate_s, 250)
+        self.assertIn('About 5 min.', out)
+
+    def test_alias_with_nothing_to_write_says_so(self):
+        device = Device('three-systems', dict(core.TARGET), dict(CURRENT), None, '1 Dec')
+        real = plan.make_plan
+        with one_device(), patch.object(core, 'check_port_access'), patch.object(core, 'inspect', return_value=device), \
+                patch.object(plan, 'make_plan', side_effect=lambda d, c=plan.Choice(): real(d, plan.Choice(frozenset()))), \
+                patch.object(core, 'run', side_effect=AssertionError('ran')):
+            code, out = cli('update', '--only', 'mcu', '--mcu-alias', '--yes')
+        self.assertEqual(code, 0, out)
+        self.assertIn('Nothing to write', out)
+        self.assertNotIn('needs more than the MCU firmware', out)
 
 
 class EarlierBackups(unittest.TestCase):

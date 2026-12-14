@@ -32,6 +32,7 @@ class UpdateTab(unittest.TestCase):
                        patch.object(settings, 'default_root', lambda: tmp / 'backups'),
                        patch.object(core, 'device_ports', lambda: list(cls.ports)),
                        patch.object(core, 'inspect', side_effect=AssertionError('no device reads in tests')),
+                       patch.object(core, 'LOCK_FILE', tmp / 'halcyon-installer.lock'),
                        patch.dict(os.environ, {'HALCYON_THEME': 'light'})]
         for p in cls.patches:
             p.start()
@@ -164,6 +165,8 @@ class UpdateTab(unittest.TestCase):
             picker.assert_not_called()
             pick.assert_called_once_with(OLD.mac, settings.known_roots())
             self.assertIn(str(found), box.askyesnocancel.call_args[0][1])
+            # The backup's date shows, so a backup of another unit (a swapped board keeps the MAC) is noticed.
+            self.assertIn('from 1 Dec 2026', box.askyesnocancel.call_args[0][1])
             op, work, kw = works[0]
             work()
         self.assertIn(app.RESTORE_KEEP_ON, box.askyesnocancel.call_args[0][1])
@@ -294,6 +297,87 @@ class UpdateTab(unittest.TestCase):
         a.consent = settings.consented(app.APP_VERSION)   # as a new window would read it
         a.show_update()
         self.assertEqual(set(a.row_widgets), set(plan.ITEMS))
+
+    def test_versions_unread_is_a_read_error(self):
+        # A three-systems Chromatic that gave no versions: Read again, never a plan that switches its core.
+        a = self.show(None)
+        a.read_port, a.reading = 'COM9', True
+        unread = plan.Device('three-systems', None, {**CURRENT, core.SLOT_GB: 'c' * 64}, 'aa:bb:cc:dd:ee:ff', '14 Dec')
+        a.inspected(('COM9', unread, None))
+        self.assertIsNone(a.device)
+        self.assertEqual(a.row_widgets, {})
+        self.assertEqual(a.device_line.cget('text'), plan.VERSIONS_UNREAD)
+        self.assertFalse(a.update_button.enabled)
+        links = [w for w in a.update_body.winfo_children()[-1].winfo_children() if getattr(w, 'text', None) == 'Read again'
+                 or (hasattr(w, 'cget') and 'text' in w.keys() and w.cget('text') == 'Read again')]
+        self.assertTrue(links)
+
+    def other_process(self):
+        other = core.ProcessLock()
+        self.assertTrue(other.try_take())
+        self.addCleanup(other.release)
+        return other
+
+    def test_auto_read_skips_while_another_process_holds_the_chromatic(self):
+        a = self.show(None)
+        a.read_port = None
+        a.ports = ['COM9']
+        other = self.other_process()
+        a.inspect_device()   # core.inspect is never called (it would raise in tests)
+        self.assertFalse(a.reading)
+        self.assertIsNone(a.read_port)
+        self.assertIsNone(core.DEVICE_LOCK.owner())
+        self.assertIn('halcyon.py', a.device_line.cget('text'))
+        other.release()
+        with patch.object(app.threading, 'Thread') as thread:
+            a.inspect_device()   # free again: the read starts
+        thread.assert_called_once()
+        self.assertTrue(a.reading)
+        self.assertNotIn('halcyon.py', a.device_line.cget('text'))
+        core.DEVICE_LOCK.release('inspect')
+        a.reading, a.read_port = False, None
+
+    def test_actions_refuse_while_another_process_holds_the_chromatic(self):
+        a = self.show(OLD)
+        self.other_process()
+        with patch.object(a, 'run') as run, patch.object(app, 'messagebox') as box:
+            a.begin_update()
+            a.begin_backup()
+        run.assert_not_called()
+        self.assertEqual(box.showinfo.call_count, 2)
+        self.assertIn('halcyon.py', box.showinfo.call_args[0][1])
+        self.assertIsNone(core.DEVICE_LOCK.owner())
+
+    def finish(self, operation, error, stage=None):
+        a = self.show(OLD)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        if stage:
+            (Path(tmp.name) / 'installation.json').write_text('{"stage": "%s"}' % stage)
+        a.operation, a.folder, a.update_plan = operation, Path(tmp.name), a.current_plan()
+        a.plan, a.done_steps, a.current = list(a.update_plan.steps), set(), None
+        a.finished(error)
+        return a
+
+    def test_recovery_wording_names_the_buttons_that_exist(self):
+        a = self.finish('update', 'boom')
+        self.assertIn('press Update again', a.result['extra'])
+        self.assertIn('More > Restore a backup… on the Update tab', a.result['extra'])
+        a = self.finish('uninstall', 'boom')
+        self.assertIn('More > Restore a backup… on the Update tab', a.result['extra'])
+        a = self.finish('update', None, 'complete_unconfirmed')
+        self.assertIn('More > Restore a backup… on the Update tab', a.result['extra'])
+        a.rechecked((False, {'mcu': 'v1', 'fpga': '50.1'}))
+        self.assertIn('press Update again', a.result['note'][1])
+        a = self.finish('uninstall', None, 'complete_unconfirmed')
+        a.rechecked((False, {'mcu': 'v1', 'fpga': '50.1'}))
+        self.assertIn('More > Uninstall', a.result['note'][1])
+        self.assertIn('More > Restore a backup…', a.result['note'][1])
+        for done in (self.finish('update', 'boom'), a):
+            text = done.result['extra'] + (done.result['note'] or ('', ''))[1]
+            self.assertNotIn('Restore backup', text)
+            self.assertNotIn('Try Uninstall', text)
+        self.app.show_update()
 
     def test_more_menu_has_four_actions(self):
         a = self.show(UP_TO_DATE)

@@ -54,10 +54,15 @@ def the_port():
 
 
 def read_device(port, root):
-    """core.inspect, with the tools' chatter sent to stderr so stdout stays the report."""
+    """core.inspect, with the tools' chatter sent to stderr so stdout stays the report. A three-systems
+    Chromatic that gave no versions is a failed read, not a plan (plan.versions_unread)."""
     with contextlib.redirect_stdout(sys.stderr):
-        return core.inspect(port, Path(root) / ('Halcyon-backup-' + stamp()), log=lambda *_: None,
-                            roots=settings.known_roots())
+        device = core.inspect(port, Path(root) / ('Halcyon-backup-' + stamp()), log=lambda *_: None,
+                              roots=settings.known_roots())
+    if plan.versions_unread(device):
+        raise Stop(plan.VERSIONS_UNREAD.rstrip('.') + ': switch the Chromatic on, wait for its menu, then run the '
+                   'same command again. Nothing was written.')
+    return device
 
 
 def gb_core(device):
@@ -78,8 +83,7 @@ def print_plan(p, notes=None):
     """The rows; notes replaces the status of a ticked row (a local build)."""
     for row in p.rows:
         print(row_line(row, (notes or {}).get(row.key) if row.ticked else None))
-    minutes = max(1, round(p.estimate_s / 60))
-    print(f'About {minutes} min.' if p.writes else 'Nothing to write.')
+    print(f'About {plan.minutes(p)} min.' if p.writes else 'Nothing to write.')
 
 
 def status(args):
@@ -152,7 +156,7 @@ def update(args):
         reason = p.row('gb').reason or 'it is not ticked'
         raise Stop(f'The Game Boy core is not written in this plan ({reason}), so --gb-image would be ignored. '
                    'Nothing was written.')
-    if args.mcu_alias and p.writes != ['mcu']:
+    if args.mcu_alias and p.writes and p.writes != ['mcu']:
         raise Stop('This Chromatic needs more than the MCU firmware, so halcyon_mcu.py stops here. To see and write '
                    'the whole plan, run: python halcyon.py update. Nothing was written.')
     if not p.writes:
@@ -244,7 +248,8 @@ def main(argv=None):
         return exc.code if isinstance(exc.code, int) else 2
     core.reader_command = reader_command
     try:
-        return args.func(args)
+        with core.PROCESS_LOCK:   # one installer or halcyon.py at a time on the Chromatic
+            return args.func(args)
     except Usage as exc:
         print('halcyon.py: ' + str(exc), file=sys.stderr)
         return 2

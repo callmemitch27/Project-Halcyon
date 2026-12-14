@@ -1,5 +1,5 @@
 """Project Halcyon installer (built on Magic Trick's): three-system firmware install, upgrade and uninstall with backup gates."""
-import hashlib, json, os, re, struct, subprocess, sys, threading, time
+import dataclasses, functools, hashlib, json, os, re, struct, subprocess, sys, threading, time
 from pathlib import Path
 import fpga, plan
 
@@ -324,13 +324,9 @@ def fpga_plan(layout, running, record, gb_key='fpga_gb'):
 
 
 def written_steps(device, p):
-    """The plan's steps as run writes them. Game Gear + NES is one row; ticked because it differs, only
-    the slot whose record differs is written (with a trusted record). Ticked while current, both are."""
-    row = p.row('ggnes')
-    if not row.ticked or row.status == 'current' or not plan.trusted(device):
-        return list(p.steps)
-    same = {key for key, slot in (('fpga_gg', SLOT_GG), ('fpga_nes', SLOT_NES)) if device.record.get(slot) == digest(key)}
-    return [step for step in p.steps if step not in same]
+    """The plan's steps as run writes them (plan.Plan.run_steps, decided by make_plan): Game Gear + NES ticked
+    by default because it differs writes only the slot whose record differs; a user tick writes both."""
+    return list(p.run_steps)
 
 
 def plan_images(p, steps=None):
@@ -626,6 +622,107 @@ class DeviceLock:
 
 DEVICE_LOCK = DeviceLock()
 
+# One installer or halcyon.py at a time on the Chromatic, across processes: a lock on a file in the home folder.
+# The OS lets go of it when the process ends, however it ends, so a crash never leaves it held.
+LOCK_FILE = Path.home() / '.halcyon-installer.lock'
+DEVICE_IN_USE = ('Another Project Halcyon installer or halcyon.py is using the Chromatic. Wait until it finishes, '
+                 'then try again. Nothing was written.')
+
+
+class DeviceInUse(ValueError):
+    """Another process holds PROCESS_LOCK."""
+
+
+def _lock_handle(handle):
+    """Lock an open file without waiting (msvcrt on Windows, flock elsewhere). True if it is now held."""
+    try:
+        if sys.platform == 'win32':
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+def _unlock_handle(handle):
+    try:
+        if sys.platform == 'win32':
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        pass   # closing the file lets go of it anyway
+
+
+class ProcessLock:
+    """The cross-process lock on LOCK_FILE. Re-entrant within a process (install calls run; halcyon.py holds it
+    for a whole command); DEVICE_LOCK still orders the window's own threads. If the file can't be opened (an
+    unwritable home folder), only DEVICE_LOCK guards."""
+    def __init__(self):
+        self._mutex = threading.Lock()
+        self._handle = None
+        self._depth = 0
+
+    def try_take(self):
+        with self._mutex:
+            if self._depth:
+                self._depth += 1
+                return True
+            try:
+                handle = open(LOCK_FILE, 'a+b')
+            except OSError:
+                handle = None
+            if handle is not None and not _lock_handle(handle):
+                handle.close()
+                return False
+            self._handle, self._depth = handle, 1
+            return True
+
+    def release(self):
+        with self._mutex:
+            if not self._depth:
+                return
+            self._depth -= 1
+            if not self._depth and self._handle is not None:
+                _unlock_handle(self._handle)
+                self._handle.close()
+                self._handle = None
+
+    def busy(self):
+        """True if another process holds it now (a probe: taken and let go at once)."""
+        if not self.try_take():
+            return True
+        self.release()
+        return False
+
+    def __enter__(self):
+        if not self.try_take():
+            raise DeviceInUse(DEVICE_IN_USE)
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+
+
+PROCESS_LOCK = ProcessLock()
+
+
+def exclusive(work):
+    """Run work holding PROCESS_LOCK; refuse with DEVICE_IN_USE, before anything is touched, if another
+    process holds it."""
+    @functools.wraps(work)
+    def held(*args, **kwargs):
+        with PROCESS_LOCK:
+            return work(*args, **kwargs)
+    return held
+
 
 def earlier_backup(folder, mac, roots=None):
     """The newest intact full backup of this unit in folder's parent (and in each of roots): (folder, backup.json),
@@ -865,8 +962,9 @@ NO_EXPERIMENTAL = 'This download has no experimental GB/GBC core. Nothing was wr
 INSTALL_IMAGES = ['mcu', 'table_three_systems', 'fpga_gg', 'fpga_nes', 'fpga_lynx', 'fpga_chromagic']
 
 
-def earlier_label(folder):
-    """The date of an earlier backup folder (Halcyon-backup-20261201-120000 gives '1 Dec'), else its name."""
+def earlier_label(folder, year=False):
+    """The date of an earlier backup folder (Halcyon-backup-20261201-120000 gives '1 Dec', or '1 Dec 2026' with
+    year), else its name."""
     import datetime
     name = Path(folder).name
     match = re.search(r'(\d{8})-\d{6}$', name)
@@ -876,9 +974,10 @@ def earlier_label(folder):
         day = datetime.datetime.strptime(match.group(1), '%Y%m%d')
     except ValueError:
         return name
-    return f'{day.day} {day:%b}'
+    return f'{day.day} {day:%b}' + (f' {day.year}' if year else '')
 
 
+@exclusive
 def inspect(port, folder, log=print, roots=None):
     """What the Chromatic has, for the pick list: versions, layout, core record, MAC and an earlier backup.
     About 8 KiB is read (the partition table and the core record sector); nothing is written.
@@ -962,6 +1061,7 @@ def confirm_without_programmer(expected, log, sleep, window=CONFIRM_WINDOW):
     return confirm(expected, log, sleep, window, programmer=False)
 
 
+@exclusive
 def run(port, backup_dir, log, choice=plan.Choice(), sleep=time.sleep, expect=None, *, images=None, backup=True,
         roots=None, _install=False):
     """Write the ticked items of a pick list plan (plan.make_plan), with the install's own write calls.
@@ -971,6 +1071,8 @@ def run(port, backup_dir, log, choice=plan.Choice(), sleep=time.sleep, expect=No
     backup=False reads only the partition table instead of backing up, and only for an MCU-only plan.
     roots: more backups folders where an earlier full backup of this unit may be reused from.
     _install is install(): the MCU app is always written and the final check restarts the FPGA, as before."""
+    if expect is not None and plan.versions_unread(expect):
+        raise ValueError(plan.VERSIONS_UNREAD)   # a failed read, never a plan (the window and halcyon.py say so)
     images = check_local_images(images)
     shown = plan.make_plan(expect, choice) if expect is not None else None
     if shown is not None:
@@ -1016,7 +1118,11 @@ def run(port, backup_dir, log, choice=plan.Choice(), sleep=time.sleep, expect=No
     p = plan.make_plan(device, choice)
     if _install and not p.row('mcu').ticked:
         ticked = frozenset(r.key for r in p.rows if r.ticked and r.key != 'backup') | {'mcu'}
+        defaults = p
         p = plan.make_plan(device, plan.Choice(ticked, choice.gb, choice.fresh_backup))
+        # install() adds the MCU to the defaults: Game Gear + NES stays a default tick, written per slot.
+        dropped = {'fpga_gg', 'fpga_nes'} - set(defaults.run_steps)
+        p = dataclasses.replace(p, run_steps=[step for step in p.run_steps if step not in dropped])
     if shown is not None and p.steps != shown.steps:
         s.checkpoint('device_changed')
         raise ValueError(DEVICE_CHANGED)
@@ -1128,14 +1234,17 @@ def run(port, backup_dir, log, choice=plan.Choice(), sleep=time.sleep, expect=No
         log('Update written and verified. Turn the Chromatic off and on once. Backup: ' + str(s.folder))
 
 
-def install(port, backup_dir, log, sleep=time.sleep, gb_next=False):
+def install(port, backup_dir, log, sleep=time.sleep, gb_next=None):
     """Install or upgrade Project Halcyon: everything that differs, and the MCU app always.
-    gb_next writes the opt-in next GB/GBC core to slot 0 instead of the stock one (bundled builds only);
-    without it slot 0 gets the standard core."""
-    gb_core_key(gb_next)   # refuses an unbundled next core before the device is touched
-    run(port, backup_dir, log, plan.Choice(gb='experimental' if gb_next else 'standard'), sleep, _install=True)
+    gb_next: None (the default) keeps the Game Boy core the Chromatic has (Standard when it can't be told),
+    True writes the Experimental core to slot 0 (bundled builds only), False the Standard one."""
+    if gb_next:
+        gb_core_key(True)   # refuses an unbundled next core before the device is touched
+    gb = None if gb_next is None else ('experimental' if gb_next else 'standard')
+    run(port, backup_dir, log, plan.Choice(gb=gb), sleep, _install=True)
 
 
+@exclusive
 def backup_only(port, backup_dir, log, sleep=time.sleep, programmer=None):
     """A full, verified MCU backup into backup_dir, and nothing written. Returns the backup file.
     programmer=False (the default when no FPGA programmer is bundled): if the Chromatic doesn't come back
@@ -1155,6 +1264,7 @@ def backup_only(port, backup_dir, log, sleep=time.sleep, programmer=None):
     return path
 
 
+@exclusive
 def uninstall(port, backup_dir, log, sleep=time.sleep):
     """Restore the ChroMagic 1.0.1 FPGA and the application kept at 0x10000."""
     files, running = preconditions(port, log, ['fpga_chromagic', 'table_stock'])
@@ -1236,6 +1346,7 @@ def check_restore_backup(path):
 
 
 
+@exclusive
 def restore(backup_file, backup_dir, log, sleep=time.sleep):
     """Return a device to the state saved before Magic Trick 1.0 was installed, whatever state it
     is in now: ChroMagic 1.0.1 FPGA in slot 0, then the saved MCU flash from 0x8000 on.

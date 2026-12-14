@@ -97,6 +97,14 @@ class Flows(unittest.TestCase):
         self.assertEqual(self.fpga_writes(writes), [(core.SLOT_GB, core.IMAGES['fpga_gb'][0])])
         self.assertEqual(self.records, [OTHERS, ts.BOTH_CORES])
 
+    def test_install_keeps_the_installed_core_by_default(self):
+        # gb_next=None (the default) keeps the core the Chromatic has: an Experimental unit stays Experimental.
+        _, writes, error, _ = self.run_install(None, **UPDATE, record={**OTHERS, core.SLOT_GB: NEXT_DIGEST})
+        self.assertIsNone(error)
+        self.assertEqual(self.fpga_writes(writes), [])
+        import inspect
+        self.assertIsNone(inspect.signature(core.install).parameters['gb_next'].default)
+
     def test_unbundled_next_writes_nothing(self):
         with patch.object(core, 'install', functools.partial(core.install, gb_next=True)), \
                 patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (NEXT_NAME, None)}):
