@@ -58,13 +58,13 @@ What the installer does when you press Update, for the ticked rows:
 5. Switches the MCU partition table to the new layout, last.
 6. Restarts the Chromatic and checks the running versions. If a different version answers than the one written, that is an error, not a quiet "unconfirmed".
 
-It never writes the SD card or the bootloader, and never erases the whole flash. When it says it's done, turn the Chromatic off and on once. Settings > About shows MCU **vhalcyon-1.3.0**. The tabs stay greyed out until a run finishes.
+It never writes the SD card or the bootloader, and never erases the whole flash. When it says it's done, turn the Chromatic off and on once. Settings > About shows MCU **vhalcyon-1.3.0** (or the release downloaded from GitHub). The tabs stay greyed out until a run finishes.
 
 ## Newer firmware from GitHub
 
-When it opens, the installer checks the latest Project Halcyon release on GitHub. If it has newer MCU firmware or cores, they are downloaded to `~/.halcyon-installer-firmware`, each one checked against the SHA-256 the release lists, and used in place of the bundled ones: the Update tab then says **Using Halcyon X firmware, downloaded from GitHub** and ticks what changed. A file that fails its check is deleted and never written. Nothing switches while a job runs.
+When it opens, the installer checks the latest Project Halcyon release on GitHub. If it has newer MCU firmware or cores, they are downloaded to `~/.halcyon-installer-firmware`, each one checked against the SHA-256 the release lists, and used in place of the bundled ones: the Update tab then says **Using Halcyon X firmware, downloaded from GitHub** and ticks what changed. Only the MCU firmware and the four Halcyon cores come this way: the MCU build must report the release's version and fit its slot, and each core must fit its FPGA slot. A file that fails a check is deleted and never written. Nothing switches while a job runs, and Update only writes the list it shows. If the latest release goes back to an older one (a release was pulled), the installer goes back to its bundled firmware.
 
-Most releases only change firmware, so this installer keeps working. A release that needs installer changes too says **Halcyon X is out and needs the new installer** with a link, and the installer keeps offering the firmware it has. With no connection, it uses the newest complete download, or the bundled firmware.
+Most releases only change firmware, so this installer keeps working. A release that changes the partition tables or the ChroMagic core used by Uninstall and Restore, or that needs installer changes, says **Halcyon X is out and needs the new installer** with a link, and the installer keeps offering the firmware it has. With no connection, it uses the newest complete download, or the bundled firmware.
 
 To use only the bundled firmware, untick **More > Check GitHub for new firmware**. The checksums come from the same release, so they catch a broken download, not a changed release.
 

@@ -20,6 +20,14 @@ A firmware-only release (new MCU build or core) shouldn't need a fresh installer
 - Settings `check_firmware` (default on). In the window it's a More menu item, "Check GitHub for new firmware". Off means bundled firmware only.
 - CLI `status` and `update` follow the setting. `--online` checks even if the setting is off. `--offline` uses the bundled firmware only. `status --json` gains `firmware: {release, source}` and `needs_installer`.
 
+## After review
+- Only the MCU app and the four Halcyon cores may change online. The partition tables and the ChroMagic core (Uninstall, Restore) must match the bundled ones, or the release needs a new installer.
+- Every downloaded image is checked as well as hashed. The MCU app must report the manifest's release and fit its slot. A core's bitstream must fit one FPGA slot.
+- A release name the Chromatic can't show (over 32 characters) needs a new installer.
+- A cached set core refuses is skipped, never fatal.
+- If the latest release is no newer than the bundled one (a release was pulled), the installer goes back to the bundled firmware and empties the cache.
+- The window remembers the plan it drew, and Update refuses (and redraws) if the plan has changed since.
+
 ## Not in scope
 - Signing. Hashes come from the same release, so they protect against corruption, not against a compromised GitHub account. Signing can be added later.
 - Prereleases. `releases/latest` skips them.

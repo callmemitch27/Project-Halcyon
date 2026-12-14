@@ -35,6 +35,9 @@ def main(argv=None):
     args = ap.parse_args(argv)
     m = build(args.tag)
     out = Path(args.out)
+    if out.exists() and any(out.iterdir()):
+        print('%s is not empty: use a new folder, so nothing stale is attached to the release.' % out)
+        return 1
     out.mkdir(parents=True, exist_ok=True)
     for key, (name, _sha, _size) in [*m.images.items(), *m.optional.items()]:
         if name is not None:

@@ -212,10 +212,16 @@ class Update(unittest.TestCase):
     def test_gb_image_must_be_a_gowin_fs_that_fits_the_slot(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(core, 'inspect', side_effect=AssertionError('read')):
             wrong = Path(tmp) / 'core.bin'; wrong.write_bytes(b'x')
-            big = Path(tmp) / 'core.fs'; big.write_bytes(b'x' * (core.SLOT_GG + 1))
-            for path in (wrong, big):
+            big = Path(tmp) / 'core.fs'; big.write_bytes(b'//comment\n' + b'1' * (8 * core.SLOT_GG + 8))
+            text = Path(tmp) / 'text.fs'; text.write_bytes(b'not a bitstream')
+            for path in (wrong, big, text):
                 code, out = cli('update', '--gb-image', str(path), '--yes')
                 self.assertEqual(code, 2, out)
+
+    def test_real_cores_fit_a_slot(self):
+        # The .fs text is about 7.4 MB; its bitstream (the lines of 0s and 1s, 8 to a byte) about 0.9 MB.
+        for key in ('fpga_gb', 'fpga_gg', 'fpga_nes', 'fpga_lynx', 'fpga_gb_next'):
+            self.assertLessEqual(core.check_core_image(core.image(key)), core.SLOT_GG - core.SLOT_GB)
 
     def test_gb_image_refused_when_the_gb_core_is_kept(self):
         name = core.OPTIONAL_IMAGES['fpga_gb_next'][0]
@@ -223,7 +229,7 @@ class Update(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, one_device(), patch.object(core, 'check_port_access'), \
                 patch.object(core, 'inspect', return_value=device), patch.object(core, 'run', side_effect=AssertionError('ran')), \
                 patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (name, 'c' * 64)}):
-            image = Path(tmp) / 'core.fs'; image.write_bytes(b'gowin')
+            image = Path(tmp) / 'core.fs'; image.write_bytes(b'//Gowin\n' + b'01' * 64)
             code, out = cli('update', '--gb-image', str(image), '--yes')
         self.assertEqual(code, 1)
         self.assertIn('--gb-image', out)
@@ -429,10 +435,11 @@ class OldScripts(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), patch.object(halcyon, 'main', return_value=0) as main:
             self.assertEqual(halcyon_mcu.main(['halcyon_mcu.py', 'build.bin', '--yes', '--backup-dir', 'D']), 0)
-            main.assert_called_with(['update', '--only', 'mcu', '--mcu', 'build.bin', '--mcu-alias',
+            main.assert_called_with(['update', '--only', 'mcu', '--mcu', 'build.bin', '--mcu-alias', '--offline',
                                      '--backup-dir', 'D', '--yes'])
             self.assertEqual(halcyon_mcu.main(['halcyon_mcu.py', 'build.bin', '--no-backup']), 0)
-            main.assert_called_with(['update', '--only', 'mcu', '--mcu', 'build.bin', '--mcu-alias', '--no-backup'])
+            main.assert_called_with(['update', '--only', 'mcu', '--mcu', 'build.bin', '--mcu-alias', '--offline',
+                                     '--no-backup'])
             self.assertEqual(halcyon_versions.main(['halcyon_versions.py']), 0)
             main.assert_called_with(['status'])
         self.assertIn('halcyon_mcu.py is now: python halcyon.py update --only mcu --mcu IMAGE', out.getvalue())

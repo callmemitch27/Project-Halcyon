@@ -82,7 +82,9 @@ class UpdateTab(unittest.TestCase):
         a.root.update_idletasks()
         self.assertEqual(core.RELEASE, 'halcyon-1.4.0')
         self.assertEqual(plan.make_plan(OLD).row('mcu').status, '1.2.0 \u2192 1.4.0')
-        self.assertEqual(a.firmware_note, ('Using Halcyon 1.4.0 firmware, downloaded from GitHub.', False))
+        self.assertEqual(a.firmware_note_text(), ('Using Halcyon 1.4.0 firmware, downloaded from GitHub.', False))
+        self.assertEqual(a.row_widgets['mcu'].ticked, True)
+        self.assertEqual(a.drawn, (core.RELEASE, plan.make_plan(OLD, a.choice)))   # redrawn with the switch
 
     def test_release_needing_a_new_installer_says_so(self):
         import online
@@ -91,9 +93,9 @@ class UpdateTab(unittest.TestCase):
         doc, _ = release(min_installer='9.0.0')
         a = self.show(OLD)
         a.firmware_checked((online.Check('needs_installer', online.parse(json.dumps(doc).encode())), None))
-        self.assertEqual(a.firmware_note, ('Halcyon 1.4.0 is out and needs the new installer.', True))
+        self.assertEqual(a.firmware_note_text(), ('Halcyon 1.4.0 is out and needs the new installer.', True))
         self.assertEqual(core.FIRMWARE_SOURCE, 'bundled')
-        a.firmware_note = None
+        a.firmware_newer = None
 
     def test_turning_the_check_off_goes_back_to_the_bundled_firmware(self):
         self.addCleanup(core.use_bundled)
@@ -105,7 +107,44 @@ class UpdateTab(unittest.TestCase):
         a.toggle_firmware_check()
         self.assertFalse(settings.check_firmware())
         self.assertEqual(core.FIRMWARE_SOURCE, 'bundled')
-        self.assertIsNone(a.firmware_note)
+        self.assertIsNone(a.firmware_note_text())
+
+    def test_turning_the_check_on_redraws_before_update_can_write(self):
+        import online
+        self.addCleanup(core.use_bundled)
+        self.addCleanup(settings.set_check_firmware, True)
+        settings.set_check_firmware(False)
+        a = self.show(UP_TO_DATE)
+        self.assertFalse(a.row_widgets['mcu'].ticked)
+        result, folder = self.downloaded()
+        with patch.object(online, 'cache_root', return_value=folder.parent), patch.object(a, 'check_firmware'):
+            a.toggle_firmware_check()
+        self.assertEqual(core.RELEASE, 'halcyon-1.4.0')
+        self.assertTrue(a.row_widgets['mcu'].ticked)   # the screen shows what Update would now write
+        self.assertEqual(a.drawn, (core.RELEASE, a.current_plan()))
+
+    def test_update_refuses_a_plan_it_did_not_show(self):
+        self.addCleanup(core.use_bundled)
+        a = self.show(UP_TO_DATE)
+        result, folder = self.downloaded()
+        import online
+        online.use(result.manifest, folder)   # switched behind the screen's back
+        with patch.object(a, 'run', side_effect=AssertionError('wrote what it did not show')):
+            a.begin_update()
+        self.assertEqual(a.drawn, (core.RELEASE, a.current_plan()))   # shown again instead
+
+    def test_pulled_release_switches_back_to_bundled(self):
+        import json, online
+        from test_online import release
+        self.addCleanup(core.use_bundled)
+        a = self.show(OLD)
+        with patch('online.prune'):
+            a.firmware_checked(self.downloaded())
+            self.assertEqual(core.FIRMWARE_SOURCE, 'downloaded')
+            doc, _ = release(version=core.bundled_release(), tag='v1.3.0')
+            a.firmware_checked((online.Check('current', online.parse(json.dumps(doc).encode())), None))
+        self.assertEqual(core.FIRMWARE_SOURCE, 'bundled')
+        self.assertIsNone(a.firmware_note_text())
 
     def test_rows_from_plan(self):
         a = self.show(OLD)

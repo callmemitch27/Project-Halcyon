@@ -25,6 +25,12 @@ SAFE_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}')
 RELEASE_NAME = re.compile(r'halcyon-\d+\.\d+\.\d+(?:-[0-9a-z.]+)?')
 TAG = re.compile(r'v?\d+\.\d+\.\d+(?:-[0-9a-z.]+)?')
 HEX64 = re.compile(r'[0-9a-f]{64}')
+RESERVED = re.compile(r'(?i)(con|prn|aux|nul|com\d|lpt\d)(\..*)?')   # names Windows can't create
+# Images a release may not change without a new installer: the partition tables (written with this
+# installer's offsets) and the ChroMagic core that Uninstall and Restore write. Only the MCU app and the
+# four Halcyon cores come from GitHub.
+FIXED = ('table_three_systems', 'table_stock', 'fpga_chromagic')
+MAX_SIZE = {'mcu': core.THREE_SYSTEMS_APP[1]}   # FPGA cores: one slot each (core.check_core_image)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -49,11 +55,13 @@ class Check:
 
 
 def version(text):
-    """'halcyon-1.4.0', 'v1.4.0' or '1.4.0' as a sortable tuple; a suffix (-test.1) sorts before the plain one."""
-    m = re.fullmatch(r'(?:halcyon-|v)?(\d+)\.(\d+)\.(\d+)(-[0-9a-z.]+)?', str(text).strip())
+    """'halcyon-1.4.0', 'v1.4.0' or '1.4.0' as a sortable tuple; a suffix (-test.1) sorts before the plain
+    one, and suffixes compare part by part (test.2 before test.10)."""
+    m = re.fullmatch(r'(?:halcyon-|v)?(\d+)\.(\d+)\.(\d+)(?:-([0-9a-z.]+))?', str(text).strip())
     if not m:
         raise ValueError('Not a version: %r' % (text,))
-    return int(m[1]), int(m[2]), int(m[3]), 0 if m[4] else 1
+    suffix = tuple((0, int(x), '') if x.isdigit() else (1, 0, x) for x in m[4].split('.')) if m[4] else ()
+    return int(m[1]), int(m[2]), int(m[3]), 0 if m[4] else 1, suffix
 
 
 def _entry(key, value, optional=False):
@@ -62,7 +70,8 @@ def _entry(key, value, optional=False):
     if not isinstance(value, dict):
         raise ValueError('firmware.json: %s is not an object' % key)
     name, sha, size = value.get('name'), value.get('sha256'), value.get('size')
-    if not isinstance(name, str) or not SAFE_NAME.fullmatch(name) or '..' in name:
+    if (not isinstance(name, str) or not SAFE_NAME.fullmatch(name) or '..' in name or RESERVED.fullmatch(name)
+            or name.lower() == 'firmware.json'):
         raise ValueError('firmware.json: %s has an unsafe file name' % key)
     if not isinstance(sha, str) or not HEX64.fullmatch(sha):
         raise ValueError('firmware.json: %s has no SHA-256' % key)
@@ -90,14 +99,27 @@ def parse(data):
         raise ValueError('firmware.json lists no images')
     if any(not HEX64.fullmatch(str(k)) or v not in ('stock', 'opt-in') for k, v in past.items()):
         raise ValueError('firmware.json has a bad past core')
-    return Manifest(release, tag, min_installer, {k: _entry(k, v) for k, v in images.items()},
-                    {k: _entry(k, v, optional=True) for k, v in optional.items()}, dict(past))
+    m = Manifest(release, tag, min_installer, {k: _entry(k, v) for k, v in images.items()},
+                 {k: _entry(k, v, optional=True) for k, v in optional.items()}, dict(past))
+    names = {}
+    for name, sha, _size in [*m.images.values(), *m.optional.values()]:
+        if name is not None and names.setdefault(name.lower(), sha) != sha:
+            raise ValueError('firmware.json names two different images %s' % name)
+    return m
 
 
 def compatible(m):
-    """True if this installer can write the release: same image keys, and min_installer not newer than us."""
-    return (set(m.images) == set(core._BUNDLED['IMAGES']) and set(m.optional) == set(core._BUNDLED['OPTIONAL_IMAGES'])
-            and version(m.min_installer) <= version(core.INSTALLER_VERSION))
+    """True if this installer can write the release: same image keys, the tables and ChroMagic unchanged,
+    a release name the Chromatic can show, and min_installer not newer than us."""
+    if set(m.images) != set(core._BUNDLED['IMAGES']) or set(m.optional) != set(core._BUNDLED['OPTIONAL_IMAGES']):
+        return False
+    if any(m.images[k][1] != core._BUNDLED['IMAGES'][k][1] for k in FIXED):
+        return False
+    try:
+        core._targets(m.release)
+    except ValueError:
+        return False
+    return version(m.min_installer) <= version(core.INSTALLER_VERSION)
 
 
 def newer(m):
@@ -169,6 +191,16 @@ def _verified(path, sha, size):
     return len(data) == size and hashlib.sha256(data).hexdigest() == sha
 
 
+def check_image(m, key, path):
+    """More than the checksum: the MCU app must report this release and fit its slot, a core must fit a slot."""
+    if key == 'mcu':
+        info = core.check_mcu_image(path)
+        if info[1] != m.release:
+            raise ValueError('%s reports %s, not %s. Nothing was written.' % (path.name, info[1], m.release))
+    elif key.startswith('fpga_'):
+        core.check_core_image(path)
+
+
 def manifest_json(m):
     entry = lambda v: None if v[0] is None else {'name': v[0], 'sha256': v[1], 'size': v[2]}
     return json.dumps({'format': FORMAT, 'release': m.release, 'tag': m.tag, 'min_installer': m.min_installer,
@@ -185,7 +217,10 @@ def download(m, get=None, root=None, log=lambda line: None):
     folder.mkdir(parents=True, exist_ok=True)
     for key, (name, sha, size) in sorted(to_download(m).items()):
         path = folder / name
+        if size > MAX_SIZE.get(key, MAX_IMAGE):   # a core's slot is checked on its bitstream (check_image)
+            raise ValueError('%s is too large for its slot. Nothing was written.' % name)
         if _verified(path, sha, size):
+            check_image(m, key, path)
             continue
         log('Downloading %s' % name)
         data = get(ASSET_URL % (REPO, m.tag, name), size)
@@ -196,6 +231,11 @@ def download(m, get=None, root=None, log=lambda line: None):
                 pass
             raise ValueError('%s from GitHub did not match its checksum. Nothing was written.' % name)
         _write(path, data)
+        try:
+            check_image(m, key, path)
+        except ValueError:
+            path.unlink()
+            raise
     _write(folder / 'firmware.json', manifest_json(m))
     return folder
 
@@ -217,8 +257,14 @@ def cached(root=None):
         except (OSError, ValueError):
             continue
     for _, m, folder in sorted(found, key=lambda f: f[0], reverse=True):
-        if all(_verified(folder / name, sha, size) for name, sha, size in to_download(m).values()):
-            return m, folder
+        try:
+            for key, (name, sha, size) in to_download(m).items():
+                if not _verified(folder / name, sha, size):
+                    raise ValueError(name)
+                check_image(m, key, folder / name)
+        except (OSError, ValueError):
+            continue
+        return m, folder
     return None
 
 
@@ -230,14 +276,15 @@ def use(m, folder):
     def table(entries):
         out = {}
         for k, (name, sha, _size) in entries.items():
-            out[k] = (name, sha) if k in fresh else (bundled[k][0], bundled[k][1]) if sha is not None else (name, None)
+            out[k] = (name, sha) if k in fresh else (bundled[k][0], bundled[k][1] if sha is not None else None)
         return out
     core.use_firmware(m.release, table(m.images), table(m.optional),
                       {k: folder / v[0] for k, v in fresh.items()}, m.past_gb_cores)
 
 
 def prune(keep, root=None):
-    """Delete cached sets other than keep (a release name), quietly."""
+    """Delete cached sets other than keep (a release name, or None for all), quietly. Callers hold
+    core.PROCESS_LOCK, so no other installer is writing from the cache."""
     import shutil
     try:
         for folder in (root or cache_root()).iterdir():
@@ -255,14 +302,28 @@ def prepare(online=True, get=None, root=None, log=lambda line: None):
     if not online:
         return Check('offline', error='offline')
     result = check(get)
+    if result.status == 'current':
+        prune(None, root)   # the latest release is the bundled one (or a newer one was pulled): never use the cache
+        return result
     if result.status == 'ready':
         try:
             use(result.manifest, download(result.manifest, get, root, log))
             prune(result.manifest.release, root)
             return result
         except Exception as exc:
+            core.use_bundled()
             result = Check('offline', result.manifest, str(exc) or exc.__class__.__name__)
+    use_cached(root)
+    return result
+
+
+def use_cached(root=None):
+    """Switch to the newest usable cached set, if any. Never raises: a set core refuses is skipped."""
     found = cached(root)
     if found:
-        use(*found)
-    return result
+        try:
+            use(*found)
+            return found
+        except Exception:
+            core.use_bundled()
+    return None

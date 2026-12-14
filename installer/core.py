@@ -137,8 +137,10 @@ KNOWN_RUNNING_FPGA = re.compile(r'18\.\d+|50\.[1234]')
 def image(key):
     """Return the path of an image (bundled, or downloaded by online.py) after checking its SHA-256."""
     name, digest = IMAGES[key] if key in IMAGES else OPTIONAL_IMAGES[key]
-    path = IMAGE_PATHS.get(key, FIRMWARE_DIR / name)
-    if digest is None or not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+    if name is None or digest is None:
+        raise ValueError(f'This download has no {key} image. Nothing was written.')
+    path = IMAGE_PATHS[key] if key in IMAGE_PATHS else FIRMWARE_DIR / name
+    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
         if key in IMAGE_PATHS:
             raise ValueError(f'Downloaded firmware {name} is missing or damaged. Turn off "Check GitHub for new '
                              'firmware" in More, or delete the folder ' + str(path.parent) + '. Nothing was written.')
@@ -1081,14 +1083,30 @@ def check_mcu_image(path):
     return info
 
 
+def fs_size(data):
+    """The bytes a Gowin .fs bitstream writes: its lines of 0s and 1s are the bits ('//' lines are comments).
+    None if it has other lines, or no bits."""
+    bits = 0
+    for line in data.splitlines():
+        line = line.strip()
+        if not line or line.startswith(b'//'):
+            continue
+        if line.strip(b'01'):
+            return None
+        bits += len(line)
+    return bits // 8 if bits else None
+
+
 def check_core_image(path):
-    """A local Game Boy core: a Gowin .fs file that fits slot 0. Returns its size."""
+    """A Gowin .fs core whose bitstream fits one FPGA slot. Returns the bitstream's size in bytes."""
     path, slot = Path(path), SLOT_GG - SLOT_GB
     if path.suffix.lower() != '.fs' or not path.is_file():
         raise ValueError(f'{path} is not a Gowin .fs file.')
-    size = path.stat().st_size
-    if not size or size > slot:
-        raise ValueError(f'{path} is {size} bytes; a core slot holds {slot} (0x{slot:x}).')
+    size = fs_size(path.read_bytes())
+    if size is None:
+        raise ValueError(f'{path} is not a Gowin .fs file.')
+    if size > slot:
+        raise ValueError(f'{path} is a {size}-byte bitstream; a core slot holds {slot} (0x{slot:x}).')
     return size
 
 

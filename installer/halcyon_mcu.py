@@ -50,7 +50,7 @@ def main(argv):
     args = parser.parse_args(argv[1:])
     print('halcyon_mcu.py is now: python halcyon.py update --only mcu --mcu IMAGE')
     import halcyon
-    return halcyon.main(['update', '--only', 'mcu', '--mcu', args.image, '--mcu-alias'] +
+    return halcyon.main(['update', '--only', 'mcu', '--mcu', args.image, '--mcu-alias', '--offline'] +
                         ['--backup-dir', args.backup_dir] * bool(args.backup_dir) +
                         ['--no-backup'] * args.no_backup + ['--yes'] * args.yes)
 

@@ -65,6 +65,7 @@ jobs:
           path: installer/Project-Halcyon-*.*
   firmware:
     # firmware.json and the images, for the release assets the installer's online check reads (online.py)
+    needs: build
     runs-on: ubuntu-22.04
     defaults:
       run:

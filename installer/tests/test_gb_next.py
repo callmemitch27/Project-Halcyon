@@ -135,6 +135,7 @@ class AppButton(unittest.TestCase):
                 patch.object(app.settings, 'known_roots', return_value=[]), \
                 patch.object(app.core, 'install', side_effect=AssertionError('the Update tab never calls install')), \
                 patch.object(app.core, 'run') as run:
+            fake.drawn = (core.RELEASE, fake.current_plan())   # what the Update tab showed
             app.App.begin_update(fake)
             operation, work = works[0]
             work()

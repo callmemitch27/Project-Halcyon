@@ -748,7 +748,8 @@ class App:
         self.device_wait = None   # a Library or Cartridge job waiting for the device
         self.card_root = self.counts_cache = None   # the card reader's card, and what is on it
         self.has_next = core.bundled('fpga_gb_next')
-        self.firmware_note, self.firmware_waiting, self.checking_firmware = None, None, False
+        self.firmware_using = self.firmware_newer = self.firmware_waiting = None   # online.py
+        self.checking_firmware, self.drawn = False, None
         core.EVENT_HOOK = lambda kind, data: self.events.put(('event', (kind, data)))
 
         self.build_chrome()
@@ -1058,6 +1059,7 @@ class App:
         self.row_widgets, self.gb_switch, self.gb_note = {}, None, None
         device = self.device
         p = self.current_plan() if device is not None else None
+        self.drawn = (core.RELEASE, p)   # begin_update writes only this
         if device is None:
             text = self.read_error or self.elsewhere or ('Reading your Chromatic (its menu restarts briefly)'
                                                          if self.reading else 'Connect one Chromatic')
@@ -1097,8 +1099,9 @@ class App:
                        wrap=640).pack(side='left')
             self.link(line, 'Change folder', self.change_backups_folder, T.accent, self.f_small,
                       T.ink).pack(side='left', padx=(8, 0))
-        if self.firmware_note:
-            text, link = self.firmware_note
+        note = self.firmware_note_text()
+        if note:
+            text, link = note
             line = tk.Frame(body, bg=T.bg); line.pack(fill='x', pady=(10, 0))
             self.label(line, text, self.f_small, T.dim, wrap=640).pack(side='left')
             if link:
@@ -1175,22 +1178,23 @@ class App:
 
     # ---------- newer firmware from GitHub (online.py) ----------
     def start_firmware(self):
-        """At startup: use a complete, checked set downloaded earlier, then look on GitHub in the background."""
+        """At startup (and when the check is turned on): use a complete, checked set downloaded earlier, then
+        look on GitHub in the background. Never raises: anything wrong leaves the bundled firmware."""
         if self.demo is not None or not settings.check_firmware():
             return
-        found = online.cached()
-        if found:
-            self.use_firmware(*found)
+        found = online.use_cached()
+        self.firmware_switched(found[0] if found else None)
         self.check_firmware()
 
     def check_firmware(self):
         if self.checking_firmware:
             return
         self.checking_firmware = True
+        in_use = core.RELEASE if core.FIRMWARE_SOURCE == 'downloaded' else None
 
         def worker():
             result, folder = online.check(), None
-            if result.status == 'ready' and (core.FIRMWARE_SOURCE != 'downloaded' or core.RELEASE != result.manifest.release):
+            if result.status == 'ready' and result.manifest.release != in_use:
                 try:
                     folder = online.download(result.manifest)
                 except Exception as exc:
@@ -1199,35 +1203,56 @@ class App:
         threading.Thread(target=worker, daemon=True).start()
 
     def firmware_checked(self, payload):
-        """A check finished: switch to the downloaded set when no job runs (else when it ends), or say that the
-        release needs the new installer. A failure is quiet: the firmware in use stays."""
+        """A check finished: switch to the downloaded set, or back to the bundled one when the latest release
+        is no newer than it (a pulled release), when no job runs (else when it ends); or say that a release
+        needs the new installer. A failure is quiet: the firmware in use stays."""
         self.checking_firmware = False
         result, folder = payload
         if not settings.check_firmware():
             return
         if result.status == 'needs_installer':
-            self.firmware_note = (result.manifest.label + ' is out and needs the new installer.', True)
+            self.firmware_newer = result.manifest.label
             self.draw_update()
         elif folder is not None:
             self.firmware_waiting = (result.manifest, folder)
-            self.apply_waiting_firmware()
+        elif result.status == 'current' and core.FIRMWARE_SOURCE == 'downloaded':
+            self.firmware_waiting = (None, None)
+        self.apply_waiting_firmware()
 
     def apply_waiting_firmware(self):
+        """Only between jobs, with no question open, and redrawn at once: what Update writes is what it shows."""
         if self.firmware_waiting is None or self.busy or not self.can_repaint():
-            return   # never under an open question: what it asked about must be what gets written
+            return
         m, folder = self.firmware_waiting
         self.firmware_waiting = None
         try:
-            self.use_firmware(m, folder)
-            online.prune(m.release)
-        except ValueError:
-            return
+            if m is None:
+                core.use_bundled()
+            else:
+                online.use(m, folder)
+        except Exception:
+            core.use_bundled()
+            m = None
+        self.firmware_switched(m)
+        if core.PROCESS_LOCK.try_take():   # never while halcyon.py may be writing from the cache
+            try:
+                online.prune(m.release if m else None)
+            finally:
+                core.PROCESS_LOCK.release()
+
+    def firmware_switched(self, m):
+        self.has_next = core.bundled('fpga_gb_next')
+        self.firmware_using = m.label if m is not None else None
         self.draw_update()
 
-    def use_firmware(self, m, folder):
-        online.use(m, folder)
-        self.has_next = core.bundled('fpga_gb_next')
-        self.firmware_note = ('Using %s firmware, downloaded from GitHub.' % m.label, False)
+    def firmware_note_text(self):
+        """(text, link to the new installer?) under the list, or None."""
+        parts = []
+        if self.firmware_using:
+            parts.append('Using %s firmware, downloaded from GitHub.' % self.firmware_using)
+        if self.firmware_newer:
+            parts.append('%s is out and needs the new installer.' % self.firmware_newer)
+        return (' '.join(parts), bool(self.firmware_newer)) if parts else None
 
     def toggle_firmware_check(self):
         if self.busy:
@@ -1239,13 +1264,12 @@ class App:
         except OSError as exc:
             messagebox.showerror('Project Halcyon', str(exc))
             return
+        self.firmware_waiting = self.firmware_newer = None
         if on:
             self.start_firmware()
         else:
             core.use_bundled()
-            self.has_next = core.bundled('fpga_gb_next')
-            self.firmware_note = self.firmware_waiting = None
-            self.draw_update()
+            self.firmware_switched(None)
 
     def reinstall_everything(self):
         if self.device is not None and not self.busy:
@@ -1373,6 +1397,8 @@ class App:
         if self.busy or not self.consent or self.device is None:
             return
         p = self.current_plan()
+        if self.drawn != (core.RELEASE, p):   # changed since it was shown (newer firmware): show it again first
+            return self.draw_update()
         if not p.writes:
             return
         port = self.one_port()
@@ -3317,7 +3343,7 @@ class App:
             self.set_status(role, 'All done' if error is None else 'Stopped')
         elif error is None and not unconfirmed:
             word, role = 'Done', 'up'
-            installed = PRODUCT + ' is installed. Turn your Chromatic off and on once.'
+            installed = 'Project Halcyon ' + core.RELEASE.removeprefix('halcyon-') + ' is installed. Turn your Chromatic off and on once.'
             lines = {'install': installed,
                      'update': installed if self.update_plan.table else
                      'Your Chromatic is updated. Turn it off and on once.',

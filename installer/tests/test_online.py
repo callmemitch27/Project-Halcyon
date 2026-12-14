@@ -1,20 +1,31 @@
 """online.py: the latest release's firmware.json, the download into a cache, and switching core to it."""
-import hashlib, json, sys, tempfile, unittest, urllib.error
+import hashlib, json, shutil, sys, tempfile, unittest, urllib.error
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import core, online, plan  # noqa: E402
 
-NEW_MCU = core.image('mcu').read_bytes() + b'\0new'
-NEW_GB = core.image('fpga_gb').read_bytes() + b'\nnew'
+BUNDLED_MCU = core.image('mcu').read_bytes()
+NEW_GB = core.image('fpga_gb').read_bytes() + b'\n// new\n'
+
+
+def mcu_build(release):
+    """The bundled MCU app, reporting another release (its app description holds the version)."""
+    old = core.bundled_release().encode()
+    at = BUNDLED_MCU.index(old)
+    return BUNDLED_MCU[:at] + release.encode().ljust(len(old), b'\0')[:max(len(old), len(release))] + \
+        BUNDLED_MCU[at + max(len(old), len(release)):]
+
+
+NEW_MCU = mcu_build('halcyon-1.4.0')
 
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def release(version='halcyon-1.4.0', tag='v1.4.0', min_installer='1.3.0', mcu=NEW_MCU, gb=NEW_GB, **changes):
+def release(version='halcyon-1.4.0', tag='v1.4.0', min_installer='1.3.0', mcu=None, gb=NEW_GB, **changes):
     """A fake release: (manifest dict, {asset name: bytes}) with a new MCU build and Game Boy core."""
     files = {}
     images = {}
@@ -22,7 +33,7 @@ def release(version='halcyon-1.4.0', tag='v1.4.0', min_installer='1.3.0', mcu=NE
         name = core.IMAGES[key][0]
         data = core.image(key).read_bytes()
         if key == 'mcu':
-            name, data = version + '-mcu.bin', mcu
+            name, data = version + '-mcu.bin', mcu if mcu is not None else mcu_build(version)
         elif key == 'fpga_gb':
             data = gb
         files[name] = data
@@ -60,12 +71,15 @@ class Server:
 class OnlineTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
         self.addCleanup(core.use_bundled)
 
     def test_versions_sort_and_a_suffix_comes_first(self):
         self.assertLess(online.version('halcyon-1.3.0'), online.version('v1.4.0'))
         self.assertLess(online.version('1.4.0-test.1'), online.version('1.4.0'))
         self.assertLess(online.version('1.9.0'), online.version('1.10.0'))
+        self.assertLess(online.version('1.4.0-test.2'), online.version('1.4.0-test.10'))
+        self.assertLess(online.version('1.4.0-rc.1'), online.version('1.4.0-test.1'))
         with self.assertRaises(ValueError):
             online.version('latest')
 
@@ -113,6 +127,54 @@ class OnlineTest(unittest.TestCase):
             self.assertEqual(server.got, [])
             self.assertEqual(core.FIRMWARE_SOURCE, 'bundled')
 
+    def test_pulled_release_goes_back_to_the_bundled_firmware(self):
+        doc, files = release()
+        online.prepare(get=Server(doc, files), root=self.root)
+        self.assertEqual(core.FIRMWARE_SOURCE, 'downloaded')
+        older, _ = release(version=core.bundled_release(), tag='v' + core.bundled_release().removeprefix('halcyon-'))
+        self.assertEqual(online.prepare(get=Server(older, files), root=self.root).status, 'current')
+        self.assertEqual(core.FIRMWARE_SOURCE, 'bundled')
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_optional_image_missing_from_the_release(self):
+        doc, files = release(optional={'fpga_gb_next': None})
+        self.assertEqual(online.prepare(get=Server(doc, files), root=self.root).status, 'ready')
+        self.assertFalse(core.bundled('fpga_gb_next'))   # not offered, and no crash
+        with self.assertRaises(ValueError):
+            core.gb_core_key(True)
+        self.assertEqual(core.gb_core({core.SLOT_GB: sha(NEW_GB)}), 'stock')
+
+    def test_release_names_the_chromatic_cant_show_are_never_used(self):
+        doc, files = release(version='halcyon-1.4.0-test.1000000', tag='v1.4.0-test.1000000')
+        self.assertEqual(online.check(Server(doc, files)).status, 'needs_installer')
+
+    def test_tables_and_chromagic_only_change_with_a_new_installer(self):
+        for key in ('table_three_systems', 'table_stock', 'fpga_chromagic'):
+            doc, files = release()
+            doc['images'][key] = dict(doc['images'][key], sha256='b' * 64)
+            self.assertEqual(online.check(Server(doc, files)).status, 'needs_installer', key)
+
+    def test_mcu_build_must_report_the_release(self):
+        doc, files = release(mcu=mcu_build('halcyon-1.3.9'))
+        result = online.prepare(get=Server(doc, files), root=self.root)
+        self.assertEqual(result.status, 'offline')
+        self.assertIn('halcyon-1.3.9', result.error)
+        self.assertEqual(core.FIRMWARE_SOURCE, 'bundled')
+        self.assertFalse((self.root / 'halcyon-1.4.0' / 'halcyon-1.4.0-mcu.bin').exists())
+
+    def test_core_too_big_for_its_slot_is_refused(self):
+        doc, files = release(gb=b'1' * (8 * (core.SLOT_GG + 8)))
+        self.assertEqual(online.prepare(get=Server(doc, files), root=self.root).status, 'offline')
+        self.assertEqual(core.FIRMWARE_SOURCE, 'bundled')
+
+    def test_a_cached_set_core_refuses_is_skipped(self):
+        doc, files = release()
+        online.prepare(get=Server(doc, files), root=self.root)
+        core.use_bundled()
+        with mock.patch.object(core, 'use_firmware', side_effect=ValueError('no')):
+            self.assertIsNone(online.use_cached(self.root))
+        self.assertEqual(core.FIRMWARE_SOURCE, 'bundled')
+
     def test_checksum_mismatch_is_deleted_and_bundled_firmware_used(self):
         doc, files = release()
         result = online.prepare(get=Server(doc, files, broken={'halcyon-1.4.0-mcu.bin'}), root=self.root)
@@ -159,7 +221,10 @@ class OnlineTest(unittest.TestCase):
                dict(doc, images=dict(doc['images'], mcu=dict(doc['images']['mcu'], name='../evil.bin'))),
                dict(doc, images=dict(doc['images'], mcu=dict(doc['images']['mcu'], sha256='00'))),
                dict(doc, images=dict(doc['images'], mcu=dict(doc['images']['mcu'], size=10 ** 9))),
-               dict(doc, past_gb_cores={'a' * 64: 'maybe'})]
+               dict(doc, past_gb_cores={'a' * 64: 'maybe'}),
+               dict(doc, images=dict(doc['images'], mcu=dict(doc['images']['mcu'], name='firmware.json'))),
+               dict(doc, images=dict(doc['images'], mcu=dict(doc['images']['mcu'], name='NUL.bin'))),
+               dict(doc, images=dict(doc['images'], mcu=dict(doc['images']['fpga_gg'], sha256='c' * 64)))]
         for d in bad:
             with self.assertRaises(ValueError):
                 online.parse(json.dumps(d).encode())
@@ -192,6 +257,7 @@ class ManifestScriptTest(unittest.TestCase):
     def test_script_writes_the_bundled_release(self):
         import make_firmware_manifest
         out = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, out, True)
         with mock.patch('builtins.print'):
             make_firmware_manifest.main(['--tag', 'v1.3.0', '--out', str(out)])
         m = online.parse((out / 'firmware.json').read_bytes())
@@ -200,6 +266,8 @@ class ManifestScriptTest(unittest.TestCase):
         self.assertEqual(online.to_download(m), {})
         for name, digest, size in m.images.values():
             self.assertEqual(sha((out / name).read_bytes()), digest)
+        with mock.patch('builtins.print'):
+            self.assertEqual(make_firmware_manifest.main(['--tag', 'v1.3.0', '--out', str(out)]), 1)   # not empty
 
 
 if __name__ == '__main__':
