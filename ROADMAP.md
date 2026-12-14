@@ -63,7 +63,14 @@ Left: the Game Gear core.
 
 ## 5. Wireless link cable
 
-Base on Shiny Relay's CWL2 protocol (`docs/PROTOCOL.md` in Shiny Relay): a small FPGA link-port bridge plus the ESP32 link task. This is the largest item and goes last, after items 1 to 4 show how much FPGA and RAM headroom remains. Being protocol-compatible with Shiny Relay lets a Halcyon Chromatic link with a Shiny Relay one.
+Base on Shiny Relay's CWL2 protocol (`docs/PROTOCOL.md` in Shiny Relay): a small FPGA link-port bridge plus the ESP32 link task. Being protocol-compatible with Shiny Relay lets a Halcyon Chromatic link with a Shiny Relay one.
+
+- ~~LAN link (FPGA bridge in the GB/GBC core, ESP32 link task, SYSTEM > LINK CABLE)~~: written and simulated, see `docs/link-cable.md`. The Gowin build fits and closes timing, and a one-unit hardware test against a PC test peer passed (2026-12-11). Still to do: a two-unit hardware test (Pokemon trade and battle, Tetris, a Shiny Relay unit as the partner).
+- Later, if there is room: ESP-NOW (no router), Shiny Relay's internet relay, send-ahead.
+
+## 6. FPGA headroom in the Game Boy cores (parked)
+
+Both GB cores are within a few logic sites of full (gb-gbc-next CLS 11519/11520). Nothing needs the room yet. `docs/fpga-gb-area-headroom.md` ranks where it could come from: about 370 LUTs with no user-visible cost (shared debouncer tick, drop the unused PSRAM self test), more at a cost (audio filter, baud divider, cheat slots). Gowin options freed nothing.
 
 ## Before the first release
 

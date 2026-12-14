@@ -174,9 +174,9 @@ static void PollScan(void)
     free(Records);
     NextRetry=esp_timer_get_time()+1000000;
 }
-esp_err_t WifiNetwork_Start(bool Unused)
+/* The radio in station mode, joined to nothing yet. */
+static esp_err_t StartDriver(void)
 {
-    (void)Unused;
     portENTER_CRITICAL(&Lock);
     memset(&State,0,sizeof(State)); memset(&Pending,0,sizeof(Pending));
     PendingChange=false;
@@ -206,12 +206,24 @@ esp_err_t WifiNetwork_Start(bool Unused)
     /* Default modem sleep wakes only at router beacons (100-300 ms), which caps
      * file uploads at a few KB/s. Wi-Fi runs only while its screen is open. */
     (void)esp_wifi_set_ps(WIFI_PS_NONE);
-    WifiCredentials Saved={0}; (void)WifiCredentials_Read(&Saved);
-    R=ApplyCredentials(&Saved); memset(&Saved,0,sizeof(Saved));
-    if(R != ESP_OK) goto Fail;
     return ESP_OK;
 Fail:
     WifiNetwork_Stop(); return R;
+}
+esp_err_t WifiNetwork_Start(bool Unused)
+{
+    (void)Unused;
+    esp_err_t R=StartDriver(); if(R != ESP_OK) return R;
+    WifiCredentials Saved={0}; (void)WifiCredentials_Read(&Saved);
+    R=ApplyCredentials(&Saved); memset(&Saved,0,sizeof(Saved));
+    if(R != ESP_OK) { WifiNetwork_Stop(); return R; }
+    return ESP_OK;
+}
+esp_err_t WifiNetwork_StartRadio(void)
+{
+    /* No saved network is applied, so Poll never tries to join one (HaveConfig stays false). */
+    HaveConfig=false;
+    return StartDriver();
 }
 esp_err_t WifiNetwork_Poll(void)
 {

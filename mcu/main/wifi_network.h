@@ -2,6 +2,8 @@
 #include "wifi_network_types.h"
 #include "wifi_credentials.h"
 esp_err_t WifiNetwork_Start(bool ForceHotspot);
+/* The radio only, joined to no network (direct link over ESP-NOW). Stop with WifiNetwork_Stop. */
+esp_err_t WifiNetwork_StartRadio(void);
 void WifiNetwork_Stop(void);
 esp_err_t WifiNetwork_Poll(void);
 void WifiNetwork_GetStatus(WifiNetworkStatus *Status);
