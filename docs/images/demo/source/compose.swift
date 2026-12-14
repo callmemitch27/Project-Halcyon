@@ -31,7 +31,7 @@ func draw(_ g: CGContext, _ i: Int) {
     text(g, "Free and open source, for the ModRetro Chromatic", 36, .medium, rgb(0x7FD3DD), y: 604)
     g.setFillColor(rgb(0xFFA34D)); g.addPath(CGPath(roundedRect: rect(110, 672, 860, 84), cornerWidth: 20, cornerHeight: 20, transform: nil)); g.fillPath()
     text(g, "github.com/callmemitch27/Project-Halcyon", 38, .bold, rgb(0x0B2027), y: 727)
-    text(g, "Menus drawn by the 1.0.0 firmware's own code on a computer.", 26, .regular, rgb(0x9DB4BA), y: 890)
+    text(g, "Menus drawn by the 1.3.0 firmware's own code on a computer.", 26, .regular, rgb(0x9DB4BA), y: 890)
     text(g, "Games and covers are made up, and loading is shortened. No games included.", 26, .regular, rgb(0x9DB4BA), y: 926)
     text(g, "An independent project, not affiliated with or endorsed by ModRetro.", 26, .regular, rgb(0x9DB4BA), y: 962)
     return

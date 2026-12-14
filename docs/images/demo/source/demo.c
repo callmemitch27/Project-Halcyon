@@ -1,4 +1,4 @@
-/* Plays a scripted session in the real Halcyon 1.0.0 menu (the firmware's own screens,
+/* Plays a scripted session in the real Halcyon menu (1.3.0 or later) (the firmware's own screens,
  * lists and buttons) over a made-up library and a made-up game.
  * demo <covers.rgb> <frames.rgb> <track.tsv>: 160x144 RGB frames at 50 per second. */
 #undef NDEBUG
@@ -8,6 +8,9 @@
 #include "cover.h"
 #include "fast_forward_ui.h"
 #include "fw.h"
+#include "link_mode.h"
+#include "gbc_color_temp.h"
+#include "menu_warmth.h"
 #include "mutex.h"
 #include "native_state_ui.h"
 #include "osd.h"
@@ -94,10 +97,10 @@ enum { kLoadMs = 1300 };
 static esp_err_t Begin(RomBrowserAction_t Action, size_t Index)
 {
     Act = Action; ActIndex = Index; Waiting = true;
-    const bool Load = Action == kRomActionStart || Action == kRomActionContinue || Action == kRomActionContinueAuto;
+    const bool Load = Action == kRomActionStart || Action == kRomActionContinue || Action == kRomActionContinueAuto || Action == kRomActionStartAuto;
     DoneMs = ClockMs + (Load ? kLoadMs : Action == kRomActionStop ? 900 : 60);
     StartSoon = Load;
-    if (Action == kRomActionStart) snprintf(Last, sizeof(Last), "%s", NameAt(Index));
+    if (Action == kRomActionStart || Action == kRomActionStartAuto) snprintf(Last, sizeof(Last), "%s", NameAt(Index));
     return ESP_OK;
 }
 static esp_err_t BeginView(RomFilter_t F, RomSort_t O, const char *Q, size_t Selected)
@@ -166,7 +169,7 @@ static bool CopyDetails(uint32_t Token, RomDetails_t *Out)
     DetailWaits = false;
     const uint32_t H = Hash(DetailFor);
     *Out = (RomDetails_t){.Plays = H / 3 % 3 ? H / 11 % 14 : 0};
-    if (!strcmp(DetailFor, "Ember Keep.gbc")) Out->Plays = 12;
+    if (!strcmp(DetailFor, "Ember Keep.gbc")) { Out->Plays = 12; Out->Auto = Out->AutoTimed = true; Out->AutoSeconds = 3 * 3600 + 42 * 60; }
     Out->Save = Out->Plays > 0;
     Out->Cheats.Available = H % 3 == 0 || !strcmp(DetailFor, "Ember Keep.gbc");
     return true;
@@ -186,12 +189,36 @@ static const RomBrowserDataSource_t Source = {.Open = Unused, .OpenTop = Unused,
 static const RomBrowserAsync_t Async = {.Begin = Begin, .Poll = Poll, .Cancel = Cancel, .RequestArt = RequestArt, .CopyArtHalf = CopyArt, .RequestDetails = RequestDetails, .CopyDetails = CopyDetails,
     .RequestCounts = RequestCounts, .CopyCounts = CopyCounts, .BeginView = BeginView};
 
+/* ---- The link cable: another Chromatic answers a moment after it is turned on ---- */
+static uint64_t LinkOnMs;
+static void LinkToggle(bool On) { LinkOnMs = On ? ClockMs : 0; }
+static void LinkStatus(LinkStatus_t *S)
+{
+    const bool In = LinkOnMs && ClockMs > LinkOnMs + 900;
+    *S = (LinkStatus_t){.On = LinkOnMs != 0, .Ready = LinkOnMs != 0, .Linked = In, .Units = In ? 3 : 1, .Player = In ? 3 : 0};
+}
+static const char *LinkFree(void) { return NULL; }
+static const LinkModeOps_t LinkOps = {.Toggle = LinkToggle, .GetStatus = LinkStatus, .Blocked = LinkFree};
+
 /* ---- Save states ---- */
 static NativeStatePhase Phase;
 static unsigned Mask, OpSlot;
 static uint64_t PhaseMs;
-static void ReadState(NativeStateView *V) { *V = (NativeStateView){.Supported = true, .Available = Playing, .Slot = 1, .ValidMask = (uint8_t)(Mask | 4), .OpSlot = (uint8_t)OpSlot, .Phase = Phase}; }
-static bool AskState(bool Load, unsigned Slot) { assert(!Load); OpSlot = Slot; Phase = kStateUISaving; PhaseMs = ClockMs + 700; return true; }
+static bool AutosAsked;
+static const uint32_t kAutoAt[kNativeStateAutos] = {3 * 3600 + 42 * 60, 3 * 3600 + 5 * 60, 2 * 3600 + 51 * 60, 1 * 3600 + 58 * 60, 1 * 3600 + 12 * 60};
+static void ReadState(NativeStateView *V)
+{
+    *V = (NativeStateView){.Supported = true, .Available = Playing, .Slot = 1, .ValidMask = (uint8_t)(Mask | 4), .OpSlot = (uint8_t)OpSlot, .Phase = Phase,
+        .AutosState = AutosAsked ? kNativeAutosReady : kNativeAutosNone, .AutoCount = AutosAsked ? kNativeStateAutos : 0};
+    for (unsigned I = 0; AutosAsked && I < kNativeStateAutos; ++I) V->Autos[I] = (NativeStateAuto){.Slot = (uint8_t)(kNativeStateAutoSlot + I), .Timed = true, .Seconds = kAutoAt[I]};
+}
+static bool AskState(bool Load, unsigned Slot)
+{
+    OpSlot = Slot; Phase = Load ? kStateUILoading : kStateUISaving; PhaseMs = ClockMs + 700;
+    if (Load) GameMs = 9000;
+    return true;
+}
+static void AskAutos(void) { AutosAsked = true; }
 
 /* ---- The made-up game: a lantern bearer runs along the castle wall ---- */
 static uint8_t Game[kHostH][kHostW][3];
@@ -278,6 +305,9 @@ static void Put(void)
 {
     if (Cut) return;
     static uint8_t Out[kHostH][kHostW][3];
+    static MenuWarmth_t Warm;
+    const unsigned Level = GBCColorTemp_GetLevel();
+    if (Warm.Level != Level) MenuWarmth_Build(&Warm, Level);
     const bool Menu = OSD_IsVisible();
     if (Playing) DrawGame();
     for (int Y = 0; Y < kHostH; ++Y)
@@ -285,6 +315,11 @@ static void Put(void)
             const bool Through = !Menu || HostPixel(X, Y) == kSeeThrough;
             const lv_color32_t C = {.full = lv_color_to32(HostFrame[Y * kHostW + X])};
             for (int I = 0; I < 3; ++I) Out[Y][X][I] = Through ? Playing ? (uint8_t)(Game[Y][X][I] / (Menu ? 4 : 1)) : 0 : I == 0 ? C.ch.red : I == 1 ? C.ch.green : C.ch.blue;
+            if (Level) {
+                uint8_t *O = Out[Y][X];
+                const uint16_t W = MenuWarmth_Pixel(&Warm, (uint16_t)((O[0] >> 3) << 11 | (O[1] >> 2) << 5 | O[2] >> 3));
+                O[0] = (uint8_t)((W >> 11) * 255 / 31); O[1] = (uint8_t)((W >> 5 & 63) * 255 / 63); O[2] = (uint8_t)((W & 31) * 255 / 31);
+            }
         }
     fwrite(Out, 1, sizeof(Out), Frames);
     ++Frame;
@@ -294,6 +329,7 @@ static void Tick(uint16_t Held)
     ClockMs += 20; lv_tick_inc(20);
     if (Playing && !OSD_IsVisible()) GameMs += 20 * Speed;
     if (Phase == kStateUISaving && ClockMs >= PhaseMs) { Phase = kStateUISaved; Mask |= 1u << (OpSlot - 1); }
+    if (Phase == kStateUILoading && ClockMs >= PhaseMs) Phase = kStateUILoaded;
     if (StartSoon) {
         const uint64_t Left = DoneMs > ClockMs ? DoneMs - ClockMs : 0;
         RomBrowserUI_SetProgress((uint32_t)(Left > 250 ? (kLoadMs - Left) * 100 / (kLoadMs - 250) : 100), 100);
@@ -315,7 +351,7 @@ static void Hold(Button_t B, unsigned Ms) { if (!Cut) fprintf(Track, "B\t%u\t%u\
 static void Press(Button_t B, unsigned Then) { Hold(B, 100); Wait(Then); }
 static void MenuButton(unsigned Then) { if (!Cut) fprintf(Track, "B\t%u\t5\tMenu\n", Frame); Wait(60); OSD_SetVisiblityState(true); Wait(Then); }
 static void Say(const char *Big, const char *Small) { fprintf(Track, "C\t%u\t%s\t%s\n", Frame, Big, Small); }
-static void WaitGame(void) { while (!Playing) Tick(0); }
+static void WaitGame(void) { for (unsigned I = 0; !Playing; ++I) { assert(I < 500); Tick(0); } }
 
 int main(int Argc, char **Argv)
 {
@@ -326,26 +362,22 @@ int main(int Argc, char **Argv)
     Screen = HostScreen();
     assert(OSD_Initialize() == kOSD_Result_Ok); Firmware_Initialize();
     RomBrowserUI_RegisterDataSource(&Source); RomBrowserUI_RegisterAsync(&Async);
-    NativeStateUI_Register(ReadState, AskState, NULL); FastForwardUI_Register(CanFast, SendFast, KeepFast);
+    NativeStateUI_Register(ReadState, AskState, NULL); NativeStateUI_RegisterAutos(AskAutos); LinkMode_Register(&LinkOps); FastForwardUI_Register(CanFast, SendFast, KeepFast);
     OSD_Default_Init(Screen); Battery_UpdateVoltage(4.4f, kBatteryKind_AA);
     MenuTheme_Set(kMenuTheme_Kingfisher);
     OSD_SetVisiblityState(true);
     for (unsigned I = 0; I < 20; ++I) { ClockMs += 20; lv_tick_inc(20); OSD_Draw(Screen); lv_refr_now(NULL); }   /* the cover is there in the first frame */
 
-    Say("Project Halcyon 1.0", "Open-source firmware for the ModRetro Chromatic");
-    Wait(2600);
+    Say("Project Halcyon 1.3", "Open-source firmware for the ModRetro Chromatic");
+    Wait(2200);
     Press(kButton_Right, 500);
     Say("Seven systems, one library", "Your own games, from the SD card");
-    Wait(900);
-    for (int I = 0; I < 4; ++I) Press(kButton_Down, 160);
-    Wait(250);
-    for (int I = 0; I < 3; ++I) Press(kButton_Up, 120);
-    Wait(300);
+    Wait(700);
     Press(kButton_A, 700);
-    Say("Built for big libraries", "Box art, play counts and jump to letter");
-    for (int I = 0; I < 3; ++I) Press(kButton_Down, 520);
-    for (int I = 0; I < 3; ++I) Press(kButton_Right, 520);
-    Wait(300);
+    Say("Built for big libraries", "Covers, play counts and jump to letter");
+    for (int I = 0; I < 2; ++I) Press(kButton_Down, 450);
+    for (int I = 0; I < 2; ++I) Press(kButton_Right, 450);
+    Wait(200);
     Say("Search as you type", "Press Start in any folder");
     Press(kButton_Start, 600);
     Press(kButton_A, 500);
@@ -353,38 +385,65 @@ int main(int Argc, char **Argv)
     Wait(120); Press(kButton_A, 420);
     Press(kButton_Down, 80); Press(kButton_Left, 80); Press(kButton_Left, 200); Press(kButton_A, 420);
     Press(kButton_Up, 80); Press(kButton_Left, 200); Press(kButton_A, 900);
-    Press(kButton_Start, 1300);
-    Say("Press A to play", "Game shown is made up for this demo");
+    Press(kButton_Start, 1000);
+    Say("Carry on, or start fresh", "A on a game with an auto save");
+    Press(kButton_A, 1800);
     Press(kButton_A, 0);
-    WaitGame(); Wait(3400);
+    WaitGame(); Wait(1500);
     Say("One menu, over your game", "Press Menu to pause and open it");
-    MenuButton(1500);
+    MenuButton(1300);
     Press(kButton_Down, 350);
     Say("2× speed", "Game Boy and Game Boy Color, remembered per game");
+    Press(kButton_A, 800);
+    Press(kButton_B, 2000);
+    Say("Auto save history", "The last five, with the time played");
+    MenuButton(400);
+    for (int I = 0; I < 3; ++I) Press(kButton_Down, 150);
+    Wait(150); Press(kButton_A, 600);
+    Press(kButton_A, 1500);
+    Press(kButton_Down, 250); Press(kButton_Down, 450);
+    Press(kButton_A, 1200);
+    Cut = true; Press(kButton_B, 100); Press(kButton_B, 100); OSD_SetVisiblityState(false); Cut = false;
+    Wait(1000);
+    Say("Night light colours", "Down to 2700K, the menu warms too");
+    MenuButton(300);
+    for (int I = 0; I < 3; ++I) Press(kButton_Right, 180);
+    for (int I = 0; I < 3; ++I) Press(kButton_Down, 100);
+    Press(kButton_A, 400);
+    for (int I = 0; I < 2; ++I) Press(kButton_Down, 150);
+    Wait(150);
+    for (int I = 0; I < 12; ++I) Press(kButton_Right, 140);
+    Wait(600);
+    OSD_SetVisiblityState(false); Wait(1600);
+    Cut = true;
+    GBCColorTemp_Update(0);
+    MenuButton(100);
+    for (int I = 0; I < 3; ++I) Press(kButton_Right, 100);
+    Cut = false;
+    Say("Wireless link cable", "Experimental: two or four players");
     Wait(300);
-    Press(kButton_A, 700); Press(kButton_A, 1100);
-    Press(kButton_B, 3600);
-    Say("Save states", "Two slots, plus an automatic one");
-    MenuButton(500);
-    Press(kButton_Down, 160); Press(kButton_Down, 350); Press(kButton_A, 700); Press(kButton_A, 1900);
-    Press(kButton_B, 350);
-    Say("Quit any time", "Halcyon saves your place first");
-    Press(kButton_Down, 150); Press(kButton_Down, 150); Press(kButton_Down, 500);
-    Press(kButton_A, 700); Press(kButton_A, 2300);
-    Say("Pick up where you left off", "Start loads the auto save");
-    Wait(500);
-    Press(kButton_Start, 0);
-    WaitGame(); Wait(2600);
-    Cut = true;   /* quitting was shown already */
-    MenuButton(250);
+    for (int I = 0; I < 5; ++I) Press(kButton_Down, 110);
+    Press(kButton_A, 350);
+    Press(kButton_Down, 250);
+    Press(kButton_A, 700);
+    Press(kButton_Down, 500);
+    Press(kButton_Right, 700); Press(kButton_Right, 700);
+    Press(kButton_Down, 500);
+    Press(kButton_Right, 600);
+    Press(kButton_Up, 100); Press(kButton_Up, 300);
+    Press(kButton_Right, 1900);
+    Cut = true;
+    Press(kButton_Left, 100);
+    for (int I = 0; I < 2; ++I) Press(kButton_B, 100);
+    for (int I = 0; I < 3; ++I) Press(kButton_Left, 100);
     for (int I = 0; I < 5; ++I) Press(kButton_Down, 60);
     Press(kButton_A, 100); Press(kButton_A, 0);
-    while (Playing) Tick(0);
+    for (unsigned I = 0; Playing; ++I) { assert(I < 500); Tick(0); }
     Wait(400);
     Cut = false;
-    Say("Seven colour themes", "Settings › Colours & theme");
-    Wait(700);
-    for (int I = 1; I <= kNumMenuThemes; ++I) { MenuTheme_Set((MenuTheme_t)((kMenuTheme_Kingfisher + I) % kNumMenuThemes)); Wait(620); }
+    Say("Fourteen colour themes", "Settings › Colours & theme");
+    Wait(600);
+    for (int I = 1; I <= kNumMenuThemes; ++I) { MenuTheme_Set((MenuTheme_t)((kMenuTheme_Kingfisher + I) % kNumMenuThemes)); Wait(280); }
     Wait(300);
     fprintf(Track, "E\t%u\n", Frame);
     fclose(Frames); fclose(Track);
