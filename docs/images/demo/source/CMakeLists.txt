@@ -17,10 +17,10 @@ set(UI_PARTS "${FW_ROOT}/components/ui/ui_font.c" "${FW_ROOT}/components/ui/ui_f
   "${OSD}/system/banner_font.c" "${FW_ROOT}/components/fonts/fingfai.c" "${FW_ROOT}/components/battery/battery.c")
 set(SETTINGS_PARTS
   "${OSD}/screens/settings_ui.c" "${OSD}/screens/settings_table.c" "${OSD}/screens/palette_ui.c"
-  "${OSD}/controls/dpad_ctl.c" "${OSD}/palette/palette.c" "${OSD}/palette/style.c" "${OSD}/palette/custom_palettes.c" "${OSD}/palette/gbc_color_temp.c"
+  "${OSD}/controls/dpad_ctl.c" "${OSD}/palette/palette.c" "${OSD}/palette/style.c" "${OSD}/palette/custom_palettes.c" "${OSD}/palette/gbc_color_temp.c" "${OSD}/palette/menu_warmth.c"
   "${OSD}/display/frameblend.c" "${OSD}/display/color_correct_usb.c" "${OSD}/display/low_batt_icon_ctl.c" "${OSD}/display/screen_transit_ctl.c"
   "${OSD}/display/lynx_stretch.c" "${OSD}/display/menu_theme_ctl.c" "${OSD}/status/brightness.c" "${OSD}/status/fw.c" "${OSD}/system/silent.c"
-  "${OSD}/system/serial_num.c" "${OSD}/system/player_num.c" "${OSD}/system/pc_backup_mode.c" "${OSD}/system/startup_mode.c" "${OSD}/system/game_list_mode.c"
+  "${OSD}/system/serial_num.c" "${OSD}/system/player_num.c" "${OSD}/system/pc_backup_mode.c" "${OSD}/system/startup_mode.c" "${OSD}/system/link_mode.c" "${OSD}/system/game_list_mode.c"
   "${FW_ROOT}/components/images/img_halcyon_emblem.c")
 add_executable(demo demo.c ${UI_PARTS} ${SETTINGS_PARTS} "${OSD}/screens/info_ui.c" "${OSD}/screens/wifi_files_ui.c" "${OSD}/screens/cart_backup_ui.c"
   "${OSD}/osd.c" "${OSD}/osd_default.c" "${FW_ROOT}/components/button/button.c"

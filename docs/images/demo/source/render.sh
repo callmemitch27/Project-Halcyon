@@ -1,6 +1,6 @@
 #!/bin/bash
 # Renders the demo (macOS, Xcode tools, CMake): render.sh <mcu folder> <icon.png>
-# The mcu folder is the firmware to film (1.0.0 or later), with managed_components in it.
+# The mcu folder is the firmware to film (1.3.0 or later), with managed_components in it.
 # Edit the session and captions in demo.c (main), the layout and end card in compose.swift.
 set -euo pipefail
 Here="$(cd "$(dirname "$0")" && pwd)"; Mcu="$(cd "$1" && pwd)"; Icon="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"

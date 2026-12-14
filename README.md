@@ -1,118 +1,151 @@
 # Project Halcyon
 
-Open-source custom firmware for the ModRetro Chromatic.
+Open-source custom firmware for the ModRetro Chromatic. Play your own Game Boy, Game Boy Color, NES, Game Gear, Master System, SG-1000 and Atari Lynx games from an SD card or cartridge, in one fast menu built for big libraries. **No games are included.**
 
-Project Halcyon plays your own Game Boy, Game Boy Color, NES, Game Gear, Master System, SG-1000 and Atari Lynx games from an SD card or cartridge, with a faster game browser built for big libraries. **No games are included.**
-
-### [⬇ Download Project Halcyon 1.2.0](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.2.0)
+### [⬇ Download Project Halcyon 1.3.0](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.3.0)
 
 Windows, Mac (Apple Silicon and Intel) and Linux. Then follow [Install](#install).
 
 <p align="center">
-  <img src="docs/images/demo/halcyon-demo.gif" width="540" alt="Demo of Halcyon 1.0.0: the seven systems, a folder of 603 games, search, the quick menu, 2× speed, save states, resuming a game and the seven themes">
+  <img src="docs/images/demo/halcyon-demo.gif" width="540" alt="Demo of Halcyon 1.3.0: the game library and search, starting from an auto save, the quick menu and 2× speed, auto save history, the night light colour temperature, the link cable page and the fourteen themes">
 </p>
 
-<p align="center"><em>Menus drawn by the 1.0.0 firmware's own code on a computer, not filmed on a Chromatic.<br>The games and covers are made up, loading is shortened and 2× speed is simulated.</em></p>
+<p align="center"><em>Menus drawn by the 1.3.0 firmware's own code on a computer, not filmed on a Chromatic.<br>The games and covers are made up, loading is shortened and 2× speed is simulated.</em></p>
 
-## What Halcyon adds
+## Highlights
 
-- **2× speed (fast forward)** for Game Boy and Game Boy Color games: Off, On, or Always for the games you always play that way. Set it in the quick menu, or hold Menu+B.
-- **Continue where you left off:** Home shows your last game and its cover, with an automatic save state when you quit or switch game.
-- **In-game quick menu:** Resume, 2× speed, Save state, Load state, Cheats and Quit, one press of Menu away, with the game showing through.
-- **A game browser for big libraries:** live search, jump to letter, filters, sort by last or most played, and one Favourites list for every system.
-- **Menu themes:** seven colour schemes, in Settings → Colours & theme.
-- **SG-1000** games on the Game Gear core.
-- **One-click installer** for Windows, Mac and Linux, with a verified backup before anything is written.
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/images/highlights/continue.png" width="320" alt="Home with the last game, Ember Keep, ready to continue"><br><b>Carry on where you left off.</b> Home shows your last game. Quitting or switching game makes an auto save, and Start on Home picks up exactly there.</td>
+<td width="50%" valign="top"><img src="docs/images/highlights/start-game.png" width="320" alt="Start game: Auto save, 3h 42m, or Game save"><br><b>Start from the auto save.</b> In Games and Favourites, A on a game with an auto save asks: carry on from it, or start with the game's own save.</td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/images/highlights/auto-saves.png" width="320" alt="Auto saves: the last five, each with the time played"><br><b>Auto save history.</b> The last five auto saves of every game, each with the time played when it was made. Load an older one if the latest went wrong.</td>
+<td valign="top"><img src="docs/images/highlights/quick-menu.png" width="320" alt="The quick menu over a paused game, with 2× speed on"><br><b>Quick menu and 2× speed.</b> Menu pauses the game under Resume, 2× speed, Save state, Load state, Cheats and Quit. 2× speed works in Game Boy and Game Boy Color games and can be remembered per game.</td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/images/highlights/library.png" width="320" alt="A folder of 603 games with a cover, play count and save file"><br><b>Built for big libraries.</b> Covers, play counts, jump to letter, sort by last or most played, filters, and one Favourites list for every system. Folders of more than 600 games open as one list.</td>
+<td valign="top"><img src="docs/images/highlights/search.png" width="320" alt="Find: three games matching EMB"><br><b>Search as you type.</b> Start in any folder opens Find, with an on-screen keyboard that searches the folder and its subfolders.</td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/images/highlights/night-light.png" width="320" alt="Colour temperature set to 2700K, the menu warmed"><br><b>Night light colours.</b> Classic warm whites, or a night light from 5500K down to 2700K, in every game on every system. The menu warms with it.</td>
+<td valign="top"><img src="docs/images/highlights/link-cable.png" width="320" alt="Link cable page: linked as player 3"><br><b>Wireless link cable (experimental).</b> Game Boy link games between Chromatics without a cable: two players, or four through a stand-in for the four-player adapter, direct or over Wi-Fi.</td>
+</tr>
+</table>
 
-> **Status: version 1.2.0** ([release](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.2.0)). Built on Magic Trick 1.0 beta (`2ab9774`). Every change against the base is logged in [CHANGES.md](CHANGES.md); what comes next is in [ROADMAP.md](ROADMAP.md).
+Also: **fourteen menu themes**, a boot intro ("Halcyon dawn"), Home with a cartridge left in, **SG-1000** games on the Game Gear core, an opt-in Game Boy core with fixes from MiSTer, and a one-click installer that makes a verified backup before it writes anything.
 
-Project Halcyon is an independent community project. It is not made by, affiliated with or endorsed by ModRetro, Nintendo, Sega or Atari. "ModRetro Chromatic", "Game Boy" and other names are used only to describe compatibility.
+## Install
 
-## Recent features and fixes
+1. Download the Project Halcyon Installer for your computer from the [1.3.0 release](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.3.0): Windows, Mac Apple Silicon, Mac Intel or Linux.
+2. Connect the Chromatic by USB, switch it on and choose **Install**.
+3. When it says it's done, turn the Chromatic off and on once.
 
-**Systems**
-- **SG-1000:** `.sg` games run on the Game Gear core in Master System mode (no new FPGA image). Put them in `CHROMAGIC/BACKUPS/SG`.
+The installer saves a full copy of your MCU before writing anything, then installs the halcyon-1.3.0 MCU firmware and the four FPGA cores. **Restore** puts that copy back. Back up your saves first; the [installer guide](installer/README.md) has the details.
 
-- **Opt-in Game Boy core with upstream MiSTer fixes** (`gb-gbc-next`): HDMA and DMA timing, a rewritten timer (which also clocks the sound) and a Game Boy Color boot ROM fix from the MiSTer Game Boy core, with 2× speed like the stock core. In the installer, the **Game Boy core** card switches to it (**Experimental**) and back (**Standard**); only the Game Boy core is rewritten when the rest is up to date. Save states made on one Game Boy core don't load on the other (the menu says so); in-game saves work on both, and the two cores share the save state slots, so saving a state on one replaces the other's in that slot.
+![The Project Halcyon installer](docs/images/installer/after-home-light.png)
 
-**Game browser**
-- **Jump to letter:** Left/Right in a game folder moves to the previous or next letter.
-- **Find & Filter (Start):** live search with an on-screen keyboard, covering the folder and its subfolders.
-- **Filters:** Favourites, Has saves, Has cheats, Translated, Unlicensed.
-- **Sort:** by name, last played or most played (play counts kept on the SD card).
-- **Favourites:** star any game; the Favourites menu lists them all, and each system has its own Favourites folder.
-- **Fix:** folders with 600+ games no longer fail to open.
+Already on Magic Trick 1.0 and building from source? `installer/halcyon_mcu.py` puts a Halcyon build on with only the MCU app (see [docs/building.md](docs/building.md)).
 
-**Menus and save states**
-- **Four menus side by side:** Home (or the quick menu while a game runs), Games, Favourites and Settings. Left and Right change menu, A opens, B goes back.
-- **Home:** the last game you played, with its cover. A continues it.
-- **Quick menu:** what Menu opens during a game: Resume, 2× speed, Save state, Load state, Cheats and Quit game. Resume or B goes back to the game; Right goes to Games, to switch game without quitting.
-- **Auto save (a save state of its own):** saved for you when you quit or switch game. Start on Home picks up exactly where you left off; A starts from the game's own save instead. Slots 1 and 2 stay manual. Load state > Auto save lists the last five, each with the time played when it was made. In Games and Favourites, A on a game with an auto save asks whether to carry on from it or start with the game's own save.
-- **Boot intro, "Halcyon dawn":** the sun comes up over a still sea and a kingfisher (a halcyon) dives in before HALCYON rises. Any button skips it.
-- **Start-up:** with Settings → Game library → Start-up set to Home, the Chromatic opens Home at power-on even with a cartridge in. Continue is still your last game, and a **Play cartridge** row (with the cartridge's game name) starts the cartridge.
-- Quit is off on the Atari Lynx and NES cores (it froze the screen there); pick another game in Games to switch.
+## Systems
 
-**Gameplay**
-- **Wireless link cable (experimental):** Game Boy link games between Chromatics without a cable, direct or over Wi-Fi, two players (also with Shiny Relay units) or up to four through a stand-in for the four-player adapter. Settings > Wi-Fi & USB > Link cable, where you pick the players and how to connect. See [docs/link-cable.md](docs/link-cable.md).
-- **Fast forward (2×)** for Game Boy and Game Boy Color games from the SD card: **2× speed** in the quick menu steps through Off, On (until you quit the game) and Always (remembered for that game), or hold Menu+B to speed through waits (game buttons are blocked while Menu is held). Since 0.3.0 it also works in Game Boy Color games that use double speed. Tested on hardware.
+| System | Core | Games from |
+| --- | --- | --- |
+| Game Boy | Game Boy core, with 2× speed and colour temperature (or the opt-in `gb-gbc-next`) | SD card or cartridge |
+| Game Boy Color | Game Boy core, as above | SD card or cartridge |
+| Game Gear | Game Gear core | SD card |
+| Master System | Game Gear core, Master System mode | SD card |
+| SG-1000 | Game Gear core, Master System mode | SD card |
+| NES | NES core | SD card |
+| Atari Lynx | Atari Lynx core | SD card |
 
-**Screen**
-- **Colour temperature in every game, with night levels:** Settings → Colours & theme → Colour temperature. Classic 1 to 5 warms the whites, as before; the night levels, 5500K down to 2700K, warm the whole picture like a night light and leave black black. Works on every core: Game Boy (original games too, ported from Shiny Relay 18.33), Game Boy Color, Game Gear, NES and Atari Lynx. The menu warms with it, so it matches the game behind it; the boot intro stays as it is.
-
-**Build and install**
-- Builds with ESP-IDF v5.3 and carries its own version (`halcyon-1.2.0`, shown in Settings → About).
-- `installer/halcyon_mcu.py` installs a Halcyon build on a Chromatic already running Magic Trick 1.0: verified backup first, then the MCU app only.
-
-**Installer**
-- **UX pass:** a redesigned interface with a cleaner home screen, automatic light and dark mode, clearer empty and error states, and text that passes contrast checks in both modes.
-- Folders of more than 600 games open as one list when the card has a game index. The SD card library writes it whenever it adds or removes games. Without one, they open as letter ranges.
-- Wi-Fi box art and cheat uploads no longer stall after about 40 files.
-
-**Built, in review** (not on main yet)
-- **Wireless link cable over Wi-Fi** for two-player Game Boy games (experimental, [#11](https://github.com/callmemitch27/Project-Halcyon/pull/11)).
-
-These change the FPGA cores, which can only be built with Gowin EDA on an x86 machine.
-
-Browser controls: [docs/game-browser.md](docs/game-browser.md).
+Put games in the system's folder on the SD card (for SG-1000, `CHROMAGIC/BACKUPS/SG`). Quit is off on the Atari Lynx and NES cores, where it froze the screen; pick another game in Games to switch.
 
 ## The menu
 
 ![Six screens of the Halcyon menu: Home with the last game's cover, a game folder, the quick menu over a paused game, Favourites, Load state and Settings](docs/images/menu/screens.png)
 
-New in 1.0.0: one full-screen menu for everything. Home continues your last game, the quick menu opens over the paused game, and Left and Right go to Games, Favourites and Settings. It comes in fourteen themes:
+One full-screen menu for everything: Home (or the quick menu while a game runs), Games, Favourites and Settings, side by side. Left and Right change menu, A opens, B goes back. It comes in fourteen themes, in Settings > Colours & theme:
 
 ![Home in each of the fourteen themes](docs/images/menu/themes.png)
 
-*By row: Classic, Soft Tabs, Kingfisher (also used in the pictures above), Mono; Amber, Pocket LCD, Grape, Sakura; Midnight, Mint, Sunset, Crimson; Slate, Forest.*
+*By row: Classic, Soft Tabs, Kingfisher (also used in the pictures above), Mono; Amber, Pocket LCD, Grape, Sakura; Midnight, Mint, Sunset, Crimson; Slate, Forest. Drawn by the firmware's own menu code on a computer. The games and covers shown are made up.*
 
-*Drawn by the firmware's own menu code on a computer. The games and covers shown are made up.*
+## All features
+
+<details>
+<summary><b>Game library</b></summary>
+
+- **Systems** open with the number of games in each. In a folder, the list sits under the selected game's cover, with its place in the list, times played, save file and cheats.
+- **Jump to letter:** Left and Right in a game folder move to the previous or next letter.
+- **Find (Start):** live search with an on-screen keyboard, covering the folder and its subfolders.
+- **Filters:** Favourites, Has saves, Has cheats, Translated, Unlicensed.
+- **Sort:** by name, last played or most played (play counts are kept on the SD card).
+- **Favourites:** star any game from the SD card; the Favourites menu lists them for every system.
+- **Big folders:** a folder of more than 600 games opens as one list when the card has a game index, which the installer's SD card library writes for you.
+- **Game list:** covers, or just names.
+
+More in [docs/game-browser.md](docs/game-browser.md).
+</details>
+
+<details>
+<summary><b>Menus and save states</b></summary>
+
+- **Home:** the last game you played, with its cover. A continues it from its game save; Start continues from the auto save.
+- **Quick menu:** what Menu opens during a game: Resume, 2× speed, Save state, Load state, Cheats and Quit game. Right goes to Games, to switch game without quitting.
+- **Save states:** slots 1 and 2 are yours. The auto save is made when you quit or switch game.
+- **Auto save history:** Load state > Auto save lists the last five, newest first, each with the time played when it was made. A power cut while saving can't lose the older ones.
+- **Start game:** in Games and Favourites, A on a game with an auto save offers **Auto save** or **Game save**.
+- **Start-up:** with Settings > Game library > Start-up set to Home, Home opens at power-on even with a cartridge in, with a **Play cartridge** row.
+- **Boot intro, "Halcyon dawn":** the sun comes up over a still sea and a kingfisher (a halcyon) dives in. Any button skips it.
+- **Fourteen themes** in Settings > Colours & theme > Menu theme.
+</details>
+
+<details>
+<summary><b>Gameplay</b></summary>
+
+- **2× speed** for Game Boy and Game Boy Color games from the SD card: Off, On (until you quit the game) or Always (remembered for that game). Hold Menu+B to speed through waits. Works in games that use double speed too.
+- **Wireless link cable (experimental):** Settings > Wi-Fi & USB > Link cable, where you pick the players (2, 4 hosting or 4 joining) and how to connect (Direct, or over your Wi-Fi). Two players also link with Shiny Relay units. See [docs/link-cable.md](docs/link-cable.md).
+- **Cheats** for games that have them, from the quick menu. See [docs/cheats.md](docs/cheats.md).
+- **Opt-in Game Boy core** (`gb-gbc-next`) with HDMA and DMA timing, timer and Game Boy Color boot ROM fixes from the MiSTer Game Boy core. The installer's **Game Boy core** card switches to it (Experimental) and back (Standard). Save states don't carry between the two Game Boy cores; in-game saves do.
+</details>
+
+<details>
+<summary><b>Screen</b></summary>
+
+- **Colour temperature:** Settings > Colours & theme > Colour temperature. Classic 1 to 5 warm the whites; the night levels, 5500K down to 2700K, warm the whole picture like a night light and leave black black. Every core, and the menu warms with it.
+- **Game Boy palettes** in Settings > Colours & theme; frame blend, Lynx and Master System screen shape and menu transitions in Settings > Screen.
+</details>
+
+<details>
+<summary><b>Installer</b></summary>
+
+- One app for Windows, Mac and Linux, with everything bundled and no internet connection needed.
+- A verified full backup before the first install, and Restore to put it back. Updates of the same Chromatic reuse that backup, so they take a few minutes instead of ten.
+- **SD card library:** adds games, box art and cheats to the card, by USB or Wi-Fi.
+- Light and dark mode.
+</details>
+
+## Status
+
+**Version 1.3.0.** Built on Magic Trick 1.0 beta (`2ab9774`). Every change against the base is logged in [CHANGES.md](CHANGES.md); what comes next is in [ROADMAP.md](ROADMAP.md).
+
+Project Halcyon is an independent community project. It is not made by, affiliated with or endorsed by ModRetro, Nintendo, Sega or Atari. "ModRetro Chromatic", "Game Boy" and other names are used only to describe compatibility.
 
 ## Lineage and credits
 
-Halcyon stands on a long line of open-source work:
-
 - **ModRetro** open-sourced the Chromatic's MCU firmware and FPGA design.
 - **ChroMagic** by [CursedToast](https://github.com/cursedtoast2/ChroMagic) added cartridge backups and SD playback.
-- **Magic Trick** by [Ryan Sag](https://github.com/agentichunter-blip/magic-trick) built the multi-system game library, save states, cheats and installer that Halcyon starts from. Its original README is kept at [docs/MAGIC_TRICK_README.md](docs/MAGIC_TRICK_README.md).
+- **Magic Trick** by [Ryan Sag](https://github.com/agentichunter-blip/magic-trick) built the multi-system library, save states, cheats and installer that Halcyon starts from. Its original README is kept at [docs/MAGIC_TRICK_README.md](docs/MAGIC_TRICK_README.md).
 - **MiSTer** cores for Game Boy, SMS/Game Gear, NES and Atari Lynx, and **SameBoy** boot ROM sources.
-- **Shiny Relay** (GPL-3.0) for ideas and, where noted in CHANGES.md, code we port.
+- **Shiny Relay** (GPL-3.0) for ideas and, where noted in CHANGES.md, code we port, including the link cable bridge.
 
 Full provenance: [NOTICE](NOTICE) and [CREDITS.md](CREDITS.md).
-
-## Install
-
-Download the Project Halcyon Installer for your computer from the [1.2.0 release](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.2.0) (Windows, Mac Apple Silicon, Mac Intel or Linux), connect the Chromatic by USB, switch it on and choose Install. The installer saves a full copy of your MCU before writing anything, then installs the halcyon-1.2.0 MCU firmware and the four FPGA cores. Restore puts that saved copy back.
-
-Back up your saves first. The [installer README](installer/README.md) has the details.
-
-Already on Magic Trick 1.0 and building from source? `installer/halcyon_mcu.py` puts a Halcyon build on with only the MCU app (see [docs/building.md](docs/building.md)).
-
-![The Project Halcyon installer](docs/images/installer/after-home-light.png)
 
 ## Build from source
 
 - **MCU:** ESP-IDF v5.3, `mcu/tools/build_wifi.sh`. See [docs/building.md](docs/building.md).
-- **FPGA:** Gowin EDA V1.9.12.04. See [fpga/cores/README.md](fpga/cores/README.md).
+- **FPGA:** Gowin EDA V1.9.12.04 on an x86 machine. See [fpga/cores/README.md](fpga/cores/README.md).
 - **Installer:** see [installer/README.md](installer/README.md).
 
 ## Support
@@ -121,9 +154,7 @@ Project Halcyon is free. If it made your Chromatic better, you can [sponsor its 
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). **Never upload ROMs, BIOS files or links to them.** Issues and pull requests containing them are closed.
-
-Fixes that help every Magic Trick user are offered upstream first.
+See [CONTRIBUTING.md](CONTRIBUTING.md). **Never upload ROMs, BIOS files or links to them.** Issues and pull requests containing them are closed. Fixes that help every Magic Trick user are offered upstream first.
 
 ## License
 
