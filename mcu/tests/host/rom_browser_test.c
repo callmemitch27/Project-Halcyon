@@ -517,8 +517,16 @@ static void TestMenuLists(void) {
         size_t Rows = 0, At = 0;
         assert(Source.OpenTop(&Rows) == ESP_OK && Source.Enter(FindRow("GBC"), &Rows) == ESP_OK);
         const size_t Echo = FindRow("Echo.gbc"); const unsigned Was = Starts; AutoPending[0] = '\0';
+        /* The menu leaves the card unmounted: the auto save is looked for with it mounted (seen on a
+         * Chromatic, 1.3.0: "This game isn't on the SD card." from Games). */
+        unsigned MountsWere = Mounts;
         assert(Source.StartAutoIndex(Echo) == ESP_OK && Starts == Was + 1 && !strcmp(StartedPath, ROM_BROWSER_ROOT "/GBC/Echo.gbc"));
+        assert(Mounts == MountsWere + 1 && Unmounts == Mounts && !Mounted);
         assert(!strcmp(AutoPending, ROM_BROWSER_ROOT "/GBC/Echo.gbc"));
+        /* No card to look at: said so, nothing started or armed. */
+        AutoPending[0] = '\0'; MountResult = ESP_ERR_TIMEOUT;
+        assert(Source.StartAutoIndex(Echo) == ESP_ERR_TIMEOUT && Starts == Was + 1 && !AutoPending[0]);
+        MountResult = ESP_OK;
         ActivePath[0] = '\0'; AutoPending[0] = '\0';
         assert(!unlink(ROM_BROWSER_ROOT "/GBC/Echo.state3"));
         assert(Source.StartAutoIndex(Echo) == ESP_ERR_NOT_FOUND && Starts == Was + 1 && !AutoPending[0]);
