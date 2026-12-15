@@ -467,7 +467,6 @@ class Segmented(tk.Canvas if tk else object):
                 rounded(self, x, 2, x + width, self.h - 2, 6, T.ink, tags='selected')
             self.create_text(x + width / 2, self.h / 2, text=label, font=self.font, fill=T.bg if on else T.mid)
             x += width
-        self.tag_raise('selected')
 
 
 class Tabs(tk.Canvas if tk else object):

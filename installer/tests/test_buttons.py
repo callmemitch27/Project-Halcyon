@@ -95,6 +95,10 @@ class FlatWidgets(unittest.TestCase):
         self.assertEqual(got, ['b'])
         self.assertEqual(seg.value, 'b')
         self.assertTrue(seg.find_withtag('selected'))
+        # The picked option's label sits on top of its pill, not hidden under it.
+        items = seg.find_all()
+        label = next(i for i in items if seg.type(i) == 'text' and seg.itemcget(i, 'text') == 'Two')
+        self.assertGreater(items.index(label), items.index(seg.find_withtag('selected')[0]))
         tabs_got = []
         tabs = app.Tabs(self.frame, ['Update', 'Library'], 'Update', tabs_got.append, font=self.FONT)
         tabs.pack()

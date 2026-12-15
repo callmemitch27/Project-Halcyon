@@ -37,6 +37,10 @@ Also: **fourteen menu themes**, a boot intro ("Halcyon dawn"), Home with a cartr
 
 ## Install
 
+<p align="center">
+  <img src="docs/images/installer/update-dark.png" width="540" alt="The installer's Update tab in the dark theme: a Chromatic on Halcyon 1.2.0, with the MCU firmware, the Game Boy core and the backup ticked, and Update, about 5 minutes">
+</p>
+
 1. Download the Project Halcyon Installer for your computer from the [1.3.0 release](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.3.0): Windows, Mac Apple Silicon, Mac Intel or Linux.
 2. Connect the Chromatic by USB and switch it on. The Update tab shows what it has and what would change, with only the changes ticked. Press **Install** (or **Update**).
 3. When it says it's done, turn the Chromatic off and on once.
