@@ -509,11 +509,12 @@ static void ProcessMessage(const RxMsg_t *const pMsg)
             break;
         case kRxCmd_PMIC:
         {
-            const uint16_t pmic = rxdata;
-            const uint16_t kmChargingStatus = (0x3 << 4);
-            const uint16_t kChargingOn = (0x2 << 4);
-            const bool IsCharging = ((pmic & kmChargingStatus) == kChargingOn);
-            Battery_SetChargingStatus(IsCharging);
+            /* BQ24296M REG08 CHRG_STAT (bits 5:4): 0 not charging,
+             * 1 pre-charge, 2 fast charging, 3 charge done. */
+            const unsigned ChargeStatus = (rxdata >> 4) & 0x3;
+            Battery_SetChargeState(ChargeStatus == 3 ? kBatteryCharge_Done
+                                   : ChargeStatus == 2 ? kBatteryCharge_Charging
+                                                       : kBatteryCharge_Off);
             break;
         }
         case kRxCmd_FWVer:

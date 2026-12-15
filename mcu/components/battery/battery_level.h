@@ -16,14 +16,21 @@ typedef enum BatteryAAType {
     kNumBatteryAAType,
 } BatteryAAType_t;
 
-/* 0 to 100 for the pack, from the reported voltage under load. */
+/* What the pack's charger (BQ24296M, REG08 CHRG_STAT) says. */
+typedef enum BatteryCharge {
+    kBatteryCharge_Off,        /* not charging: on battery, or USB without charging */
+    kBatteryCharge_Charging,   /* pre-charge or fast charge */
+    kBatteryCharge_Done,       /* charge terminated: the pack is full */
+} BatteryCharge_t;
+
+/* 0 to 100 for the pack, from the voltage as the FPGA reports it. That reads
+ * about 0.4 V under the cell: a full pack reads about 3.73 V. */
 unsigned BatteryLevel_PackPercent(float Volts);
 /* 0 to 4 bars for 3 AA cells, from the reported voltage. */
 unsigned BatteryLevel_AABars(float Volts, BatteryAAType_t Type);
 
 /* The percentage to show next. Shown is what is on screen now (-1 for
- * nothing yet). Readings move with the load, so on battery the number only
- * goes down, and on the charger only up, unless it moves by kJump or more
- * (a pack swapped or charged with the unit off). */
-enum { kBatteryLevel_Jump = 8 };
-int BatteryLevel_NextShown(int Shown, unsigned Now, int Charging);
+ * nothing yet; a restart or a new battery starts from -1). Readings move with
+ * the load, so on battery the number only goes down and while charging only
+ * up. Once the charger says done it shows 100. */
+int BatteryLevel_NextShown(int Shown, unsigned Now, BatteryCharge_t Charge);

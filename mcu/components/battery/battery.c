@@ -72,13 +72,12 @@ enum {
     kBattVSettleTime_ms = 7000,
 };
 
-static const float kJump_V = 0.3f;
 static const float kSmoothing = 0.115f;   /* 1.3 s / (10 s + 1.3 s) */
 
 typedef struct Battery {
     float battLevel_V;
     BatteryKind_t eBattKind;
-    LipoChargeStatus_t LiPoIsCharging;
+    BatteryCharge_t Charge;
     TickType_t BootTime_ticks;
 
     #ifdef FILTER_BATT_DATA
@@ -201,8 +200,9 @@ void Battery_UpdateVoltage(const float batt_V, const BatteryKind_t eKind)
             }
             #else
             /* Halcyon: smooth over about 10 s (a reading every ~1.3 s), and
-             * start again on a new kind of battery or a jump of 0.3 V. */
-            if (!_ctx.HaveReading || eKind != _ctx.eBattKind || batt_V > _ctx.Smoothed_V + kJump_V || batt_V < _ctx.Smoothed_V - kJump_V)
+             * start again only on a new kind of battery. A reading far off
+             * (a load spike) just nudges the average. */
+            if (!_ctx.HaveReading || eKind != _ctx.eBattKind)
             {
                 _ctx.Smoothed_V = batt_V;
                 _ctx.ShownPercent = -1;
@@ -217,7 +217,7 @@ void Battery_UpdateVoltage(const float batt_V, const BatteryKind_t eKind)
             if (eKind == kBatteryKind_LiPo)
             {
                 _ctx.ShownPercent = BatteryLevel_NextShown(_ctx.ShownPercent, BatteryLevel_PackPercent(_ctx.Smoothed_V),
-                                                           _ctx.LiPoIsCharging == kLipoChargeStatus_Enabled);
+                                                           _ctx.Charge);
             }
             #endif
 
@@ -228,7 +228,7 @@ void Battery_UpdateVoltage(const float batt_V, const BatteryKind_t eKind)
     }
 }
 
-void Battery_SetChargingStatus(const bool IsCharging)
+void Battery_SetChargeState(BatteryCharge_t Charge)
 {
     #ifdef BATT_DISP_TEST
     static uint32_t ticks = 0;
@@ -236,12 +236,12 @@ void Battery_SetChargingStatus(const bool IsCharging)
     if (ticks > 100)
     {
         ticks = 0;
-        _ctx.LiPoIsCharging ^= 1;
+        _ctx.Charge = _ctx.Charge == kBatteryCharge_Charging ? kBatteryCharge_Off : kBatteryCharge_Charging;
     }
     #else
     if (Mutex_Take(kMutexKey_Battery) == kMutexResult_Ok)
     {
-        _ctx.LiPoIsCharging = (IsCharging ? kLipoChargeStatus_Enabled : kLipoChargeStatus_Disabled);
+        _ctx.Charge = (unsigned)Charge <= kBatteryCharge_Done ? Charge : kBatteryCharge_Off;
         (void) Mutex_Give(kMutexKey_Battery);
     }
     #endif
@@ -282,7 +282,7 @@ bool Battery_GetReading(BatteryReading_t *pOut)
         pOut->Kind = _ctx.eBattKind;
         pOut->Raw_V = _ctx.LastRaw_V;
         pOut->Smoothed_V = _ctx.Smoothed_V;
-        pOut->Charging = _ctx.LiPoIsCharging == kLipoChargeStatus_Enabled;
+        pOut->Charging = _ctx.Charge == kBatteryCharge_Charging;
         pOut->Percent = _ctx.eBattKind == kBatteryKind_LiPo ? _ctx.ShownPercent : -1;
         pOut->Bars = BatteryLevel_AABars(_ctx.Smoothed_V, _ctx.AAType);
         (void) Mutex_Give(kMutexKey_Battery);
@@ -348,7 +348,7 @@ static void DrawIcon(lv_obj_t *Screen, float Voltage, int Percent)
     lv_obj_set_style_bg_opa(_ctx.pBody, Low ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     lv_obj_set_style_bg_color(_ctx.pTerminal, _ctx.Ink, 0);
     lv_obj_set_style_bg_color(_ctx.pFill, Low ? Color : _ctx.Ink, 0);
-    HideBatteryObject(_ctx.pCharge, _ctx.LiPoIsCharging != kLipoChargeStatus_Enabled);
+    HideBatteryObject(_ctx.pCharge, _ctx.Charge != kBatteryCharge_Charging);
     lv_obj_move_foreground(_ctx.pIcon);
 }
 

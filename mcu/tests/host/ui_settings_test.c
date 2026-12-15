@@ -112,6 +112,19 @@ static void TestEverySetting(void)
     Style_SetGBCMode(false);
 }
 
+/* With the pack in, the AA batteries row is greyed and names the pack. */
+static void TestPack(void)
+{
+    const SettingItem_t *Item = GoTo(OpenPage("Brightness & sound"), "AA batteries");
+    assert(!Item->Blocked() && !strcmp(Item->Value(), "Rechargeable"));
+    Battery_UpdateVoltage(3.6f, kBatteryKind_LiPo);
+    assert(!strcmp(Item->Value(), "ModRetro pack") && strstr(Item->Blocked(), "pack"));
+    SavedKey = -1; Press(kButton_A); assert(SavedKey == -1); Picture("settings-aa-pack");
+    Battery_UpdateVoltage(3.8f, kBatteryKind_AA);
+    assert(!Item->Blocked() && !strcmp(Item->Value(), "Rechargeable"));
+    Press(kButton_B);
+}
+
 static void TestBrightness(void)
 {
     SettingValue_t V = {.eType = kSettingDataType_U8, .U8 = 8};
@@ -266,7 +279,7 @@ int main(void)
     (void)SerialThere;
     UiNav_SetMain(kUiMain_First, SettingsUI_Pick);
     SettingsUI_RegisterGameRunning(Running);
-    TestEverySetting(); TestBrightness(); TestBlocked(); TestLinkCable(); TestPalette(); TestEverythingIsThere();
+    TestEverySetting(); TestPack(); TestBrightness(); TestBlocked(); TestLinkCable(); TestPalette(); TestEverythingIsThere();
     for (unsigned T = 0; T < kNumMenuThemes; ++T) { MenuTheme_Set(T); Pictures(); }
     puts("ui settings: ok");
     return 0;

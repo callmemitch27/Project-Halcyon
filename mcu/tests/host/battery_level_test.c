@@ -7,9 +7,12 @@
 int main(void)
 {
     /* Pack: the ends, a table point, in between, and never upwards as volts fall. */
-    assert(BatteryLevel_PackPercent(4.30f) == 100 && BatteryLevel_PackPercent(4.10f) == 100);
-    assert(BatteryLevel_PackPercent(3.80f) == 62 && BatteryLevel_PackPercent(3.76f) == 54);
-    assert(BatteryLevel_PackPercent(3.15f) == 0 && BatteryLevel_PackPercent(2.90f) == 0);
+    /* As the FPGA reports it: a full pack (charger "done") read 3.734 V, and
+     * ModRetro's empty is 3.00 V. */
+    assert(BatteryLevel_PackPercent(4.30f) == 100 && BatteryLevel_PackPercent(3.734f) == 100);
+    assert(BatteryLevel_PackPercent(3.72f) == 100 && BatteryLevel_PackPercent(3.58f) == 78);
+    assert(BatteryLevel_PackPercent(3.45f) == 45 && BatteryLevel_PackPercent(3.47f) == 51);
+    assert(BatteryLevel_PackPercent(3.05f) == 0 && BatteryLevel_PackPercent(3.00f) == 0);
     unsigned Last = 101;
     for (float V = 4.3f; V > 2.8f; V -= 0.005f) {
         const unsigned P = BatteryLevel_PackPercent(V);
@@ -39,13 +42,15 @@ int main(void)
         assert(Bars == 0);
     }
 
-    /* Shown: first reading at once; on battery only down, on the charger only up;
-     * a jump of 8 or more either way. */
-    assert(BatteryLevel_NextShown(-1, 57, 0) == 57);
-    assert(BatteryLevel_NextShown(57, 59, 0) == 57 && BatteryLevel_NextShown(57, 55, 0) == 55);
-    assert(BatteryLevel_NextShown(57, 55, 1) == 57 && BatteryLevel_NextShown(57, 60, 1) == 60);
-    assert(BatteryLevel_NextShown(40, 48, 0) == 48 && BatteryLevel_NextShown(40, 32, 1) == 32);
-    assert(BatteryLevel_NextShown(40, 47, 0) == 40);
+    /* Shown: first reading at once; on battery only down, on the charger only
+     * up, whatever the size of the step; 100 once the charger says done. */
+    const BatteryCharge_t Off = kBatteryCharge_Off, On = kBatteryCharge_Charging, Done = kBatteryCharge_Done;
+    assert(BatteryLevel_NextShown(-1, 57, Off) == 57);
+    assert(BatteryLevel_NextShown(57, 59, Off) == 57 && BatteryLevel_NextShown(57, 55, Off) == 55);
+    assert(BatteryLevel_NextShown(57, 55, On) == 57 && BatteryLevel_NextShown(57, 60, On) == 60);
+    assert(BatteryLevel_NextShown(40, 60, Off) == 40 && BatteryLevel_NextShown(40, 20, On) == 40);
+    assert(BatteryLevel_NextShown(-1, 47, Done) == 100 && BatteryLevel_NextShown(47, 47, Done) == 100);
+    assert(BatteryLevel_NextShown(100, 96, Off) == 96);   /* unplugged: falls to the reading */
     puts("battery_level: all checks passed");
     return 0;
 }

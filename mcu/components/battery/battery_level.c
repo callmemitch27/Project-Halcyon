@@ -4,12 +4,14 @@
 
 typedef struct Point { float Volts; unsigned Percent; } Point_t;
 
-/* A typical Li-ion cell under a light load, highest first. The pack's 0% is
- * set above ModRetro's depleted level (3.00 V) so 0% is shown before the
- * unit turns off. First guess: replace with a battlog discharge curve. */
+/* A typical Li-ion curve, highest first, scaled to how the FPGA reads the
+ * pack: a full pack (charger "done") read 3.734 V, so 100% starts at 3.72 V,
+ * and 0% sits just above ModRetro's depleted level (3.00 V) so it shows
+ * before the unit turns off. The steps in between are still a guess: replace
+ * them with a battlog discharge curve. */
 static const Point_t Pack[] = {
-    {4.10f, 100}, {4.00f, 90}, {3.90f, 78}, {3.80f, 62}, {3.72f, 45},
-    {3.66f, 30}, {3.60f, 18}, {3.50f, 9}, {3.35f, 4}, {3.15f, 0},
+    {3.72f, 100}, {3.65f, 90}, {3.58f, 78}, {3.51f, 62}, {3.45f, 45},
+    {3.41f, 30}, {3.37f, 18}, {3.30f, 9}, {3.19f, 4}, {3.05f, 0},
 };
 
 unsigned BatteryLevel_PackPercent(float Volts)
@@ -43,11 +45,10 @@ unsigned BatteryLevel_AABars(float Volts, BatteryAAType_t Type)
     return 0;
 }
 
-int BatteryLevel_NextShown(int Shown, unsigned Now, int Charging)
+int BatteryLevel_NextShown(int Shown, unsigned Now, BatteryCharge_t Charge)
 {
+    if (Charge == kBatteryCharge_Done) return 100;
     if (Shown < 0) return (int)Now;
-    const int Diff = (int)Now - Shown;
-    if (Diff >= kBatteryLevel_Jump || -Diff >= kBatteryLevel_Jump) return (int)Now;
-    if (Charging ? Diff > 0 : Diff < 0) return (int)Now;
+    if (Charge == kBatteryCharge_Charging ? (int)Now > Shown : (int)Now < Shown) return (int)Now;
     return Shown;
 }

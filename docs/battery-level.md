@@ -6,7 +6,7 @@ Status: test build, 2026-12-15, branch `halcyon/brightness-curve` (MCU only). Bu
 
 - **ModRetro's rechargeable pack:** a percentage in the menu's title bar, left of the battery icon (and of the Wi-Fi icon when it is on). The icon fills by the same percentage. It turns yellow at 20% and red at 8%.
 - **AA cells:** no number, but the icon fills in 4 bars. It turns yellow at 1 bar and red at none.
-- **Settings > Brightness & sound > AA batteries:** Rechargeable (the default, ModRetro's own tuning for 1.2 V NiMH) or Alkaline. It picks the voltage steps of the bars. The pack ignores it.
+- **Settings > Brightness & sound > AA batteries:** Rechargeable (the default, ModRetro's own tuning for 1.2 V NiMH) or Alkaline. It picks the voltage steps of the bars. With the pack in, the row is greyed out and reads "ModRetro pack".
 
 ## Why the pack gets a number and AA cells don't
 
@@ -18,15 +18,15 @@ Status: test build, 2026-12-15, branch `halcyon/brightness-curve` (MCU only). Bu
 
 `mcu/components/battery/battery_level.c` (pure functions, host test `battery_level_test.c`) and `battery.c`:
 
-- **Smoothing.** Each reading moves a running average 11.5% of the way (about 10 s at one reading per 1.3 s). A new kind of battery or a jump of 0.3 V or more starts it again.
-- **Pack percentage.** Piecewise linear on the smoothed voltage:
+- **Smoothing.** Each reading moves a running average 11.5% of the way (about 10 s at one reading per 1.3 s). Only a new kind of battery starts it again: a reading far off (a load spike) just nudges it.
+- **Pack percentage.** Piecewise linear on the smoothed voltage, as the FPGA reports it. That reads about 0.4 V under the cell: a full pack (charger "done", REG08 `0xB4`) read 3.734 V on a Chromatic, where a Li-ion cell rests near 4.15 V. The curve is a typical Li-ion one scaled to that reading:
 
-  | Volts | 4.10 | 4.00 | 3.90 | 3.80 | 3.72 | 3.66 | 3.60 | 3.50 | 3.35 | 3.15 |
+  | Volts | 3.72 | 3.65 | 3.58 | 3.51 | 3.45 | 3.41 | 3.37 | 3.30 | 3.19 | 3.05 |
   |---|---|---|---|---|---|---|---|---|---|---|
   | % | 100 | 90 | 78 | 62 | 45 | 30 | 18 | 9 | 4 | 0 |
 
   0% sits above ModRetro's depleted level (3.00 V), so 0% shows before the unit turns off.
-- **Steady number.** Playing and the backlight move the voltage. On battery the shown number only goes down, and on the charger only up, unless it moves by 8 or more (a pack swapped or charged with the unit off).
+- **Steady number.** Playing and the backlight move the voltage. On battery the shown number only goes down, and while charging only up. While the charger says done (`kRxCmd_PMIC`, CHRG_STAT 3) it shows 100. A restart or a new kind of battery starts from the reading again.
 - **AA bars.** The lowest voltage for 4, 3, 2 and 1 bars:
 
   | AA batteries | 4 | 3 | 2 | 1 |
