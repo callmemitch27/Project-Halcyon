@@ -100,6 +100,31 @@ Best is two Chromatics side by side, one with 1.3.0 and one with this core; othe
 
 Report: whether level 1 is darker, usable and steady; whether 1 to 4 look evenly spaced; any flicker, whine or uneven lighting; and whether levels 5 to 16 still match 1.3.0. If level 1 flickers or is uneven, try a slower PWM (`bl_count` from `secondCounter[13:1]`, 512 Hz, doubling every on-time) or a larger first table entry; if 1 kHz is visible, a faster one (2.048 kHz from `secondCounter[11:0]`, the table halved, level 1 raised). Each is a change to the counter bits and the table only, but every rebuild of gb-gbc needs the timing check above.
 
-## The other cores
+## The other cores (1.5.0)
 
-Game Gear, NES and Lynx each have their own `src/rtl/BSP/system_monitor.sv` with the identical 8-bit PWM (`lcdcount` at line 412, the compare at line 421), on the same 8.388608 MHz `gClk`, and each `top.v` has the same 23-bit `secondCounter` wrapping at 2^23. Each needs the same change: the `bl_count` input fed from `secondCounter[12:0]`, the registered table and the registered compare, copied from gb-gbc; then a rebuild with a utilisation and timing check, and the new bitstream pinned in `installer/core.py`. Do it after the hardware comparison settles the frequency and the table, so all five cores match.
+Game Gear, NES and Lynx had the same 8-bit PWM as 1.3.0's gb-gbc. Each now has gb-gbc's block byte for byte (the `bl_count` input from `top.v`'s `secondCounter[12:0]`, the registered level, the table and the registered compare), so all five cores give the same levels. `fpga/cores/gb-gbc/tests/backlight/run.sh` simulates every core: 51 checks each.
+
+Built on Gowin V1.9.12.04 (Windows), route option 0. "main" is main's source rebuilt here for comparison (same settings as 1.4.0; a rebuild never gives the same hash, Gowin stamps the build). Fmax is each core's own 67.109 MHz `xclk`, the tightest clock in all three; every other clock has wide room.
+
+| Core | Build | Result | xclk | Logic | CLS |
+|---|---|---|---|---|---|
+| Lynx | main, place 4 | pass | 68.212 | 17184 | 10534 |
+| Lynx | table, place 4 | **pass, used** | 67.110 | 17227 | 10519 |
+| NES | main, place 2 | pass | 67.158 | 21357 | 11187 |
+| NES | table, place 2 | 499 nets unrouted | | 21356 | 11143 |
+| NES | table, place 1 | pass | 67.144 | 21349 | 11217 |
+| NES | table, place 3 | pass | 67.158 | 21345 | 11128 |
+| NES | table, place 4 | 31 setup violations | 65.852 | 21347 | 11418 |
+| NES | `HALCYON_BL_FROM_LEVEL`, place 2 | **pass, used** | 67.132 | 21480 | 11182 |
+| Game Gear | main, place 2 | pass | 67.138 | 20501 | 11113 |
+| Game Gear | table, place 2 | 48 setup violations | 62.233 | 20984 | 11135 |
+| Game Gear | table, place 1 | 291 nets unrouted | | 20984 | 11160 |
+| Game Gear | table, place 3 | **pass, used** | 67.191 | 20981 | 11221 |
+| Game Gear | table, place 4 | 134 setup violations | 59.921 | 20975 | 11378 |
+| Game Gear | `HALCYON_BL_FROM_LEVEL`, place 2 | 93 setup violations | 61.728 | 20499 | 11126 |
+
+Every build used has 0 setup and 0 hold violations and nothing unplaced or unrouted. NES keeps place option 2 because option 3 once met timing on paper but froze a PAL game after a save or load on the Chromatic (commit 9d2cf10), so NES uses the `HALCYON_BL_FROM_LEVEL` form through its own `src/rtl/halcyon_defines.v`, as gb-gbc-next does. Game Gear goes back to place option 3, which it used before the night colour temperature work. Lynx's `xclk` margin is very thin (1 kHz over), like gb-gbc-next's `hclk`.
+
+Bitstreams, SHA-256: `installer/firmware/halcyon-lynx.fs` `c657cdc953fc0b112445a4477234a1c18cd20643254806f8768f5209d603a1e2`, `halcyon-nes.fs` `003e0cfc7b08bd232d61258374d7b9e648edbb1fffcee055ac2e249308c4ff27`, `halcyon-game-gear.fs` `6449e08b0eb07d8062e35ec391d2739ab4ebf7052219dd52548d29550614ba32`. Game Gear's tracked `impl/` was not updated with this build.
+
+To check on hardware in each core: levels 1 to 4 darker step by step with level 1 still lit, 5 to 16 as before and matching the Game Boy cores, power save and wake, no flicker; on NES, repeated save and load in a PAL game.

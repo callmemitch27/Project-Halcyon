@@ -47,10 +47,12 @@ add_file -type verilog "../../esp32t/src/rtl/USB/USBUVCUART/sync_fifo/sync_tx_pk
 
 add_file -type verilog "../../esp32t/src/gowin_pll_preevt/gowin_pll.v"
 add_file -type verilog "src/top.v"
-# Placement option 2 meets timing with the save-state engine and the night colour
-# temperature style (#8): xclk 67.14 MHz against 67.11, a few ps to spare. Options
-# 1, 3 and 4 miss xclk with it (3 was used before #8).
-set_option -place_option 2
+# Placement option 3 meets timing with the save-state engine, the night colour
+# temperature style (#8) and the 1.024 kHz backlight table (1.5.0): xclk 67.19 MHz
+# against 67.11. With the backlight table option 2 misses xclk (62.2 MHz), 1 leaves
+# nets unrouted and 4 misses xclk (docs/brightness-curve.md). Option 2 was used
+# from #8 to 1.4.0, option 3 before #8.
+set_option -place_option 3
 set_option -route_option 0
 add_file -type sdc "src/board/evt1_x2/gg_board.sdc"
 add_file -type verilog "core_reload.sv"

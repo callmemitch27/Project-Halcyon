@@ -47,8 +47,11 @@ add_file -type verilog "../../esp32t/src/rtl/USB/USBUVCUART/sync_fifo/sync_tx_pk
 
 add_file -type verilog "../../esp32t/src/gowin_pll_preevt/gowin_pll.v"
 add_file -type verilog "src/top.v"
-# Placement option 3 meets timing with the save-state engine (0, 1, 2 and
-# route option 1 did not); the core runs within ~0.1 ns of its 67.1 MHz clock.
+# Placement option 2: option 3 met timing on paper but a PAL game sometimes froze
+# after a save or load on the Chromatic (9d2cf10); option 2 did not. With the
+# 1.024 kHz backlight (1.5.0) option 2 needs the HALCYON_BL_FROM_LEVEL form of the
+# table (src/rtl/halcyon_defines.v): xclk 67.13 MHz against 67.11. The lookup form
+# left 499 nets unrouted at option 2 (docs/brightness-curve.md).
 set_option -place_option 2
 set_option -route_option 0
 add_file -type sdc "src/board/evt1_x2/nes_board.sdc"
