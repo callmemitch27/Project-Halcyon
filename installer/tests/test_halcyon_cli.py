@@ -6,6 +6,7 @@ import core, fpga, halcyon, halcyon_mcu, halcyon_versions, plan, settings
 from plan import Device
 import test_safety as ts
 
+from test_online import CUR, NEXT  # noqa: E402
 OLD_RELEASE = {'mcu': 'vhalcyon-1.2.0', 'fpga': '50.1', 'chromatic': 'Halcyon 1.2.0 (ChroMagic)'}
 CURRENT = ts.BOTH_CORES
 TEST_BUILD = 'halcyon-1.3.1-test.1'
@@ -111,7 +112,7 @@ class Status(unittest.TestCase):
                 patch.object(core, 'check_port_access'):
             code, out = cli('status')
         self.assertEqual(code, 0)
-        self.assertIn('[x] MCU firmware  1.2.0 -> 1.3.0', out)
+        self.assertIn(f'[x] MCU firmware  1.2.0 -> {CUR}', out)
         self.assertIn('[ ] Atari Lynx  current', out)
         self.assertIn('[ ] Game Boy core  current', out)
         self.assertIn('"gb_core": "stock"', out)
@@ -140,8 +141,8 @@ class Status(unittest.TestCase):
             code, out = cli('status', '--online')
             core.use_bundled()
         self.assertEqual(code, 0)
-        self.assertIn('Using Halcyon 1.4.0 firmware downloaded from GitHub.', out)
-        self.assertIn('[x] MCU firmware  1.2.0 -> 1.4.0', out)
+        self.assertIn(f'Using Halcyon {NEXT} firmware downloaded from GitHub.', out)
+        self.assertIn(f'[x] MCU firmware  1.2.0 -> {NEXT}', out)
 
     def test_release_needing_a_new_installer_is_named_not_used(self):
         import online
@@ -152,8 +153,8 @@ class Status(unittest.TestCase):
                 patch.object(core, 'check_port_access'), patch.object(online, 'fetch', Server(doc, files)), \
                 patch.object(online, 'cache_root', return_value=Path(tmp)):
             code, out = cli('status', '--online')
-        self.assertIn('Halcyon 1.4.0 is out, but it needs the new installer', out)
-        self.assertIn('[x] MCU firmware  1.2.0 -> 1.3.0', out)
+        self.assertIn(f'Halcyon {NEXT} is out, but it needs the new installer', out)
+        self.assertIn(f'[x] MCU firmware  1.2.0 -> {CUR}', out)
 
     def test_offline_never_fetches(self):
         import online

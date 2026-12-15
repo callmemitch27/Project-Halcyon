@@ -7,6 +7,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import core, online, plan  # noqa: E402
 
 BUNDLED_MCU = core.image('mcu').read_bytes()
+# The bundled release (CUR) and a newer one on GitHub (NEXT), so the tests hold at every release.
+CUR = core.bundled_release().removeprefix('halcyon-')
+_major, _minor = CUR.split('.')[:2]
+NEXT = f'{_major}.{int(_minor) + 1}.0'
 NEW_GB = core.image('fpga_gb').read_bytes() + b'\n// new\n'
 
 
@@ -18,14 +22,14 @@ def mcu_build(release):
         BUNDLED_MCU[at + max(len(old), len(release)):]
 
 
-NEW_MCU = mcu_build('halcyon-1.4.0')
+NEW_MCU = mcu_build('halcyon-' + NEXT)
 
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def release(version='halcyon-1.4.0', tag='v1.4.0', min_installer='1.3.0', mcu=None, gb=NEW_GB, **changes):
+def release(version='halcyon-' + NEXT, tag='v' + NEXT, min_installer=core.MIN_INSTALLER, mcu=None, gb=NEW_GB, **changes):
     """A fake release: (manifest dict, {asset name: bytes}) with a new MCU build and Game Boy core."""
     files = {}
     images = {}
@@ -88,15 +92,15 @@ class OnlineTest(unittest.TestCase):
         server = Server(doc, files)
         result = online.prepare(get=server, root=self.root)
         self.assertEqual(result.status, 'ready')
-        self.assertEqual(sorted(server.got), sorted(['halcyon-1.4.0-mcu.bin', core.IMAGES['fpga_gb'][0]]))
-        self.assertEqual(core.RELEASE, 'halcyon-1.4.0')
+        self.assertEqual(sorted(server.got), sorted(['halcyon-' + NEXT + '-mcu.bin', core.IMAGES['fpga_gb'][0]]))
+        self.assertEqual(core.RELEASE, 'halcyon-' + NEXT)
         self.assertEqual(core.FIRMWARE_SOURCE, 'downloaded')
-        self.assertEqual(core.TARGET['mcu'], 'vhalcyon-1.4.0')
-        self.assertEqual(core.TARGET['chromatic'], 'Halcyon 1.4.0 (ChroMagic)')
+        self.assertEqual(core.TARGET['mcu'], 'vhalcyon-' + NEXT)
+        self.assertEqual(core.TARGET['chromatic'], f'Halcyon {NEXT} (ChroMagic)')
         self.assertEqual(core.image('mcu').read_bytes(), NEW_MCU)
         self.assertEqual(core.image('fpga_gb').read_bytes(), NEW_GB)
         self.assertEqual(core.image('fpga_gg'), core.FIRMWARE_DIR / core.IMAGES['fpga_gg'][0])   # unchanged: bundled
-        self.assertIn('1.4.0', plan.link_warning())
+        self.assertIn(NEXT, plan.link_warning())
 
     def test_bundled_game_boy_cores_still_read_as_installed(self):
         bundled_gb, bundled_next = core.digest('fpga_gb'), core.digest('fpga_gb_next')
@@ -145,7 +149,7 @@ class OnlineTest(unittest.TestCase):
         self.assertEqual(core.gb_core({core.SLOT_GB: sha(NEW_GB)}), 'stock')
 
     def test_release_names_the_chromatic_cant_show_are_never_used(self):
-        doc, files = release(version='halcyon-1.4.0-test.1000000', tag='v1.4.0-test.1000000')
+        doc, files = release(version=f'halcyon-{NEXT}-test.1000000', tag=f'v{NEXT}-test.1000000')
         self.assertEqual(online.check(Server(doc, files)).status, 'needs_installer')
 
     def test_tables_and_chromagic_only_change_with_a_new_installer(self):
@@ -160,7 +164,7 @@ class OnlineTest(unittest.TestCase):
         self.assertEqual(result.status, 'offline')
         self.assertIn('halcyon-1.3.9', result.error)
         self.assertEqual(core.FIRMWARE_SOURCE, 'bundled')
-        self.assertFalse((self.root / 'halcyon-1.4.0' / 'halcyon-1.4.0-mcu.bin').exists())
+        self.assertFalse((self.root / f'halcyon-{NEXT}' / f'halcyon-{NEXT}-mcu.bin').exists())
 
     def test_core_too_big_for_its_slot_is_refused(self):
         doc, files = release(gb=b'1' * (8 * (core.SLOT_GG + 8)))
@@ -177,12 +181,12 @@ class OnlineTest(unittest.TestCase):
 
     def test_checksum_mismatch_is_deleted_and_bundled_firmware_used(self):
         doc, files = release()
-        result = online.prepare(get=Server(doc, files, broken={'halcyon-1.4.0-mcu.bin'}), root=self.root)
+        result = online.prepare(get=Server(doc, files, broken={f'halcyon-{NEXT}-mcu.bin'}), root=self.root)
         self.assertEqual(result.status, 'offline')
         self.assertIn('checksum', result.error)
         self.assertEqual(core.FIRMWARE_SOURCE, 'bundled')
-        self.assertFalse((self.root / 'halcyon-1.4.0' / 'halcyon-1.4.0-mcu.bin').exists())
-        self.assertFalse((self.root / 'halcyon-1.4.0' / 'firmware.json').exists())
+        self.assertFalse((self.root / f'halcyon-{NEXT}' / f'halcyon-{NEXT}-mcu.bin').exists())
+        self.assertFalse((self.root / f'halcyon-{NEXT}' / 'firmware.json').exists())
 
     def test_offline_uses_the_cached_set_after_checking_it_again(self):
         doc, files = release()
@@ -193,8 +197,8 @@ class OnlineTest(unittest.TestCase):
             raise urllib.error.URLError('offline')
         result = online.prepare(get=no_network, root=self.root)
         self.assertEqual(result.status, 'offline')
-        self.assertEqual(core.RELEASE, 'halcyon-1.4.0')
-        (self.root / 'halcyon-1.4.0' / 'halcyon-1.4.0-mcu.bin').write_bytes(b'tampered')
+        self.assertEqual(core.RELEASE, 'halcyon-' + NEXT)
+        (self.root / f'halcyon-{NEXT}' / f'halcyon-{NEXT}-mcu.bin').write_bytes(b'tampered')
         online.prepare(get=no_network, root=self.root)
         self.assertEqual(core.FIRMWARE_SOURCE, 'bundled')   # a damaged cache is never used
 
@@ -241,7 +245,7 @@ class OnlineTest(unittest.TestCase):
         (self.root / 'halcyon-1.3.5').mkdir(parents=True)
         doc, files = release()
         online.prepare(get=Server(doc, files), root=self.root)
-        self.assertEqual([p.name for p in self.root.iterdir()], ['halcyon-1.4.0'])
+        self.assertEqual([p.name for p in self.root.iterdir()], [f'halcyon-{NEXT}'])
 
     def test_long_release_name_is_refused_before_switching(self):
         with self.assertRaises(ValueError):

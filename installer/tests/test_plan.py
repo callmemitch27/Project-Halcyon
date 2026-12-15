@@ -31,7 +31,7 @@ class Defaults(unittest.TestCase):
                          {'backup': True, 'mcu': True, 'gb': True, 'ggnes': False, 'lynx': False})
         self.assertEqual((p.row('ggnes').status, p.row('lynx').status), ('current', 'current'))
         self.assertEqual(p.row('gb').status, 'rebuilt')
-        self.assertEqual(p.row('mcu').status, '1.2.0 \u2192 1.3.0')
+        self.assertEqual(p.row('mcu').status, '1.2.0 \u2192 ' + core.RELEASE.removeprefix('halcyon-'))
         self.assertEqual(p.row('backup').status, f'reuse {DAY}')
         self.assertEqual(p.steps, ['check', 'backup', 'mcu', 'fpga_gb', 'confirm'])
         self.assertFalse(p.temporary)
@@ -207,7 +207,7 @@ class Warnings(unittest.TestCase):
     def test_mcu_only_warns_about_link(self):
         p = plan.make_plan(device(running=OLD_RELEASE, record={**CURRENT, core.SLOT_GB: OLD_GB}), ticks('mcu'))
         self.assertEqual(p.steps, ['check', 'backup', 'mcu', 'confirm'])
-        self.assertEqual(p.row('gb').warning, 'The link cable needs the 1.3.0 Game Boy core')
+        self.assertEqual(p.row('gb').warning, f"The link cable needs the {core.RELEASE.removeprefix('halcyon-')} Game Boy core")
 
     def test_mcu_only_with_current_gb_has_no_warning(self):
         p = plan.make_plan(device(running=OLD_RELEASE), ticks('mcu'))
