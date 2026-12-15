@@ -4,6 +4,7 @@ Every change against the base, newest first. Base: Magic Trick `2ab9774c6d631f43
 
 ## Unreleased
 
+- **Installer tests: the scroll test fits any font size (installer).** `test_short_window_scrolls_to_the_bottom` used a fixed 420 px window. With no Chromatic the new Update screen is short, and with macOS fonts it fitted, so it rightly showed no scroll bar and the Intel macOS CI job failed. The test now sizes the window to about half of each screen's own height. No change to the app.
 - **README: installer screenshot (docs, installer).** The Install section shows the Update tab in the dark theme (`docs/images/installer/update-dark.png`), taken from `app.py --demo` with the window's own drawing (PrintWindow) and a generic backups folder. Fixed on the way: the picked option of a two-way switch (Game Boy core Standard or Experimental) was drawn over its own label, so its name didn't show in either theme; a test now checks the label sits on top.
 - **Installer: update pick list (installer).** The installer reads what the Chromatic has and lists MCU firmware, Game Boy core, Game Gear + NES, Atari Lynx and the backup, each current, older or new. Only what changed is ticked.
 - **The list is the confirmation.** **Update** (or **Install** on a stock unit) writes exactly the ticked rows and shows the estimated time; with nothing ticked it reads **Nothing to write**. Tick a current row to rewrite it, untick a row to leave it. A row that can't change is locked with the reason.

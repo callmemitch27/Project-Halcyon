@@ -44,13 +44,21 @@ class ScreensScroll(unittest.TestCase):
     def show(self, screen, height):
         getattr(self.app, screen)()
         self.app.fit_window()
-        self.root.minsize(400, 300)
+        self.root.minsize(400, 150)
         self.root.geometry('900x%d' % height)
         self.settle()
 
+    def show_half(self, screen):
+        """Shows screen in a window whose scrolling area is about half the screen's height. A fixed
+        height is not enough: with no Chromatic the Update screen is short, and with macOS fonts it
+        fitted a 420 px window, so it rightly had no scroll bar."""
+        self.show(screen, 420)
+        chrome = 420 - self.app.scroller.winfo_height()
+        self.show(screen, chrome + self.app.screen.winfo_reqheight() // 2)
+
     def test_short_window_scrolls_to_the_bottom(self):
         for screen in ('show_update', 'show_library'):
-            self.show(screen, 420)
+            self.show_half(screen)
             self.assertTrue(self.app.scroll_shown, screen)
             self.assertGreater(self.app.screen.winfo_reqheight(), self.app.scroller.winfo_height())
             self.app.scroller.yview_moveto(1.0); self.settle()
