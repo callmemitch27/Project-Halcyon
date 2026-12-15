@@ -117,7 +117,7 @@ More in [docs/game-browser.md](docs/game-browser.md).
 <summary><b>Screen</b></summary>
 
 - **Colour temperature:** Settings > Colours & theme > Colour temperature. Classic 1 to 5 warm the whites; the night levels, 5500K down to 2700K, warm the whole picture like a night light and leave black black. Every core, and the menu warms with it.
-- **Brightness:** Menu + Left/Right in a game, or Settings > Brightness & sound. The four lowest levels go much darker than ModRetro's, for night play; the rest are unchanged. On the Game Boy cores.
+- **Brightness:** Menu + Left/Right in a game, or Settings > Brightness & sound. The four lowest levels go much darker than ModRetro's, for night play; the rest are unchanged. In every core.
 - **Game Boy palettes** in Settings > Colours & theme; frame blend, Lynx and Master System screen shape and menu transitions in Settings > Screen.
 </details>
 
