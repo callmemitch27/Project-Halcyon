@@ -65,11 +65,15 @@ Getting there took a few tries, recorded here because gb-gbc has no room:
 
 ### gb-gbc-next gets it too
 
-gb-gbc-next has no `system_monitor.sv` or `top.v` of its own: its `sources.tcl` and `build.tcl` use gb-gbc's. Its next build picks up the new curve. It has not been built or checked here; it is the fullest core (CLS 11519/11520 in 1.3.0) and also only just met timing, so that build needs its own utilisation and timing check, and may need the same kind of search.
+gb-gbc-next has no `system_monitor.sv` or `top.v` of its own: its `sources.tcl` and `build.tcl` use gb-gbc's. It is the fullest core (CLS 11519/11520 in 1.3.0), and with gb-gbc's table it did not fit: 9 to 15 LUTs unplaced with place options 1 to 4, and 291 nets unrouted without the level register.
+
+It now builds the same values a cheaper way: levels 5 to 16 are 64 x level + 4, which is the level's 4 bits followed by `000100`, so only levels 1 to 4 need a table. The switch `HALCYON_BL_FROM_LEVEL` picks this form; it is set in `gb-gbc-next/src/rtl/halcyon_defines.v`, listed first in its `sources.tcl`. gb-gbc keeps the lookup table, because the bit form left 65 LUTs unplaced there.
+
+gb-gbc-next, Gowin V1.9.12.04, place option 3: no setup or hold violations, pclk 39.162 MHz (needs 33.554), hclk 16.783 (needs 16.777, a thin margin), Logic 23000/23040, CLS 11515/11520, bitstream SHA-256 `1c6dc3ca0d5e44c06ce1220979ed087ade9f3416a093eb61f5557c87568f9d00` (not committed).
 
 ## Simulation
 
-`fpga/cores/gb-gbc/tests/backlight/run.sh` cuts the PWM out of the real `system_monitor.sv` and runs it in Icarus Verilog with a counter that behaves like `secondCounter`. It also checks that `top.v` still feeds `bl_count` from `secondCounter[12:0]` and that `secondCounter` still wraps at 2^23. For every level: one pulse per 8192 ticks, the on-time matches the table, each level is brighter than the one below; and the pin stays low while the unit appears off, before LCD init and before the backlight init. 51 checks pass.
+`fpga/cores/gb-gbc/tests/backlight/run.sh` cuts the PWM out of the real `system_monitor.sv` and runs it in Icarus Verilog with a counter that behaves like `secondCounter`. It also checks that `top.v` still feeds `bl_count` from `secondCounter[12:0]` and that `secondCounter` still wraps at 2^23. For every level: one pulse per 8192 ticks, the on-time matches the table, each level is brighter than the one below; and the pin stays low while the unit appears off, before LCD init and before the backlight init. 51 checks pass, for both forms of the table (the script runs it twice, the second time with `HALCYON_BL_FROM_LEVEL`).
 
 ## Build
 

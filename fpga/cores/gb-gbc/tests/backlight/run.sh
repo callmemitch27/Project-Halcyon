@@ -4,7 +4,7 @@
 # gb-gbc-next); tb_backlight.v measures period and on-time for all 16 levels.
 # The period comes from top.v's secondCounter, so the script also checks that
 # top.v still feeds it in and that it still wraps at 2^23 (8388607 to 0).
-# Usage: fpga/cores/gb-gbc/tests/backlight/run.sh
+# Usage: fpga/cores/gb-gbc/tests/backlight/run.sh (checks both forms of the table)
 set -eu
 cd "$(dirname "$0")"
 SRC=../../src/rtl/BSP/system_monitor.sv
@@ -22,5 +22,11 @@ grep -q 'reg \[22:0\] secondCounter' "$TOP" && grep -q 'secondCounter == 8388607
   echo 'endmodule'
 } > "$OUT/stage.v"
 grep -q 'lcd_on' "$OUT/stage.v" || { echo "PWM not found in $SRC" >&2; exit 1; }
+# Both forms of the table: gb-gbc's lookup, and gb-gbc-next's (HALCYON_BL_FROM_LEVEL).
+echo "== gb-gbc (lookup table)"
 iverilog -g2012 -o "$OUT/tb" tb_backlight.v "$OUT/stage.v"
 vvp -n "$OUT/tb"
+echo "== gb-gbc-next (HALCYON_BL_FROM_LEVEL)"
+grep -q 'HALCYON_BL_FROM_LEVEL' "$OUT/stage.v" || { echo "HALCYON_BL_FROM_LEVEL form not found in $SRC" >&2; exit 1; }
+iverilog -g2012 -DHALCYON_BL_FROM_LEVEL -o "$OUT/tb_next" tb_backlight.v "$OUT/stage.v"
+vvp -n "$OUT/tb_next"

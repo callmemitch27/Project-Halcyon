@@ -439,6 +439,17 @@ module system_monitor(
     always @(posedge clk) bl_level <= brightness[3:0];
     reg [9:0] lcd_on;   // on-time in 8-tick steps
     always @(posedge clk)
+`ifdef HALCYON_BL_FROM_LEVEL
+        // gb-gbc-next (src/rtl/halcyon_defines.v): the same values, levels 5 to 16
+        // taken from the level's bits, which is what fits that core.
+        case (bl_level)
+            4'd0:  lcd_on <= 10'd3;
+            4'd1:  lcd_on <= 10'd9;
+            4'd2:  lcd_on <= 10'd28;
+            4'd3:  lcd_on <= 10'd85;
+            default: lcd_on <= {bl_level, 6'd4};   // 64*level+4: 260 to 964
+        endcase
+`else
         case (bl_level)
             4'd0:  lcd_on <= 10'd3;
             4'd1:  lcd_on <= 10'd9;
@@ -457,6 +468,7 @@ module system_monitor(
             4'd14: lcd_on <= 10'd900;
             default: lcd_on <= 10'd964;
         endcase
+`endif
     reg bl_on = 1'b0;
     always @(posedge clk)
         bl_on <= bl_count[12:3] < lcd_on;
