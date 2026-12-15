@@ -44,6 +44,8 @@ void UiPaint_Text(UiPaint_t *P, int X, int Y, int W, const char *Text, bool Bold
 void UiPaint_Scroll(UiPaint_t *P, int X, int Y, int W, const char *Text, bool Bold, lv_color_t Color, uint32_t SinceMs);
 /* MainMenu: arrows show that Left and Right change menu. */
 void UiPaint_Title(UiPaint_t *P, const char *Text, bool MainMenu);
+/* The title stops before this x (the navigator leaves room for the battery percentage). */
+void UiPaint_SetTitleRight(int Right);
 void UiPaint_Hints(UiPaint_t *P, const UiHint_t *Hints, unsigned Count);
 void UiPaint_List(UiPaint_t *P, int Y, int RowH, unsigned Shown, unsigned Count, unsigned Selected,
                   uint32_t SinceMs, UiRowFn_t Row);

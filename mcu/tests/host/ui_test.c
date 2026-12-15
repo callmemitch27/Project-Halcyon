@@ -432,6 +432,18 @@ static void TestTitleIcons(void)
     UiNav_RegisterWifi(GameRunning); Playing = true; UiNav_SetMain(kUiMain_First, Pick0); Tick(20); lv_refr_now(NULL);
     assert(Ink(128, 2, 11, 9, Panel, NULL, NULL) > 10); HostPicture("nav-icons");
     Playing = false; Tick(20); lv_refr_now(NULL); assert(Ink(128, 2, 11, 9, Panel, NULL, NULL) == 0);
+    /* Halcyon battery level: the pack's percentage left of the icon, none with AA cells. */
+    assert(Ink(112, 2, 28, 9, Panel, NULL, NULL) == 0 && Battery_ShownPercent() == -1);
+    Battery_UpdateVoltage(3.9f, kBatteryKind_LiPo);
+    assert(Battery_ShownPercent() == 78);
+    Tick(20); lv_refr_now(NULL);
+    assert(Ink(112, 2, 28, 9, Panel, NULL, NULL) > 10); HostPicture("nav-battery-percent");
+    Playing = true; Tick(20); lv_refr_now(NULL);
+    assert(Ink(128, 2, 11, 9, Panel, NULL, NULL) > 10 && Ink(100, 2, 27, 9, Panel, NULL, NULL) > 10);   /* Wi-Fi, then the percentage */
+    Playing = false;
+    Battery_UpdateVoltage(3.8f, kBatteryKind_AA);
+    assert(Battery_ShownPercent() == -1);
+    Tick(20); lv_refr_now(NULL); assert(Ink(112, 2, 28, 9, Panel, NULL, NULL) == 0);
 }
 
 int main(void)

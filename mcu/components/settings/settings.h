@@ -20,6 +20,7 @@ typedef enum SettingKey {
     kSettingKey_GameList,
     kSettingKey_MenuTheme,
     kSettingKey_LinkMode,
+    kSettingKey_AAType,
     kNumSettingKeys,
 
     kSettingKey_FirstKey = kSettingKey_FrameBlend,

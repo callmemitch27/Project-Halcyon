@@ -140,6 +140,9 @@ static void Arrow(UiPaint_t *P, int X, int Y, int Direction, lv_color_t Color)
     for (int I = 0; I < 4; ++I) UiPaint_Rect(P, Direction < 0 ? X + I : X + 3 - I, Y + 3 - I, 1, 2 * I + 1, Color);
 }
 
+static int TitleRight = kTitleRight;
+void UiPaint_SetTitleRight(int Right) { TitleRight = Right < kTitleRight ? Right : kTitleRight; }
+
 void UiPaint_Title(UiPaint_t *P, const char *Text, bool MainMenu)
 {
     char Upper[kTextSize];
@@ -147,7 +150,7 @@ void UiPaint_Title(UiPaint_t *P, const char *Text, bool MainMenu)
     for (; Text[I] && I + 1 < sizeof(Upper); ++I) Upper[I] = Text[I] >= 'a' && Text[I] <= 'z' ? (char)(Text[I] - 32) : Text[I];
     Upper[I] = '\0';
     UiPaint_Rect(P, 0, 0, kUiWidth, kUiTitleH, P->Accent);
-    const int X = MainMenu ? 12 : 6, Room = kTitleRight - X - (MainMenu ? 7 : 0);
+    const int X = MainMenu ? 12 : 6, Room = TitleRight - X - (MainMenu ? 7 : 0);
     const int Full = WidthIn(&chromatic_banner, -1, Upper), Shown = Full < Room ? Full : Room;
     Scroll(P, &chromatic_banner, -1, X, 3, Room, Upper, P->Panel, P->OpenedMs);
     if (MainMenu) {

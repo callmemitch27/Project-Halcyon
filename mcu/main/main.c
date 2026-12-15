@@ -49,6 +49,7 @@
 #include "pc_backup_mode.h"
 #include "screen_transit_ctl.h"
 #include "lynx_stretch.h"
+#include "aa_type.h"
 #include "startup_mode.h"
 #include "play_time.h"
 #include "link_mode.h"
@@ -66,6 +67,7 @@
 #include "speed_memory.h"
 #include "virtual_cart.h"
 #include "diag_log.h"
+#include "battery_log.h"
 #include "boot_resume.h"
 
 enum {
@@ -249,6 +251,7 @@ static void persist_storage_init(void)
         [kSettingKey_GameList]         = GameList_ApplySetting,
         [kSettingKey_MenuTheme]        = MenuThemeCtl_ApplySetting,
         [kSettingKey_LinkMode]         = LinkMode_ApplySetting,
+        [kSettingKey_AAType]           = AAType_ApplySetting,
         [kSettingKey_DPadCtl]          = DPadCtl_ApplySetting,
         [kSettingKey_LowBattIconCtl]   = LowBattIconCtl_ApplySetting,
         [kSettingKey_PaletteStyleID]   = Style_ApplySetting,
@@ -533,6 +536,8 @@ void app_main(void)
     ESP_ERROR_CHECK(PCBackup_RegisterConsoleCommand());
     ESP_ERROR_CHECK(PCConnect_RegisterConsoleCommands());
     DiagLog_RegisterConsoleCommand();
+    BattLog_RegisterConsoleCommand();
+    BattLog_Init();
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES
     WifiFiles_RegisterConsoleCommands();
     WifiLink_RegisterConsoleCommands();

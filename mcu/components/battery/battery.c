@@ -1,4 +1,5 @@
 #include "battery.h"
+#include "battery_level.h"
 
 #include "osd_shared.h"
 #include "lvgl.h"
@@ -71,6 +72,9 @@ enum {
     kBattVSettleTime_ms = 7000,
 };
 
+static const float kJump_V = 0.3f;
+static const float kSmoothing = 0.115f;   /* 1.3 s / (10 s + 1.3 s) */
+
 typedef struct Battery {
     float battLevel_V;
     BatteryKind_t eBattKind;
@@ -84,6 +88,13 @@ typedef struct Battery {
     #ifdef BATT_DISP_TEST
     uint8_t TestMode;
     #endif
+
+    /* Halcyon battery level: the smoothed voltage, the percentage shown for
+     * the pack (-1: none yet) and the AA type that picks the bars. */
+    float Smoothed_V, LastRaw_V;
+    bool HaveReading;
+    int ShownPercent;
+    BatteryAAType_t AAType;
 
     lv_color_t Ink;
     lv_obj_t *pIcon, *pBody, *pFill, *pTerminal, *pCharge;
@@ -118,6 +129,8 @@ OSD_Result_t Battery_Init(OSD_Widget_t *const pWidget)
     // Assume no charge and AA chemistry until we get enough data from the FPGA
     _ctx.eBattKind   = kBatteryKind_AA;
     _ctx.battLevel_V = kLevel_MinValid_V;
+    _ctx.HaveReading = false;
+    _ctx.ShownPercent = -1;
 
     #ifdef BATT_DISP_TEST
     _ctx.TestMode = 1;
@@ -187,7 +200,25 @@ void Battery_UpdateVoltage(const float batt_V, const BatteryKind_t eKind)
                 _ctx.battLevel_V = FilteredLevel_V;
             }
             #else
-            _ctx.battLevel_V = batt_V;
+            /* Halcyon: smooth over about 10 s (a reading every ~1.3 s), and
+             * start again on a new kind of battery or a jump of 0.3 V. */
+            if (!_ctx.HaveReading || eKind != _ctx.eBattKind || batt_V > _ctx.Smoothed_V + kJump_V || batt_V < _ctx.Smoothed_V - kJump_V)
+            {
+                _ctx.Smoothed_V = batt_V;
+                _ctx.ShownPercent = -1;
+            }
+            else
+            {
+                _ctx.Smoothed_V += kSmoothing * (batt_V - _ctx.Smoothed_V);
+            }
+            _ctx.HaveReading = true;
+            _ctx.LastRaw_V = batt_V;
+            _ctx.battLevel_V = _ctx.Smoothed_V;
+            if (eKind == kBatteryKind_LiPo)
+            {
+                _ctx.ShownPercent = BatteryLevel_NextShown(_ctx.ShownPercent, BatteryLevel_PackPercent(_ctx.Smoothed_V),
+                                                           _ctx.LiPoIsCharging == kLipoChargeStatus_Enabled);
+            }
             #endif
 
             _ctx.eBattKind = eKind;
@@ -226,6 +257,39 @@ static bool hasPowerUpSettlingElapsed(void)
 
 void Battery_SetInk(lv_color_t Ink) { _ctx.Ink = Ink; }
 
+void Battery_SetAAType(BatteryAAType_t Type)
+{
+    if ((unsigned)Type < kNumBatteryAAType) _ctx.AAType = Type;
+}
+
+int Battery_ShownPercent(void)
+{
+    int Percent = -1;
+    if (Mutex_Take(kMutexKey_Battery) == kMutexResult_Ok)
+    {
+        if (_ctx.HaveReading && _ctx.eBattKind == kBatteryKind_LiPo) Percent = _ctx.ShownPercent;
+        (void) Mutex_Give(kMutexKey_Battery);
+    }
+    return Percent;
+}
+
+bool Battery_GetReading(BatteryReading_t *pOut)
+{
+    bool Have = false;
+    if (pOut && Mutex_Take(kMutexKey_Battery) == kMutexResult_Ok)
+    {
+        Have = _ctx.HaveReading;
+        pOut->Kind = _ctx.eBattKind;
+        pOut->Raw_V = _ctx.LastRaw_V;
+        pOut->Smoothed_V = _ctx.Smoothed_V;
+        pOut->Charging = _ctx.LiPoIsCharging == kLipoChargeStatus_Enabled;
+        pOut->Percent = _ctx.eBattKind == kBatteryKind_LiPo ? _ctx.ShownPercent : -1;
+        pOut->Bars = BatteryLevel_AABars(_ctx.Smoothed_V, _ctx.AAType);
+        (void) Mutex_Give(kMutexKey_Battery);
+    }
+    return Have;
+}
+
 static void HideBatteryObject(lv_obj_t *Object, bool Hidden)
 {
     if (Object == NULL) return;
@@ -243,7 +307,7 @@ static lv_obj_t *BatteryBox(lv_obj_t *Parent, int X, int Y, int Width, int Heigh
     return Box;
 }
 
-static void DrawIcon(lv_obj_t *Screen, float Voltage)
+static void DrawIcon(lv_obj_t *Screen, float Voltage, int Percent)
 {
     if (_ctx.pIcon == NULL)
     {
@@ -260,14 +324,25 @@ static void DrawIcon(lv_obj_t *Screen, float Voltage)
         lv_obj_set_style_line_width(_ctx.pCharge, 1, 0);
         lv_obj_set_style_line_color(_ctx.pCharge, lv_color_white(), 0);
     }
-    const Thresholds_t *T = &_Thresholds[_ctx.eBattKind];
-    const lv_color_t Color = lv_color_hex(Voltage > T->Level_Low ? kColor_Yellow : kColor_Red);
-    float Fraction = (Voltage - T->Level_Depleted) / (T->Level_High - T->Level_Depleted);
-    if (Fraction < 0) Fraction = 0;
-    if (Fraction > .95f) Fraction = 1;
-    unsigned Width = (unsigned)(Fraction * 8);
+    /* Halcyon: the pack fills by its percentage, AA cells in 4 bars of 2 px.
+     * Low (filled body) at 20% or 1 bar, red at 8% or no bars. */
+    unsigned Width;
+    bool Low, Red;
+    if (_ctx.eBattKind == kBatteryKind_LiPo && Percent >= 0)
+    {
+        Width = (unsigned)(Percent * 8 + 50) / 100;
+        Low = Percent <= 20;
+        Red = Percent <= 8;
+    }
+    else
+    {
+        const unsigned Bars = BatteryLevel_AABars(Voltage, _ctx.AAType);
+        Width = Bars * 2;
+        Low = Bars <= 1;
+        Red = Bars == 0;
+    }
+    const lv_color_t Color = lv_color_hex(Red ? kColor_Red : kColor_Yellow);
     lv_obj_set_width(_ctx.pFill, Width ? Width : 1);
-    const bool Low = Voltage <= T->Level_Mid;
     lv_obj_set_style_border_color(_ctx.pBody, _ctx.Ink, 0);
     lv_obj_set_style_bg_color(_ctx.pBody, _ctx.Ink, 0);
     lv_obj_set_style_bg_opa(_ctx.pBody, Low ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
@@ -287,9 +362,11 @@ static OSD_Result_t Battery_Draw(void* arg)
     lv_obj_t *pScreen = (lv_obj_t*)arg;
 
     float BatteryLevel_V = 0.0f;
+    int Percent = -1;
     if (Mutex_Take(kMutexKey_Battery) == kMutexResult_Ok)
     {
         BatteryLevel_V = _ctx.battLevel_V;
+        Percent = _ctx.ShownPercent;
         (void) Mutex_Give(kMutexKey_Battery);
     }
 
@@ -301,7 +378,7 @@ static OSD_Result_t Battery_Draw(void* arg)
     }
 #endif
 
-    DrawIcon(pScreen, BatteryLevel_V);
+    DrawIcon(pScreen, BatteryLevel_V, Percent);
     return kOSD_Result_Ok;
 }
 

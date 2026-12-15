@@ -12,6 +12,7 @@
 #include "gbc_color_temp.h"
 #include "info_ui.h"
 #include "cart_backup_ui.h"
+#include "aa_type.h"
 #include "low_batt_icon_ctl.h"
 #include "link_mode.h"
 #include "lynx_stretch.h"
@@ -43,6 +44,7 @@ CHOICE(ColorCorrectUSB, ColorCorrectUSB_GetState(), "Raw", "Corrected")
 CHOICE(ScreenTransitCtl, ScreenTransitCtl_GetState(), "Classic", "Smooth")
 CHOICE(LynxStretch, LynxStretch_GetState(), "Original", "Stretch")
 CHOICE(LowBattIconCtl, LowBattIconCtl_GetState(), "Always", "Blink", "Hide")
+CHOICE(AAType, AAType_GetState(), "Rechargeable", "Alkaline")
 CHOICE(SilentMode, SilentMode_GetState(), "Off", "On")
 CHOICE(DPadCtl, DPadCtl_GetState(), "Allow", "Ignore")
 CHOICE(MenuThemeCtl, MenuTheme_Get(), "Classic", "Soft Tabs", "Kingfisher", "Mono", "Amber", "Pocket LCD", "Grape", "Sakura", "Midnight", "Mint", "Sunset", "Crimson", "Slate", "Forest")
@@ -86,6 +88,7 @@ static const SettingItem_t Screen[] = {
 static const SettingItem_t Sound[] = {
     {"Brightness", "In a game, use\nMenu + Left/Right.", NULL, Brightness_Step, BrightnessLevel, BrightnessBlocked},
     {"Silent mode", "Turns the speaker off.", SilentMode_Value, SilentMode_Step},
+    {"AA batteries", "Sets the battery bars.\nThe pack shows a percentage.", AAType_Value, AAType_Step},
 };
 static const SettingItem_t Controls[] = {
     {"Diagonals", "Choose Ignore if a game picks\nup diagonals by accident.", DPadCtl_Value, DPadCtl_Step},
