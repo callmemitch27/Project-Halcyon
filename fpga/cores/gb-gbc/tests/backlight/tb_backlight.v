@@ -1,9 +1,10 @@
 `timescale 1ns/1ps
 // Checks the backlight PWM cut from system_monitor.sv, driven like top.v's
-// secondCounter (23 bits, gClk): one pulse per 8192 ticks, on-time
-// 8*round(7712*((brightness+3)/18)^3.3/8) ticks for brightness 0..14 and 7712
-// (241/256, ModRetro's maximum) for 15, each level brighter, and off when
-// appear_off, before LCD init or before the backlight init.
+// secondCounter (23 bits, gClk): one pulse per 8192 ticks, on-time 24, 72,
+// 224 and 680 ticks for brightness 0..3 and ModRetro's 1.3.0 duty
+// (512*brightness+32 ticks, 16*brightness+1 of 256) for 4..15, each level
+// brighter, and off when appear_off, before LCD init or before the backlight
+// init.
 module tb;
     reg clk = 0;
     always #59.6 clk = ~clk;   // gClk 8.388608 MHz
@@ -18,7 +19,6 @@ module tb;
     integer errors = 0, checks = 0;
     integer L, i, on, rises, prev_on, want;
     reg last;
-    real x;
     task measure(output integer on_ticks, output integer rise_count);
         integer t; reg p;
         begin
@@ -40,8 +40,13 @@ module tb;
             brightness = L;
             repeat (8192) @(posedge clk);
             measure(on, rises);
-            x = 7712.0 * ((L + 3.0) / 18.0) ** 3.3;
-            want = (L == 15) ? 7712 : 8 * $rtoi(x / 8.0 + 0.5);
+            case (L)
+                0: want = 24;
+                1: want = 72;
+                2: want = 224;
+                3: want = 680;
+                default: want = 512 * L + 32;
+            endcase
             checks = checks + 3;
             if (on != want) begin errors = errors + 1; $display("FAIL level %0d: on %0d ticks, want %0d", L + 1, on, want); end
             if (rises != 1) begin errors = errors + 1; $display("FAIL level %0d: %0d pulses per 8192 ticks", L + 1, rises); end

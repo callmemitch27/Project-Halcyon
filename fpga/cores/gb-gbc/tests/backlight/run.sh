@@ -18,7 +18,7 @@ grep -q 'reg \[22:0\] secondCounter' "$TOP" && grep -q 'secondCounter == 8388607
 {
   echo '`timescale 1ns/1ps'
   echo 'module halcyon_bl_stage(input clk, input [12:0] bl_count, input [3:0] brightness, input appear_off, input LCD_INIT_DONE, input LCD_BACKLIGHT_INIT, output LCD_PWM);'
-  sed -n '/^ *reg \[9:0\] lcd_on/,/LCD_BACKLIGHT_INIT ? bl_on : 1.d0;/p' "$SRC"
+  sed -n '/^ *reg \[3:0\] bl_level/,/LCD_BACKLIGHT_INIT ? bl_on : 1.d0;/p' "$SRC"
   echo 'endmodule'
 } > "$OUT/stage.v"
 grep -q 'lcd_on' "$OUT/stage.v" || { echo "PWM not found in $SRC" >&2; exit 1; }
