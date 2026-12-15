@@ -63,3 +63,21 @@ jobs:
         with:
           name: Project-Halcyon-${{ matrix.name }}
           path: installer/Project-Halcyon-*.*
+  firmware:
+    # firmware.json and the images, for the release assets the installer's online check reads (online.py)
+    needs: build
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: installer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python make_firmware_manifest.py --tag "v$(python -c 'import core; print(core.RELEASE.removeprefix("halcyon-"))')" --out firmware-release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Project-Halcyon-firmware
+          path: installer/firmware-release/*

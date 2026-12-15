@@ -2,6 +2,7 @@
 Run this file directly to print the contrast table: python tests/test_theme.py"""
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -33,9 +34,9 @@ def pairs(T):
         ('Primary button label', T.on_accent, T.accent, text),
         ('Primary button label, hovered', T.on_accent, T.hover(T.accent), text),
         ('Primary button label, pressed', T.on_accent, T.pressed(T.accent), text),
-        ('Secondary button label', T.ink, T.fill, text),
-        ('Secondary button label, hovered', T.ink, T.hover(T.fill), text),
-        ('Secondary button label, pressed', T.ink, T.pressed(T.fill), text),
+        ('Secondary button label', T.ink, T.surface, text),
+        ('Secondary button label, hovered', T.ink, T.hover(T.surface), text),
+        ('Secondary button label, pressed', T.ink, T.pressed(T.surface), text),
         ('Danger button label', T.on_accent, T.down, text),
         ('Danger button label, hovered', T.on_accent, T.hover(T.down), text),
         ('Danger button label, pressed', T.on_accent, T.pressed(T.down), text),
@@ -49,7 +50,9 @@ def pairs(T):
         ('Tick inside the box', T.on_accent, T.accent, ui),
         ('Focus ring on the page', T.ink, T.bg, ui),
         ('Focus ring on a card', T.ink, T.surface, ui),
-        ('Progress bar against its track', T.accent, T.track, ui),
+        ('Progress track outline (the orange bar alone is 2.5:1 on its track in light)', T.dim, T.track, ui),
+        ('Progress text on surface', T.progress, T.surface, ui),
+        ('Status text in mono', T.dim, T.bg, text),
         ('Scroll bar thumb outline', T.dim, T.track, ui),
         ('Done step tick', T.on_accent, T.up, ui),
         ('Result badge mark (done)', T.on_accent, T.up, ui),
@@ -70,9 +73,12 @@ class Contrast(unittest.TestCase):
                 with self.subTest(mode=mode, pair=what):
                     self.assertGreaterEqual(contrast(fg, bg), minimum, '%s %s on %s' % (what, fg, bg))
 
-    def test_tokens_are_the_reprint_paper_values(self):
-        self.assertEqual(app.THEMES['light']['accent'], '#0F766E')
-        self.assertEqual(app.THEMES['dark']['accent'], '#4FB3A3')
+    def test_tokens_are_the_kingfisher_values(self):
+        light, dark = app.THEMES['light'], app.THEMES['dark']
+        self.assertEqual((light['bg'], light['accent'], light['progress']), ('#EAF3F4', '#0B6F7C', '#D9741C'))
+        self.assertEqual((dark['bg'], dark['accent'], dark['progress']), ('#06151A', '#35B6C4', '#FFA34D'))
+        for role in ('bg surface fill ink mid dim rule accent on_accent progress track thumb flag down up sheet'.split()):
+            self.assertIn(role, light)
         self.assertEqual(set(app.THEMES['light']), set(app.THEMES['dark']))
 
 
@@ -113,16 +119,31 @@ class LiveSwitch(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        # No Chromatic is ever read here, and the real settings file is never touched.
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.patches = [patch.object(app.core, 'device_ports', lambda: []),
+                       patch.object(app.settings, '_path', lambda: Path(cls.tmp.name) / 'settings.json'),
+                       patch.object(app.settings, 'default_root', lambda: Path(cls.tmp.name) / 'backups')]
+        for p in cls.patches:
+            p.start()
         try:
             with patch.dict(os.environ, {'HALCYON_THEME': 'light'}):
                 cls.app = app.App()
         except Exception as exc:   # no display (e.g. a headless CI runner)
+            cls.tearDownPatches()
             raise unittest.SkipTest('needs a display: %s' % exc)
+
+    @classmethod
+    def tearDownPatches(cls):
+        for p in reversed(cls.patches):
+            p.stop()
+        cls.tmp.cleanup()
 
     @classmethod
     def tearDownClass(cls):
         cls.app.root.destroy()
         app.T.use('light')
+        cls.tearDownPatches()
 
     def switch(self, mode):
         with patch.dict(os.environ, {'HALCYON_THEME': mode}):
@@ -133,7 +154,7 @@ class LiveSwitch(unittest.TestCase):
         a = self.app
         a.operation, a.folder, a.history = 'covers', None, []
         a.route, a.library_result = 'folder', 'Added box art for 3 games.'
-        for screen in (a.show_home, a.show_library, a.show_cartridge, lambda: a.finished(None)):
+        for screen in (a.show_update, a.show_library, a.show_cartridge, lambda: a.finished(None)):
             screen()
             mode = a.mode
             for theme in ('dark', 'light'):
@@ -144,7 +165,7 @@ class LiveSwitch(unittest.TestCase):
                 self.assertEqual(a.mode, mode)
 
     def test_a_switch_waits_for_an_open_dialog(self):
-        self.app.show_home()
+        self.app.show_update()
         with patch.object(app.Modal, 'depth', 1):
             self.switch('dark')
             self.assertEqual(app.T.mode, 'light')

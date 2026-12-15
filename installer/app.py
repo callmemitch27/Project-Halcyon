@@ -5,8 +5,10 @@ try:
     from tkinter import messagebox, filedialog, simpledialog, font as tkfont
 except ImportError:   # command-line mode does not need a window
     tk = None
-import core, fpga, library, cartridge, cart_backups
+from dataclasses import replace
+import core, fpga, library, cartridge, cart_backups, online, plan, settings
 import cart_game_saves, cart_replacement, cheat_packs
+from settings import documents_folder
 
 
 class Modal:
@@ -42,15 +44,16 @@ PRODUCT = 'Project Halcyon ' + APP_VERSION
 DOCS = 'https://github.com/callmemitch27/Project-Halcyon/blob/main/docs/recovery.md'
 ASSETS = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'assets'
 
-# Reprint Paper: the owner's design tokens (light and dark), used exactly. Teal is the only accent;
-# flag, down and up are for status only.
+# Kingfisher: the owner's design tokens (light and dark), used exactly. Teal is the only accent; flag,
+# down and up are for status only; progress (orange) is for running work. fill, mid, flag, down, up and
+# thumb are derived to pass the contrast pairs in tests/test_theme.py.
 THEMES = {
-    'light': dict(bg='#F1EDE4', surface='#FDFCF9', fill='#EBE6DC', ink='#1A1A1A', mid='#3A3832', dim='#5A564C',
-                  rule='#C0B9AC', accent='#0F766E', on_accent='#FDFCF9', flag='#92400E', down='#B3261E',
-                  up='#3D6A3F', sheet='#F1EDE4', track='#E2DBCE', thumb='#FDFCF9'),
-    'dark': dict(bg='#000000', surface='#1D1A16', fill='#2E2A24', ink='#EFE9DD', mid='#C9C1B2', dim='#9B9384',
-                 rule='#4C4840', accent='#4FB3A3', on_accent='#000000', flag='#E0A54A', down='#EF6B5E',
-                 up='#9CC59A', sheet='#141210', track='#2E2A24', thumb='#665E52'),
+    'light': dict(bg='#EAF3F4', surface='#F7FBFB', fill='#DDEBED', ink='#06151A', mid='#2A4249', dim='#4A6168',
+                  rule='#BFD3D7', accent='#0B6F7C', on_accent='#FFFFFF', progress='#D9741C', track='#D3E3E6',
+                  thumb='#F7FBFB', flag='#A65610', down='#B3261E', up='#1E7A55', sheet='#EAF3F4'),
+    'dark': dict(bg='#06151A', surface='#0C2229', fill='#163038', ink='#FFFFFF', mid='#C9DCE0', dim='#8FB1B8',
+                 rule='#1E3C45', accent='#35B6C4', on_accent='#06151A', progress='#FFA34D', track='#163038',
+                 thumb='#2E4E57', flag='#FFA34D', down='#EF6B5E', up='#7FD1A8', sheet='#06151A'),
 }
 # One radius scale: cards and panels 22, pills (buttons, status, progress) fully round, small marks 6.
 R_CARD, R_SMALL = 22, 6
@@ -85,10 +88,6 @@ class Theme:
     @staticmethod
     def hover(colour):
         return mix(colour, T.ink, 0.1)
-
-    @staticmethod
-    def lip(colour):
-        return mix(colour, '#000000', 0.3 if T.mode == 'light' else 0.5)   # a shade under the button
 
 
 T = Theme()
@@ -150,6 +149,7 @@ STEPS = {
 PLANS = {
     'install': ['check', 'backup', 'mcu', 'fpga_gg', 'fpga_nes', 'fpga_lynx', 'fpga_gb', 'table', 'confirm'],
     'uninstall': ['check', 'backup', 'fpga_chromagic', 'table', 'confirm'],
+    'backup': ['check', 'backup'],
     'restore': ['check', 'precopy', 'fpga_chromagic', 'mcu_restore', 'confirm'],
     'games': ['lib_scan', 'lib_copy'],
     'covers': ['lib_scan', 'art_match', 'art_write'],
@@ -157,10 +157,32 @@ PLANS = {
     'previews': ['lib_scan', 'vid_write'],
     'remove': ['lib_scan', 'lib_remove'],
 }
-TITLES = {'install': 'Installing', 'uninstall': 'Uninstalling', 'restore': 'Restoring',
+TITLES = {'install': 'Installing', 'update': 'Updating', 'uninstall': 'Uninstalling', 'restore': 'Restoring',
+          'backup': 'Backing up',
           'games': 'Adding games', 'covers': 'Getting box art', 'cheats': 'Getting cheats', 'previews': 'Adding clips',
           'remove': 'Removing games'}
 LIBRARY = ('games', 'covers', 'cheats', 'previews', 'remove')
+# The Update tab's running rows: which pick list row each written step belongs to.
+STEP_ROW = {'check': 'backup', 'backup': 'backup', 'mcu': 'mcu', 'table': 'mcu', 'fpga_chromagic': 'gb',
+            'fpga_gb': 'gb', 'fpga_gg': 'ggnes', 'fpga_nes': 'ggnes', 'fpga_lynx': 'lynx', 'confirm': 'confirm'}
+CONFIRM_ROW = plan.Row('confirm', 'Restart and check', '', False, False)
+# Who holds core.DEVICE_LOCK, in words, when another job asks for the Chromatic.
+DEVICE_BUSY = {'inspect': 'The installer is still reading your Chromatic',
+               'update': 'The Update tab is writing to your Chromatic',
+               'backup': 'The installer is backing up your Chromatic',
+               'uninstall': 'The installer is uninstalling Project Halcyon from your Chromatic',
+               'restore': 'The installer is putting a backup back on your Chromatic',
+               'recheck': 'The installer is checking that your Chromatic started up',
+               'library': 'The Library tab is using your Chromatic',
+               'cartridge': 'The Cartridge tab is using your Chromatic'}
+# Another installer window or halcyon.py holds the Chromatic (core.PROCESS_LOCK): the Update tab's own read waits,
+# and the actions refuse.
+ELSEWHERE_NOTE = 'Another Project Halcyon installer or halcyon.py is using your Chromatic. It is read when that finishes.'
+ELSEWHERE_BUSY = ('Another Project Halcyon installer or halcyon.py is using your Chromatic. Wait until it finishes, '
+                  'then try again.')
+RESTORE_MENU = 'More > Restore a backup… on the Update tab'
+# Said before Restore starts, whichever way the backup was chosen.
+RESTORE_KEEP_ON = 'Keep the Chromatic on and plugged in until it says Done.'
 # How the library reaches the SD card: key, label, speed note.
 ROUTES = [('folder', 'Card reader', 'Fastest. Take the SD card out of the Chromatic and put it in this computer.'),
           ('wifi', 'Wi-Fi', 'No cable needed. On the Chromatic, open Settings > Wi-Fi & USB > Wi-Fi.'),
@@ -235,29 +257,6 @@ def work_area_height():
     except Exception:
         pass
     return None
-
-
-def documents_folder():
-    """The Documents folder the file manager shows (on Windows it may be moved, e.g. into OneDrive)."""
-    if sys.platform == 'win32':
-        try:
-            import ctypes
-            from ctypes import wintypes
-
-            class GUID(ctypes.Structure):
-                _fields_ = [('Data1', wintypes.DWORD), ('Data2', wintypes.WORD), ('Data3', wintypes.WORD),
-                            ('Data4', ctypes.c_ubyte * 8)]
-            # FOLDERID_Documents {FDD39AD0-238F-46AF-ADB4-6C85480369C7}
-            folder = GUID(0xFDD39AD0, 0x238F, 0x46AF, (ctypes.c_ubyte * 8)(0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7))
-            path = ctypes.c_wchar_p()
-            if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(folder), 0, None, ctypes.byref(path)) == 0:
-                try:
-                    return Path(path.value)
-                finally:
-                    ctypes.windll.ole32.CoTaskMemFree(path)
-        except Exception:
-            pass
-    return Path.home() / 'Documents'
 
 
 # Kept where Magic Trick's installer puts them, so BACKUP HISTORY still lists backups made before Halcyon.
@@ -341,22 +340,22 @@ class Pill(tk.Canvas if tk else object):
 
 
 class PixelButton(tk.Canvas if tk else object):
-    """A pill-shaped button that looks the same on every platform (native buttons ignore colours on macOS).
-    It stands on a darker lip and sinks onto it while pressed. It acts when the mouse button is released over
+    """A flat button that looks the same on every platform (native buttons ignore colours on macOS).
+    Flat, radius 8, with no lip; hover and press shift its colour. It acts when the mouse button is released over
     it (on_click), or on Return/space when focused. The name is historical: Magic Trick's pixel-font button."""
     KINDS = {   # theme roles: fill, text, outline
         'primary': ('accent', 'on_accent', None),
-        'secondary': ('fill', 'ink', 'rule'),
+        'secondary': ('surface', 'ink', 'rule'),
         'danger': ('down', 'on_accent', None),
         'quiet': (None, 'accent', None),   # text only, for small inline actions
     }
-    LIP = 3
+    RADIUS = 8
 
     def __init__(self, master, text, command, font, kind='primary', **kw):
         self.kind, self.text, self.font = kind, text, tkfont.Font(root=master, font=font)
         pad_x, pad_y = (4, 2) if kind == 'quiet' else (20, 8)
         self.w = self.font.measure(text) + 2 * pad_x
-        self.h = self.font.metrics('linespace') + 2 * pad_y + (0 if kind == 'quiet' else self.LIP)
+        self.h = self.font.metrics('linespace') + 2 * pad_y
         super().__init__(master, width=self.w, height=self.h, bg=master.cget('bg'), highlightthickness=0,
                          borderwidth=0, cursor='hand2', takefocus=1, **kw)
         self.command, self.enabled, self.hovered, self.focused, self.pressed = command, True, False, False, False
@@ -383,15 +382,12 @@ class PixelButton(tk.Canvas if tk else object):
             return
         base = T[fill_role] if self.enabled else T.fill
         face = T.pressed(base) if pressed else (T.hover(base) if self.hovered else base)
-        face_h, top = h - self.LIP, self.LIP if pressed else 0
-        if self.enabled and not pressed:
-            rounded(self, 0, self.LIP, w, h, face_h / 2, T.lip(base))
-        outline, line = (T[outline_role] if outline_role else ''), 1
+        outline, line = (T[outline_role] if outline_role and self.enabled else ''), 1
         if self.focused and self.enabled:
             outline, line = T.ink, 2
         i = line / 2 if outline else 0
-        rounded(self, i, top + i, w - i, top + face_h - i, face_h / 2 - i, face, outline, line)
-        self.create_text(w / 2, top + face_h / 2, text=self.text, font=self.font,
+        rounded(self, i, i, w - i, h - i, self.RADIUS, face, outline, line)
+        self.create_text(w / 2, h / 2, text=self.text, font=self.font,
                          fill=T[text_role] if self.enabled else T.dim)
 
     def set_pressed(self, on):
@@ -413,12 +409,199 @@ class PixelButton(tk.Canvas if tk else object):
         if self.enabled:
             self.command()
 
+    def set_text(self, text):
+        if text != self.text:
+            self.text = text
+            self.w = self.font.measure(text) + 2 * (4 if self.kind == 'quiet' else 20)
+            self.configure(width=self.w)
+            self.draw()
+
     def set_enabled(self, enabled):
         self.enabled = enabled
         if not enabled:
             self.hovered = self.pressed = False
         self.configure(cursor='hand2' if enabled else 'arrow')
         self.draw()
+
+
+def _default_font(master, font=None):
+    """A Font for master from a font description, or Tk's default font."""
+    return tkfont.Font(root=master, font=font or 'TkDefaultFont')
+
+
+class Segmented(tk.Canvas if tk else object):
+    """A row of options of which one is picked, drawn flat: the picked one is ink on a bg-inverted pill
+    (the mockup's look), the rest are mid text on the surface. options is [(key, label)]; command(key)."""
+    def __init__(self, master, options, value, command, font=None):
+        self.options, self.value, self.command = list(options), value, command
+        self.font = _default_font(master, font)
+        self.pad_x, self.pad_y = 16, 7
+        self.widths = [self.font.measure(label) + 2 * self.pad_x for _, label in self.options]
+        self.w, self.h = sum(self.widths) + 4, self.font.metrics('linespace') + 2 * self.pad_y + 4
+        super().__init__(master, width=self.w, height=self.h, bg=master.cget('bg'), highlightthickness=0,
+                         borderwidth=0, cursor='hand2')
+        on_click(self, self.pick)
+        self.draw()
+
+    def pick(self, event):
+        x = 2
+        for (key, _), width in zip(self.options, self.widths):
+            if x <= event.x < x + width:
+                self.set(key)
+                self.command(key)
+                return
+            x += width
+
+    def set(self, value):
+        self.value = value
+        self.draw()
+
+    def draw(self):
+        self.delete('all')
+        self.configure(bg=self.master.cget('bg'))
+        rounded(self, 0.5, 0.5, self.w - 0.5, self.h - 0.5, 8, T.surface, T.rule)
+        x = 2
+        for (key, label), width in zip(self.options, self.widths):
+            on = key == self.value
+            if on:
+                rounded(self, x, 2, x + width, self.h - 2, 6, T.ink, tags='selected')
+            self.create_text(x + width / 2, self.h / 2, text=label, font=self.font, fill=T.bg if on else T.mid)
+            x += width
+
+
+class Tabs(tk.Canvas if tk else object):
+    """Flat tabs: the current one is ink with an accent underline, the others dim. While enabled is False
+    (a run is going) every tab is greyed and clicks do nothing. command(name) runs on a click."""
+    def __init__(self, master, names, current, command, enabled=True, font=None):
+        self.names, self.current, self.command, self.enabled = list(names), current, command, enabled
+        self.font = _default_font(master, font)
+        self.gap = 28
+        self.widths = [self.font.measure(n) for n in self.names]
+        self.w = sum(self.widths) + self.gap * (len(self.names) - 1) + 8
+        self.h = self.font.metrics('linespace') + 16
+        super().__init__(master, width=self.w, height=self.h, bg=master.cget('bg'), highlightthickness=0,
+                         borderwidth=0, cursor='hand2' if enabled else 'arrow')
+        on_click(self, self.pick)
+        self.draw()
+
+    def spans(self):
+        x = 4
+        for name, width in zip(self.names, self.widths):
+            yield name, x, x + width
+            x += width + self.gap
+
+    def pick(self, event):
+        if not self.enabled:
+            return
+        for name, x0, x1 in self.spans():
+            if x0 - self.gap / 2 <= event.x < x1 + self.gap / 2:
+                self.current = name
+                self.draw()
+                self.command(name)
+                return
+
+    def set(self, current):
+        self.current = current
+        self.draw()
+
+    def set_enabled(self, enabled):
+        self.enabled = enabled
+        self.configure(cursor='hand2' if enabled else 'arrow')
+        self.draw()
+
+    def draw(self):
+        self.delete('all')
+        self.configure(bg=self.master.cget('bg'))
+        self.create_line(0, self.h - 1, self.w, self.h - 1, fill=T.rule)
+        for name, x0, x1 in self.spans():
+            on = name == self.current
+            colour = T.dim if not self.enabled else (T.ink if on else T.mid)
+            self.create_text((x0 + x1) / 2, (self.h - 3) / 2, text=name, font=self.font, fill=colour)
+            if on:
+                self.create_rectangle(x0, self.h - 3, x1, self.h, fill=T.dim if not self.enabled else T.accent,
+                                      outline='', tags='underline')
+
+
+class TickRow(tk.Canvas if tk else object):
+    """One row of the Update pick list, from a plan.Row: the box (a tick, a lock when the row can't be
+    changed, or empty), the label, the status in the mono font at the right and the warning under the label.
+    A locked row shows its reason after the label. Clicking an unlocked row calls command(row.key).
+    set_progress shows a bar in the progress colour, with its status text in the text-safe flag colour."""
+    BOX = 18
+
+    def __init__(self, app, master, row, command):
+        self.row, self.command = row, command
+        self.ticked, self.locked = row.ticked, row.locked
+        self.f_label, self.f_small, self.f_mono = [_default_font(master, f) for f in (app.f_body, app.f_small, app.f_mono)]
+        self.progress, self.progress_text = None, ''
+        self.gap = 12
+        self.h = max(self.BOX, self.f_label.metrics('linespace')) + 2 * self.gap
+        if row.warning:
+            self.h += self.f_small.metrics('linespace') + 2
+        super().__init__(master, bg=master.cget('bg'), highlightthickness=0, borderwidth=0, width=1, height=self.h,
+                         cursor='arrow' if self.locked else 'hand2')
+        self.bind('<Configure>', lambda e: self.draw())
+        on_click(self, lambda e: self.toggle())
+
+    def toggle(self):
+        if not self.locked and self.progress is None:
+            self.command(self.row.key)
+
+    def set_ticked(self, on):
+        self.ticked = on
+        self.draw()
+
+    def set_row(self, row):
+        """Show another plan.Row in this row (the running rows change status as the work goes on)."""
+        if row != self.row:
+            self.row, self.ticked, self.locked = row, row.ticked, row.locked
+            self.draw()
+
+    def set_progress(self, fraction, text=''):
+        """fraction 0..1 shows the bar; None goes back to the plain row."""
+        self.progress, self.progress_text = fraction, text
+        self.configure(cursor='arrow' if self.locked or fraction is not None else 'hand2')
+        self.draw()
+
+    def draw(self):
+        self.delete('all')
+        self.configure(bg=self.master.cget('bg'))
+        w = max(self.winfo_width(), 1)
+        top = self.gap
+        mid_y = top + max(self.BOX, self.f_label.metrics('linespace')) / 2
+        self.draw_box(0, mid_y - self.BOX / 2)
+        x = self.BOX + 14
+        label = self.create_text(x, mid_y, text=self.row.label, font=self.f_label, fill=T.ink, anchor='w', tags='label')
+        if self.locked and self.row.reason:
+            self.create_text(self.bbox(label)[2] + 8, mid_y, text='· ' + self.row.reason, font=self.f_small,
+                             fill=T.dim, anchor='w', tags='reason')
+        running = self.progress is not None
+        status = self.progress_text if running else self.row.status
+        if status:
+            self.create_text(w, mid_y, text=status, font=self.f_mono, fill=T.flag if running else T.dim,
+                             anchor='e', tags='status')
+        if running:
+            bar_w = max(w - x, 1)
+            y = mid_y + self.f_label.metrics('linespace') / 2 + 4
+            rounded(self, x, y, x + bar_w, y + 4, 2, T.track, T.dim, tags='track')
+            if self.progress > 0:
+                rounded(self, x, y, x + max(4, bar_w * min(self.progress, 1)), y + 4, 2, T.progress, tags='bar')
+        elif self.row.warning:
+            self.create_text(x, mid_y + self.f_label.metrics('linespace') / 2 + 4, text=self.row.warning,
+                             font=self.f_small, fill=T.flag, anchor='nw', tags='warning')
+
+    def draw_box(self, x, y):
+        s = self.BOX
+        if self.locked:   # a padlock: the row is part of the write and can't be unticked
+            self.create_rectangle(x + 3, y + 8, x + s - 3, y + s - 2, fill=T.dim, outline='', tags='lock')
+            self.create_arc(x + 5, y + 2, x + s - 5, y + 14, start=0, extent=180, style='arc', outline=T.dim,
+                            width=2, tags='lock')
+        elif self.ticked:
+            rounded(self, x, y, x + s, y + s, 4, T.accent, tags='tick')
+            self.create_line(x + s * 0.26, y + s * 0.52, x + s * 0.43, y + s * 0.7, x + s * 0.76, y + s * 0.3,
+                             fill=T.on_accent, width=2.2, capstyle='round', joinstyle='round', tags='tick')
+        else:
+            rounded(self, x + 1, y + 1, x + s - 1, y + s - 1, 4, '', T.dim, 2, tags='empty')
 
 
 class Indicator(tk.Canvas if tk else object):
@@ -446,29 +629,6 @@ class Indicator(tk.Canvas if tk else object):
                              width=2.2, capstyle='round', joinstyle='round')
         else:
             rounded(self, 1, 1, s - 1, s - 1, R_SMALL, self.master.cget('bg'), T.dim, 2)
-
-
-class OptionTile(Card):
-    """A selectable card: a radio mark, a name and a short note. Clicking anywhere on it picks it."""
-    def __init__(self, app, master, name, note, command, note_fg=None, wrap=230):
-        super().__init__(master, pad=(18, 14))
-        head = tk.Frame(self.body, bg=self.fill); head.pack(fill='x')
-        self.mark = Indicator(head); self.mark.pack(side='left')
-        self.name = app.label(head, name, app.f_title_small, T.mid); self.name.pack(side='left', padx=(10, 0))
-        self.note = app.label(self.body, note, app.f_small, note_fg or T.mid, wrap=wrap)
-        self.note.pack(anchor='w', pady=(6, 0))
-        for w in (self, self.shape, self.body, head, self.mark, self.name, self.note):
-            w.configure(cursor='hand2')
-            on_click(w, lambda e: command())
-        self.selected = None
-
-    def set(self, on):
-        if on == self.selected:
-            return
-        self.selected = on
-        self.set_outline(T.accent if on else T.rule, 2 if on else 1)
-        self.mark.set(on)
-        self.name.configure(fg=T.ink if on else T.mid)
 
 
 class ScrollBar(tk.Canvas if tk else object):
@@ -538,7 +698,8 @@ class CheckRow(tk.Frame if tk else object):
 
 
 class App:
-    def __init__(self):
+    def __init__(self, demo=None):
+        """demo: a plan.Device to show instead of reading a real Chromatic (--demo); Update then pretends."""
         self.root = tk.Tk()
         self.root.title(APP_NAME)
         self.root.geometry('920x720'); self.root.minsize(840, 660)
@@ -574,10 +735,24 @@ class App:
         self.cart = None   # the cart read in the Cartridge tab
         self.mode = None
         self.status = ('flag', 'Looking for your Chromatic')
+        # The Update tab: what the Chromatic has (plan.Device, from inspect_device) and the user's ticks.
+        self.demo, self.demo_root = demo, None
+        if demo is not None:
+            import tempfile
+            self.demo_root = Path(tempfile.mkdtemp())
+        self.consent = demo is not None or settings.consented(APP_VERSION)
+        self.device, self.choice, self.read_port, self.read_error, self.reading = None, plan.Choice(), None, None, False
+        self.elsewhere = None   # ELSEWHERE_NOTE while another process holds the Chromatic
+        self.ports, self.row_widgets, self.update_plan, self.tab = [], {}, None, 'Update'
+        self.device_wait = None   # a Library or Cartridge job waiting for the device
+        self.card_root = self.counts_cache = None   # the card reader's card, and what is on it
+        self.has_next = core.bundled('fpga_gb_next')
+        self.firmware_using = self.firmware_newer = self.firmware_waiting = None   # online.py
+        self.checking_firmware, self.drawn = False, None
         core.EVENT_HOOK = lambda kind, data: self.events.put(('event', (kind, data)))
 
         self.build_chrome()
-        self.show_home()
+        self.show_update()
         self.root.protocol('WM_DELETE_WINDOW', self.close)
         self.root.after(100, self.poll)
         self.root.after(200, self.animate)
@@ -624,7 +799,7 @@ class App:
         """Draw the current screen again (after a light or dark switch); what it shows is kept."""
         screens = {'library': self.show_library, 'cartridge': self.show_cartridge,
                    'running': lambda: self.show_running(again=True), 'finished': self.show_result}
-        screens.get(self.mode, self.show_home)()
+        screens.get(self.mode, self.show_update)()
 
     # ---------- shared pieces ----------
     def label(self, master, text='', font=None, fg=None, bg=None, wrap=0, **kw):
@@ -637,17 +812,11 @@ class App:
     def link(self, master, text, command, fg=None, font=None, hover=None):
         fg, hover = fg or T.mid, hover or T.accent
         link = self.label(master, text, font or self.f_small, fg, cursor='hand2')
+        link.command = command
         on_click(link, lambda e: command())
         link.bind('<Enter>', lambda e: link.configure(fg=hover))
         link.bind('<Leave>', lambda e: link.configure(fg=fg))
         return link
-
-    def eyebrow(self, master, text, pady=(18, 8)):
-        """A small capitalised section heading with a hairline after it."""
-        row = tk.Frame(master, bg=master['bg']); row.pack(fill='x', pady=pady)
-        self.label(row, text.upper(), self.f_eyebrow, T.dim).pack(side='left')
-        tk.Frame(row, bg=T.rule, height=1).pack(side='left', fill='x', expand=True, padx=(12, 0), pady=(2, 0))
-        return row
 
     def card(self, master, outline=None, line=1, pad=(20, 16), **pack):
         """A rounded card; returns the frame to put things in."""
@@ -655,29 +824,20 @@ class App:
         card.pack(**({'fill': 'x', 'pady': 5} | pack))
         return card.body
 
-    def action_card(self, master, title, text, wrap=560, **pack):
-        """A card with a title and a sentence on the left; returns (card body, the frame for buttons, the words)."""
-        body = self.card(master, **pack)
-        words = tk.Frame(body, bg=T.surface); words.pack(side='left', fill='x', expand=True)
-        self.label(words, title, self.f_title, T.ink).pack(anchor='w')
-        self.label(words, text, self.f_body, T.mid, wrap=wrap).pack(anchor='w', pady=(4, 0))
-        buttons = tk.Frame(body, bg=T.surface); buttons.pack(side='right', padx=(16, 0))
-        return body, buttons, words
-
-    def column_cards(self, master, cards):
-        """Cards side by side, each with a title and a button over a sentence. Returns {key: button}."""
-        row = tk.Frame(master, bg=master['bg']); row.pack(fill='x', pady=5)
-        buttons = {}
-        for column, (key, title, text, label, command) in enumerate(cards):
-            row.columnconfigure(column, weight=1, uniform='cards')
-            tile = Card(row)
-            tile.grid(row=0, column=column, sticky='nsew', padx=(0 if column == 0 else 5, 5 if column < len(cards) - 1 else 0))
-            head = tk.Frame(tile.body, bg=T.surface); head.pack(fill='x')
-            self.label(head, title, self.f_title, T.ink).pack(side='left')
-            buttons[key] = self.button(head, label, command)
-            buttons[key].pack(side='right')
-            self.label(tile.body, text, self.f_body, T.mid, wrap=360).pack(anchor='w', pady=(4, 0))
-        return buttons
+    def ruled_row(self, master, title, note, buttons):
+        """One row of a tab after a rule: the title and a dim note on the left, buttons [(text, command, kind)]
+        on the right. Returns the frame of the words; its note_line takes a link after the note."""
+        self.rule(master)
+        row = tk.Frame(master, bg=master['bg']); row.pack(fill='x', pady=12)
+        side = tk.Frame(row, bg=row['bg']); side.pack(side='right', padx=(16, 0))
+        for text, command, kind in buttons:
+            self.button(side, text, command, kind).pack(side='left', padx=(8, 0))
+        words = tk.Frame(row, bg=row['bg']); words.pack(side='left', fill='x', expand=True)
+        self.label(words, title, self.f_body, T.ink).pack(anchor='w')
+        words.note_line = tk.Frame(words, bg=row['bg']); words.note_line.pack(anchor='w', pady=(2, 0))
+        if note:
+            self.label(words.note_line, note, self.f_small, T.dim, wrap=560).pack(side='left')
+        return words
 
     def notice(self, master, text, role=None, title=None, wrap=780):
         """A note in a card: a warning (role 'flag': outlined and titled in the warning colour) or information."""
@@ -714,9 +874,9 @@ class App:
             tk.Label(bar, image=self.logo, bg=T.bg).pack(side='left', padx=(0, 14))
         except tk.TclError:
             self.logo = None
-        name = tk.Frame(bar, bg=T.bg); name.pack(side='left')
-        self.label(name, 'Project Halcyon', self.f_title, T.ink).pack(side='left')
-        self.label(name, ' Installer', self.f_title, T.mid).pack(side='left')
+        names = ['Update', 'Library'] + (['Cartridge'] if CARTRIDGE else [])
+        self.tabs = Tabs(bar, names, self.tab, self.switch_tab, enabled=not self.busy, font=self.f_body)
+        self.tabs.pack(side='left')
         self.status_pill = Pill(bar, self.f_small_strong)
         self.status_pill.pack(side='right')
         self.set_status(*self.status)
@@ -795,103 +955,652 @@ class App:
             child.destroy()
         self.scroller.yview_moveto(0)
 
-    # ---------- home ----------
-    def show_home(self):
-        self.clear(); self.mode = 'home'
+    # ---------- the Update tab ----------
+    def set_tab(self, name):
+        """Underline the tab of the screen being shown; tabs are greyed while a job runs."""
+        self.tab = name
+        if self.tabs.winfo_exists():
+            self.tabs.set(name)
+            self.tabs.set_enabled(not self.busy)
+
+    def switch_tab(self, name):
+        if not self.busy:
+            {'Update': self.show_update, 'Library': self.show_library, 'Cartridge': self.show_cartridge}[name]()
+
+    def show_update(self):
+        """The Update tab: the device line, the pick list from plan.make_plan, and Update. Until the beta
+        notice is accepted (once per major version), the notice shows in place of the list."""
+        if self.busy:
+            return
+        self.clear(); self.mode = 'update'; self.set_tab('Update')
+        self.row_widgets = {}
+        if self.consent:
+            self.label(self.screen, 'Chromatic', self.f_display, T.ink).pack(anchor='w', pady=(6, 0))
+            self.device_line = self.label(self.screen, '', self.f_small, T.dim)
+            self.device_line.pack(anchor='w', pady=(2, 12))
+            self.update_body = tk.Frame(self.screen, bg=T.bg); self.update_body.pack(fill='x')
+            self.draw_update()
+        else:
+            self.show_notice()
+        self.refresh_device()
+        self.fit_window()
+
+    def show_notice(self):
         warning = self.notice(self.screen, 'Installing rewrites your Chromatic\'s MCU and FPGA firmware. Project '
                               'Halcyon isn\'t made or supported by ModRetro, and installing it may void your warranty. '
-                              'Read "Installation & recovery" first, and keep the backup folder from your first install '
-                              'somewhere safe (not a cloud folder).',
-                              'flag', 'Beta firmware, installed at your own risk', wrap=800)
+                              'Read "Installation & recovery" first, and keep your backups somewhere safe (not a '
+                              'cloud folder).', 'flag', 'Beta firmware, installed at your own risk', wrap=800)
         if sys.platform == 'win32':
             self.label(warning, 'Windows: before your first install, install ModRetro\'s Chromatic Firmware Updater, '
                        'run its USB driver setup once, then close it completely.', self.f_body, T.mid,
                        wrap=780).pack(anchor='w', pady=(6, 0))
-        self.consent = getattr(self, 'consent', False)
+        self.consent_ticked = False
         self.check = CheckRow(self, warning, 'I\'ve backed up my SD card and I accept the risk',
                               self.toggle_consent, font=self.f_body_strong)
         self.check.pack(anchor='w', pady=(12, 0))
-        self.draw_consent()
-        self.eyebrow(self.screen, 'Firmware', pady=(16, 6))
-        self.tiles = {}
-        _, buttons, _ = self.action_card(self.screen, 'Install or update', 'Put ' + PRODUCT + ' on your Chromatic, '
-                                         'or update it. Works from stock or ChroMagic firmware. Takes about 15 '
-                                         'minutes.', wrap=620)
-        self.tiles['install'] = self.button(buttons, 'Install', lambda: self.begin('install'), 'primary')
-        self.tiles['install'].pack(side='right')
-        if core.bundled('fpga_gb_next'):
-            _, buttons, _ = self.action_card(self.screen, 'Game Boy core', 'Switch Game Boy and Game Boy Color games '
-                                             'to the experimental core with MiSTer fixes, or back to the standard '
-                                             'one. In-game saves work on both; save states only load on the core '
-                                             'that made them. Only the Game Boy core is rewritten if the rest is '
-                                             'up to date.', wrap=560)
-            self.tiles['gb_next'] = self.button(buttons, 'Experimental', lambda: self.begin('install', gb_next=True))
-            self.tiles['gb_next'].pack(side='right')
-            self.tiles['gb_standard'] = self.button(buttons, 'Standard', lambda: self.begin('install', gb_next=False))
-            self.tiles['gb_standard'].pack(side='right', padx=(0, 8))
-        self.tiles.update(self.column_cards(self.screen, [
-            ('uninstall', 'Uninstall', 'Puts back the firmware you had before your first install. ModRetro\'s '
-             'updater can then take you to stock.', 'Uninstall', lambda: self.begin('uninstall')),
-            ('restore', 'Restore backup', 'If the Chromatic won\'t start or an install stopped, this puts back the '
-             'backup from your first install.', 'Restore', lambda: self.begin('restore'))]))
-        self.eyebrow(self.screen, 'Games and carts', pady=(16, 6))
-        cards = [('library', 'SD card library', 'Add games, box art, cheats and clips to your SD card. No '
-                  'firmware change, so no backup needed.', 'Open', self.show_library)]
-        if CARTRIDGE:
-            cards.append(('cartridge', 'Cartridge', 'Put games for all six systems on a rewritable Game Boy cart, '
-                          'with box art. They play without an SD card.', 'Open', self.show_cartridge))
-        self.column_cards(self.screen, cards)
+        row = tk.Frame(self.screen, bg=T.bg); row.pack(fill='x', pady=(14, 0))
+        self.continue_button = self.button(row, 'Continue', self.accept_consent, 'primary')
+        self.continue_button.pack(side='right')
+        self.continue_button.set_enabled(False)
+
+    def toggle_consent(self):
+        self.consent_ticked = not self.consent_ticked
+        self.check.set(self.consent_ticked)
+        self.continue_button.set_enabled(self.consent_ticked)
+
+    def accept_consent(self):
+        if not self.consent_ticked:
+            return
+        try:
+            settings.accept(APP_VERSION)
+        except OSError:
+            pass   # can't be remembered: asked again next time, but this session goes on
+        self.consent = True
+        self.show_update()
+
+    def needs_consent(self):
+        """Uninstall and Restore also need the beta notice accepted. True (after saying so) if it isn't."""
+        if not self.consent:
+            messagebox.showinfo('Before you start', 'Read the beta notice on the Update tab and accept it first.')
+        return not self.consent
+
+    def current_plan(self):
+        return plan.make_plan(self.device, self.choice)
+
+    def gb_value(self):
+        """The Game Boy core the switch shows: the user's pick, else the installed one, else Standard."""
+        return self.choice.gb or ('experimental' if plan.installed_gb(self.device) == 'experimental' else 'standard')
+
+    @staticmethod
+    def describe(device):
+        """The line under the title: 'On Halcyon 1.2.0 · Game Boy core Standard · backup from 14 Dec'."""
+        mcu = (device.running or {}).get('mcu', '')
+        if device.layout == 'stock':
+            parts = ['On ModRetro firmware']
+        else:
+            parts = ['On Halcyon ' + mcu.removeprefix('vhalcyon-') if mcu.startswith('vhalcyon-') else
+                     'On MCU ' + mcu.removeprefix('v') if mcu else 'MCU version unknown']
+            gb = {'standard': 'Standard', 'experimental': 'Experimental'}.get(plan.installed_gb(device), 'unknown')
+            parts.append('Game Boy core ' + gb)
+        parts.append('backup from ' + device.earlier if device.earlier else 'no backup yet')
+        return ' · '.join(parts)
+
+    def rule(self, master):
+        tk.Frame(master, bg=T.rule, height=1).pack(fill='x')
+
+    def draw_update(self):
+        """The rows (or why there are none), the backups line, More and the Update button."""
+        if self.mode != 'update' or not self.consent:
+            return
+        body = self.update_body
+        for child in body.winfo_children():
+            child.destroy()
+        self.row_widgets, self.gb_switch, self.gb_note = {}, None, None
+        device = self.device
+        p = self.current_plan() if device is not None else None
+        self.drawn = (core.RELEASE, p)   # begin_update writes only this
+        if device is None:
+            text = self.read_error or self.elsewhere or ('Reading your Chromatic (its menu restarts briefly)'
+                                                         if self.reading else 'Connect one Chromatic')
+            self.device_line.configure(text=text, fg=T.flag if self.read_error else T.dim)
+        else:
+            self.device_line.configure(text=self.describe(device), fg=T.dim)
+            for row in [r for r in p.rows if r.key != 'backup'] + [p.row('backup')]:
+                self.rule(body)
+                is_backup = row.key == 'backup'   # always taken: its box doesn't untick, the fresh tick below does
+                widget = TickRow(self, body, row, (lambda key: None) if is_backup else self.toggle)
+                widget.pack(fill='x')
+                if is_backup:
+                    widget.configure(cursor='arrow')
+                self.row_widgets[row.key] = widget
+                indent = (TickRow.BOX + 14, 0)
+                if row.key == 'gb' and (self.has_next or self.gb_value() == 'experimental'):
+                    self.gb_switch = Segmented(body, [('standard', 'Standard'), ('experimental', 'Experimental')],
+                                               self.gb_value(), self.set_gb, font=self.f_small)
+                    self.gb_switch.pack(anchor='w', padx=indent, pady=(0, 10))
+                elif row.key == 'gb' and row.ticked:   # nothing to switch to: still say which core is written
+                    self.gb_note = self.label(body, 'Writes the %s core' % self.gb_value().capitalize(),
+                                              self.f_small, T.dim)
+                    self.gb_note.pack(anchor='w', padx=indent, pady=(0, 10))
+                if is_backup and device.earlier is not None:
+                    fresh = CheckRow(self, body, 'Make a fresh one', lambda: self.toggle('backup'), font=self.f_small)
+                    fresh.set(self.choice.fresh_backup)
+                    fresh.pack(anchor='w', padx=indent, pady=(0, 10))
+            self.rule(body)
+        try:
+            root = settings.backups_root()
+        except OSError:
+            root = None
+        service = core.cloud_service(root) if root else None
+        if service:
+            line = tk.Frame(body, bg=T.bg); line.pack(fill='x', pady=(10, 0))
+            self.label(line, 'Backups go to %s, which syncs to %s.' % (root, service), self.f_small, T.dim,
+                       wrap=640).pack(side='left')
+            self.link(line, 'Change folder', self.change_backups_folder, T.accent, self.f_small,
+                      T.ink).pack(side='left', padx=(8, 0))
+        note = self.firmware_note_text()
+        if note:
+            text, link = note
+            line = tk.Frame(body, bg=T.bg); line.pack(fill='x', pady=(10, 0))
+            self.label(line, text, self.f_small, T.dim, wrap=640).pack(side='left')
+            if link:
+                self.link(line, 'Get the new installer', lambda: webbrowser.open(online.RELEASES_URL), T.accent,
+                          self.f_small, T.ink).pack(side='left', padx=(8, 0))
+        bottom = tk.Frame(body, bg=T.bg); bottom.pack(fill='x', pady=(14, 0))
+        self.more_link = self.link(bottom, 'More', lambda: self.more_menu(show=True), T.mid, self.f_small, T.accent)
+        self.more_link.pack(side='left')
+        if self.read_error:
+            self.link(bottom, 'Read again', self.read_again, T.accent, self.f_small, T.ink).pack(side='left', padx=(16, 0))
+        text = 'Update'
+        if p is not None:
+            minutes = plan.minutes(p)
+            text = ('%s · about %d min' % ('Install' if device.layout == 'stock' else 'Update', minutes) if p.writes
+                    else 'Nothing to write')
+        self.update_button = self.button(bottom, text, self.begin_update, 'primary')
+        self.update_button.pack(side='right')
+        self.update_button.set_enabled(p is not None and bool(p.writes) and len(self.ports) == 1)
+
+    def toggle(self, key):
+        """Tick or untick a row (locked rows never get here). 'backup' flips "make a fresh one"."""
+        if self.device is None or self.busy:
+            return
+        if key == 'backup':
+            if self.device.earlier is not None:
+                self.choice = replace(self.choice, fresh_backup=not self.choice.fresh_backup)
+        else:
+            # The user's own ticks: a lock's tick (Game Boy after Game Gear + NES) goes when the lock does, unless
+            # the row was ticked before the lock (in the user's ticks, or ticked by default as not current).
+            if self.choice.ticks is not None:
+                base = set(self.choice.ticks)
+            else:
+                defaults = plan.make_plan(self.device, plan.Choice())
+                base = {r.key for r in defaults.rows if r.key != 'backup' and r.status != 'current'}
+            ticked = {r.key for r in self.current_plan().rows
+                      if r.ticked and r.key != 'backup' and (not r.locked or r.key in base)}
+            self.choice = replace(self.choice, ticks=frozenset(ticked ^ {key}))
+        self.draw_update()
+
+    def set_gb(self, value):
+        if self.device is not None and not self.busy:
+            self.choice = replace(self.choice, gb=value)
+            self.draw_update()
+
+    def change_backups_folder(self):
+        chosen = ask_directory(title='Choose where to keep backups of your Chromatic')
+        if chosen:
+            try:
+                settings.set_backups_root(chosen)
+            except OSError as exc:
+                messagebox.showerror('Project Halcyon', str(exc))
+            self.draw_update()
+
+    def more_menu(self, show=False):
+        """The rare actions: Reinstall everything, Restore a backup, Back up only and Uninstall (in red), then
+        the "Check GitHub for new firmware" setting."""
+        if getattr(self, 'more', None) is not None and self.more.winfo_exists():
+            self.more.destroy()
+        menu = self.more = tk.Menu(self.root, tearoff=0, bg=T.surface, fg=T.ink, activebackground=T.fill,
+                                   activeforeground=T.ink, font=self.f_small, relief='flat', borderwidth=1)
+        menu.add_command(label='Reinstall everything', command=self.reinstall_everything)
+        menu.add_command(label='Restore a backup…', command=self.begin_restore)
+        menu.add_command(label='Back up only', command=self.begin_backup)
+        menu.add_command(label='Uninstall (back to ChroMagic)', command=self.begin_uninstall, foreground=T.down,
+                         activeforeground=T.down)
+        menu.add_separator()
+        self.firmware_var = tk.BooleanVar(menu, settings.check_firmware())
+        menu.add_checkbutton(label='Check GitHub for new firmware', command=self.toggle_firmware_check,
+                             variable=self.firmware_var, selectcolor=T.accent)
+        if show:
+            link = self.more_link
+            menu.tk_popup(link.winfo_rootx(), link.winfo_rooty() + link.winfo_height())
+        return menu
+
+    # ---------- newer firmware from GitHub (online.py) ----------
+    def start_firmware(self):
+        """At startup (and when the check is turned on): use a complete, checked set downloaded earlier, then
+        look on GitHub in the background. Never raises: anything wrong leaves the bundled firmware."""
+        if self.demo is not None or not settings.check_firmware():
+            return
+        found = online.use_cached()
+        self.firmware_switched(found[0] if found else None)
+        self.check_firmware()
+
+    def check_firmware(self):
+        if self.checking_firmware:
+            return
+        self.checking_firmware = True
+        in_use = core.RELEASE if core.FIRMWARE_SOURCE == 'downloaded' else None
+
+        def worker():
+            result, folder = online.check(), None
+            if result.status == 'ready' and result.manifest.release != in_use:
+                try:
+                    folder = online.download(result.manifest)
+                except Exception as exc:
+                    result = online.Check('offline', result.manifest, str(exc) or exc.__class__.__name__)
+            self.events.put(('firmware', (result, folder)))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def firmware_checked(self, payload):
+        """A check finished: switch to the downloaded set, or back to the bundled one when the latest release
+        is no newer than it (a pulled release), when no job runs (else when it ends); or say that a release
+        needs the new installer. A failure is quiet: the firmware in use stays."""
+        self.checking_firmware = False
+        result, folder = payload
+        if not settings.check_firmware():
+            return
+        if result.status == 'needs_installer':
+            self.firmware_newer = result.manifest.label
+            self.draw_update()
+        elif folder is not None:
+            self.firmware_waiting = (result.manifest, folder)
+        elif result.status == 'current':
+            if core.FIRMWARE_SOURCE == 'downloaded':
+                self.firmware_waiting = (None, None)
+            else:
+                self.prune_firmware(None)   # a pulled release must not come back from the cache
+        self.apply_waiting_firmware()
+
+    def apply_waiting_firmware(self):
+        """Only between jobs, with no question open, and redrawn at once: what Update writes is what it shows."""
+        if self.firmware_waiting is None or self.busy or not self.can_repaint():
+            return
+        m, folder = self.firmware_waiting
+        self.firmware_waiting = None
+        keep = None
+        try:
+            if m is None:
+                core.use_bundled()
+            else:
+                online.use(m, folder)
+                keep = m.release
+        except Exception:   # this set can't be used: stay on what was in use, keep the cache as it is
+            found = online.use_cached()
+            self.firmware_switched(found[0] if found else None)
+            return
+        self.firmware_switched(m)
+        self.prune_firmware(keep)
+
+    def prune_firmware(self, keep):
+        if core.PROCESS_LOCK.try_take():   # never while halcyon.py may be writing from the cache
+            try:
+                online.prune(keep)
+            finally:
+                core.PROCESS_LOCK.release()
+
+    def firmware_switched(self, m):
+        self.has_next = core.bundled('fpga_gb_next')
+        self.firmware_using = m.label if m is not None else None
+        self.draw_update()
+
+    def firmware_note_text(self):
+        """(text, link to the new installer?) under the list, or None."""
+        parts = []
+        if self.firmware_using:
+            parts.append('Using %s firmware, downloaded from GitHub.' % self.firmware_using)
+        if self.firmware_newer:
+            parts.append('%s is out and needs the new installer.' % self.firmware_newer)
+        return (' '.join(parts), bool(self.firmware_newer)) if parts else None
+
+    def toggle_firmware_check(self):
+        if self.busy:
+            messagebox.showinfo('Still working', 'Change this when the installer says Done or Stopped.')
+            return
+        on = not settings.check_firmware()
+        try:
+            settings.set_check_firmware(on)
+        except OSError as exc:
+            messagebox.showerror('Project Halcyon', str(exc))
+            return
+        self.firmware_waiting = self.firmware_newer = None
+        if on:
+            self.start_firmware()
+        else:
+            core.use_bundled()
+            self.firmware_switched(None)
+
+    def reinstall_everything(self):
+        if self.device is not None and not self.busy:
+            self.choice = replace(self.choice, ticks=frozenset(('mcu', 'gb', 'ggnes', 'lynx')))
+            self.draw_update()
+
+    def refresh_device(self):
+        """Every 1.5 s while the Update tab shows. Listing ports doesn't touch the device. Zero or several
+        Chromatics clear the rows; the read (inspect_device) only runs when one appears or changes port."""
+        if self.mode != 'update' or self.busy:
+            return
+        ports = self.list_ports()
+        self.ports = ports
+        if len(ports) == 1:
+            self.set_status('up', 'Chromatic on ' + Path(ports[0]).name)
+        elif ports:
+            self.set_status('flag', 'Unplug all but one Chromatic')
+        else:
+            self.set_status('flag', 'Plug in and switch on your Chromatic')
+        if self.consent and len(ports) != 1:
+            if self.device is not None or self.read_port is not None or self.read_error or self.reading:
+                self.device = self.read_port = self.read_error = self.elsewhere = None
+                self.reading, self.choice = False, plan.Choice()
+                self.draw_update()
+        elif self.consent and ports[0] != self.read_port:
+            self.inspect_device()
+        if not getattr(self, 'refresh_pending', False):
+            self.refresh_pending = True
+            self.root.after(1500, self.refresh_again)
+
+    def refresh_again(self):
+        self.refresh_pending = False
         self.refresh_device()
-        self.fit_window()
+
+    def list_ports(self):
+        if self.demo is not None:
+            return ['DEMO']
+        try:
+            return core.device_ports()
+        except Exception:
+            return []
+
+    def read_again(self):
+        self.read_port = self.read_error = None
+        self.refresh_device()
+
+    def inspect_device(self):
+        """Read what the one connected Chromatic has (core.inspect, about 8 KiB) on a worker thread, while the
+        Update tab shows and no other job holds the device. Skipped, never forced: the next poll tries again."""
+        if self.mode != 'update' or self.busy or not self.consent or len(self.ports) != 1:
+            return
+        port = self.ports[0]
+        if self.demo is not None:
+            self.read_port, self.device, self.choice = port, self.demo, plan.Choice()
+            return self.draw_update()
+        if not core.DEVICE_LOCK.try_take('inspect'):
+            return
+        if core.PROCESS_LOCK.busy():   # another installer or halcyon.py: skip quietly, the next poll tries again
+            core.DEVICE_LOCK.release('inspect')
+            if self.elsewhere != ELSEWHERE_NOTE:
+                self.elsewhere = ELSEWHERE_NOTE
+                self.draw_update()
+            return
+        self.elsewhere = None
+        self.read_port, self.device, self.read_error, self.reading = port, None, None, True
+        self.choice = plan.Choice()
+        self.draw_update()
+
+        def worker():
+            device = error = None
+            try:
+                folder = settings.backups_root() / ('Halcyon-backup-' + self.stamp())   # only named, not made
+                device = core.inspect(port, folder, log=lambda *_: None, roots=settings.known_roots())
+            except Exception as exc:
+                error = str(exc) or exc.__class__.__name__
+            finally:
+                core.DEVICE_LOCK.release('inspect')
+            self.events.put(('inspected', (port, device, error)))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def inspected(self, result):
+        port, device, error = result
+        if port != self.read_port:
+            return   # unplugged or replaced while it was read
+        self.reading, self.device, self.choice = False, device, plan.Choice()
+        self.read_error = 'Couldn\'t read your Chromatic. ' + error if error else None
+        if error == core.DEVICE_IN_USE:   # taken by another process since the check: read when it lets go
+            self.read_port, self.read_error, self.elsewhere = None, None, ELSEWHERE_NOTE
+        elif device is not None and plan.versions_unread(device):
+            # No versions from a three-systems unit: a failed read, never a plan (its core would read as unknown).
+            self.device, self.read_error = None, plan.VERSIONS_UNREAD
+        self.draw_update()
+
+    @staticmethod
+    def stamp():
+        return datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
+
+    def new_backup_folder(self, kind='backup'):
+        """A new run's folder in the backups folder (named like the ones earlier_backup finds; not created)."""
+        return (self.demo_root or settings.backups_root()) / ('Halcyon-%s-%s' % (kind, self.stamp()))
+
+    def take_device(self, owner):
+        """core.DEVICE_LOCK for a job; if another job holds it, say so plainly and return False."""
+        if core.DEVICE_LOCK.try_take(owner):
+            if not core.PROCESS_LOCK.busy():
+                return True
+            core.DEVICE_LOCK.release(owner)
+            messagebox.showinfo('Project Halcyon', ELSEWHERE_BUSY)
+            return False
+        held = DEVICE_BUSY.get(core.DEVICE_LOCK.owner(), 'Another job is using your Chromatic')
+        messagebox.showinfo('Project Halcyon', held + '. Wait until it finishes, then try again.')
+        return False
+
+    def one_port(self):
+        """The one Chromatic's port, or None (after saying so)."""
+        if len(self.ports) != 1:
+            messagebox.showinfo('Project Halcyon', 'Connect one Chromatic and switch it on first.')
+            return None
+        return self.ports[0]
+
+    # ---------- starting an operation ----------
+    def begin_update(self):
+        """Write the ticked rows. No question first: the list is the confirmation. core.run re-reads the
+        Chromatic and refuses if it changed since the list was drawn (expect)."""
+        if self.busy or not self.consent or self.device is None:
+            return
+        p = self.current_plan()
+        if self.drawn != (core.RELEASE, p):   # changed since it was shown (newer firmware): show it again first
+            return self.draw_update()
+        if not p.writes:
+            return
+        port = self.one_port()
+        if port is None or not self.take_device('update'):
+            return
+        device, choice = self.device, self.choice
+        try:
+            folder, roots = self.new_backup_folder(), settings.known_roots()
+        except OSError as exc:
+            core.DEVICE_LOCK.release('update')
+            messagebox.showerror('Project Halcyon', str(exc)); return
+        if self.demo is not None:
+            work = lambda: demo_work(DEMO_SPEED, DEMO_FAIL, p.steps)
+        else:
+            work = lambda: core.run(port, folder, self.log, choice=choice, expect=device, roots=roots)
+        self.update_plan = p
+        self.run('update', work, folder, steps=p.steps, lock='update')
+
+    def begin_backup(self):
+        """More > Back up only: a full, verified MCU backup into the backups folder; nothing is written."""
+        if self.busy:
+            return
+        port = self.one_port()
+        if port is None or not self.take_device('backup'):
+            return
+        try:
+            folder = self.new_backup_folder()
+        except OSError as exc:
+            core.DEVICE_LOCK.release('backup')
+            messagebox.showerror('Project Halcyon', str(exc)); return
+        work = (lambda: demo_work(DEMO_SPEED, DEMO_FAIL, PLANS['backup'])) if self.demo is not None else \
+            (lambda: core.backup_only(port, folder, self.log))
+        self.run('backup', work, folder, lock='backup')
+
+    def begin_uninstall(self):
+        if self.busy or self.needs_consent():
+            return
+        port = self.one_port()
+        if port is None:
+            return
+        if not messagebox.askyesno('Project Halcyon', 'Uninstall Project Halcyon?\n\nThe installer backs up your MCU, '
+                                   'then puts back the ChroMagic FPGA and the firmware you had before your first '
+                                   'install. To return fully to stock afterwards, use ModRetro\'s official updater.'):
+            return
+        if not self.take_device('uninstall'):
+            return
+        try:
+            folder = self.new_backup_folder()
+        except OSError as exc:
+            core.DEVICE_LOCK.release('uninstall')
+            messagebox.showerror('Project Halcyon', str(exc)); return
+        work = (lambda: demo_work(DEMO_SPEED, DEMO_FAIL, PLANS['uninstall'])) if self.demo is not None else \
+            (lambda: core.uninstall(port, folder, self.log))
+        self.run('uninstall', work, folder, lock='uninstall')
+
+    def begin_restore(self):
+        """Recovery: put back the backup made before the first install. Works without
+        a USB serial port, because the FPGA (which provides it) is repaired first. This unit's newest backup
+        (by the MAC read with the list) is offered first, from every backups folder; else a file picker."""
+        if self.busy or self.needs_consent():
+            return
+        mac = self.device.mac if self.device is not None else None
+        chosen = None
+        if mac:
+            try:
+                chosen = core.restore_backup(mac, settings.known_roots())
+                if chosen is not None:
+                    _, app = core.check_restore_backup(chosen)
+                    made = core.earlier_label(Path(chosen).parent, year=True)
+            except (OSError, ValueError):
+                chosen = None   # damaged or not one Restore can use: let the user pick
+        if chosen is not None:
+            answer = messagebox.askyesnocancel('Project Halcyon', (
+                'Restore this Chromatic\'s backup from ' + made + ' (standard layout)?\n\n' + str(chosen) +
+                '\n\nThe installer writes the ChroMagic FPGA, then puts back your saved MCU flash (application ' + app +
+                ' and your settings). ' + RESTORE_KEEP_ON + '\n\nChoose No to pick another backup file.'))
+            if answer is None:
+                return
+            if not answer:
+                chosen = None
+        if chosen is None:
+            chosen = self.pick_restore_backup()
+            if chosen is None:
+                return
+        if not self.take_device('restore'):
+            return
+        folder = Path(chosen).parent.parent / ('Halcyon-restore-' + self.stamp())
+        work = (lambda: demo_work(DEMO_SPEED, DEMO_FAIL, PLANS['restore'])) if self.demo is not None else \
+            (lambda: core.restore(chosen, folder, self.log))
+        self.run('restore', work, folder, lock='restore')
+
+    def pick_restore_backup(self):
+        """The file picker for Restore, then its one confirm. Returns the chosen backup, or None."""
+        try:
+            where = {'initialdir': str(settings.backups_root())}
+        except OSError:
+            where = {}
+        chosen = ask_open_filename(
+            title='Choose mcu-backup.bin from your first install',
+            filetypes=[('MCU backup', '*.bin'), ('All files', '*')], **where)
+        if not chosen:
+            return None
+        try:
+            _, app = core.check_restore_backup(chosen)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror('Project Halcyon', str(exc)); return None
+        if not messagebox.askyesno('Project Halcyon', (
+                'Restore this backup?\n\nThe installer writes the ChroMagic FPGA, then puts back your saved MCU '
+                'flash (application ' + app + ' and your settings). ' + RESTORE_KEEP_ON)):
+            return None
+        return chosen
 
     # ---------- SD card library ----------
     def show_library(self):
+        """The Library tab: the SD card (with what is on it, once a card in a card reader was chosen), how to
+        reach it, and one ruled row per action. The actions are begin_library's, as before."""
         if self.busy:
             return
-        self.clear(); self.mode = 'library'
-        self.set_status('mid', 'SD card library')
+        self.clear(); self.mode = 'library'; self.set_tab('Library')
         self.route = getattr(self, 'route', 'folder')
         self.replace = getattr(self, 'replace', False)
-        self.screen_title('SD card library', self.show_home, subtitle='Add games, box art, cheats and gameplay clips. '
-                          'Everything goes in the right folder with the right name. Nothing on the card is deleted '
-                          'unless you use Remove games.')
-        self.eyebrow(self.screen, 'Step 1: How to reach your SD card')
-        routes = tk.Frame(self.screen, bg=T.bg); routes.pack(fill='x')
-        self.route_rows = {}
-        for column, (key, name, note) in enumerate(ROUTES):
-            routes.columnconfigure(column, weight=1, uniform='routes')
-            tile = OptionTile(self, routes, name, note, lambda k=key: self.pick_route(k),
-                              T.flag if key == 'usb' else None)
-            tile.grid(row=0, column=column, sticky='nsew', padx=(0 if column == 0 else 5, 0 if column == 2 else 5))
-            self.route_rows[key] = tile
+        counts = self.library_counts()
+        self.set_status('mid', 'SD card: %s' % self.card_root if counts else 'SD card library')
+        top = tk.Frame(self.screen, bg=T.bg); top.pack(fill='x', pady=(6, 0))
+        self.route_switch = Segmented(top, [(key, name) for key, name, _ in ROUTES], self.route, self.pick_route,
+                                      font=self.f_small)
+        self.route_switch.pack(side='right', anchor='n', pady=(6, 0))
+        words = tk.Frame(top, bg=T.bg); words.pack(side='left', fill='x', expand=True)
+        self.label(words, 'SD card', self.f_display, T.ink).pack(anchor='w')
+        if counts:
+            games, art, cheats, clips = counts
+            self.label(words, '%s · %d with box art · %d with cheats · %s' % (
+                library.plural(games, 'game'), art, cheats, library.plural(clips, 'clip')),
+                self.f_small, T.dim).pack(anchor='w', pady=(2, 0))
+        self.label(words, 'Nothing on the card is deleted unless you use Remove games.', self.f_small,
+                   T.dim).pack(anchor='w', pady=(2, 0))
+        self.route_note = self.label(self.screen, '', self.f_small, T.dim, wrap=820)
+        self.route_note.pack(anchor='w', pady=(8, 0))
+        self.wait_line = self.label(self.screen, '', self.f_small, T.flag, wrap=820)
+        self.wait_line.pack(anchor='w', pady=(2, 8))
         self.draw_routes()
-        self.eyebrow(self.screen, 'Step 2: What to do')
-        for key, title, text, buttons in [
-                ('games', 'Add games', 'Pick game files (.gb .gbc .gg .sms .sg .nes .lnx) or a folder of them. Zip files are '
-                 'fine. No need to sort them: each game is put in its system\'s folder for you.',
-                 [('Files', 'files'), ('Folder', 'folder')]),
-                ('covers', 'Get box art', 'Finds box art for every game on the card that has none yet. ' +
-                 library.ART_CREDIT, [('Start', None)]),
-                ('cheats', 'Get cheats', 'Adds Game Genie, GameShark and Action Replay cheats for every Game Boy, '
-                 'Game Boy Color, Game Gear and NES game on the card that has some. Then press Select on a game. '
-                 'New games get theirs when you add them.', [('Start', None)]),
-                ('previews', 'Add gameplay clips', 'Pick video clips, 10 seconds or longer, or a folder of them. '
-                 'Each clip needs the same name as its game, for example Tetris.mp4.',
-                 [('Files', 'files'), ('Folder', 'folder')]),
-                ('remove', 'Remove games', 'Pick games on the card to delete, with their box art and clips. Their '
-                 'saves and save states stay on the card.', [('Choose', None)])]:
-            _, row, words = self.action_card(self.screen, title, text, wrap=520)
-            if key == 'previews':
-                self.link(words, 'How do I get clips?', self.clips_help, T.accent, self.f_small,
-                          T.ink).pack(anchor='w', pady=(6, 0))
-            for label, pick in reversed(buttons):
-                self.button(row, label, (lambda k=key, p=pick: self.begin_library(k, p)),
-                            'primary' if key == 'covers' else 'secondary').pack(side='right', padx=(8, 0))
-        self.replace_box = CheckRow(self, self.screen, 'Replace box art, clips and cheats already there',
+        no_art = counts[0] - counts[1] if counts else 0
+        art_note = ('%s %s none. ' % (library.plural(no_art, 'game'), 'has' if no_art == 1 else 'have') if counts
+                    else 'For every game on the card that has none yet. ')
+        play = lambda key, pick=None: (lambda: self.begin_library(key, pick))
+        self.ruled_row(self.screen, 'Add games', 'Any mix of .gb .gbc .gg .sms .sg .nes .lnx files, or zips of them. '
+                       'Each goes in its system\'s folder.',
+                       [('Files', play('games', 'files'), 'secondary'), ('Folder', play('games', 'folder'), 'secondary')])
+        self.ruled_row(self.screen, 'Box art', art_note + library.ART_CREDIT,
+                       [('Get %d' % no_art if no_art else 'Get box art', play('covers'), 'secondary')])
+        self.ruled_row(self.screen, 'Cheats', 'Game Genie, GameShark and Action Replay, for Game Boy, Game Gear and '
+                       'NES games. Select on a game opens them. New games get theirs when you add them.',
+                       [('Get cheats', play('cheats'), 'secondary')])
+        clips = self.ruled_row(self.screen, 'Gameplay clips', '10 s or longer, named like the game.',
+                               [('Files', play('previews', 'files'), 'secondary'),
+                                ('Folder', play('previews', 'folder'), 'secondary')])
+        self.link(clips.note_line, 'How to get clips', self.clips_help, T.accent, self.f_small,
+                  T.ink).pack(side='left', padx=(6, 0))
+        self.ruled_row(self.screen, 'Remove games', 'Deletes them with their box art and clips. Saves and save '
+                       'states stay on the card.', [('Choose…', play('remove'), 'secondary')])
+        self.rule(self.screen)
+        self.replace_box = CheckRow(self, self.screen, 'Replace box art, clips and cheats that are already there',
                                     self.toggle_replace, font=self.f_body)
-        self.replace_box.pack(anchor='w', pady=(12, 4))
+        self.replace_box.pack(anchor='w', pady=(14, 4))
         self.draw_replace()
         self.fit_window()
+
+    def library_counts(self):
+        """card_counts for the card chosen in the card reader, read once per card and again after a Library
+        job (finished clears counts_cache). None on Wi-Fi and USB, which reach whatever card is in the Chromatic."""
+        root = getattr(self, 'card_root', None)
+        if root is None or self.route != 'folder':
+            return None
+        cached = getattr(self, 'counts_cache', None)
+        if cached is None or cached[0] != root:
+            cached = self.counts_cache = (root, self.card_counts(root))
+        return cached[1]
+
+    @staticmethod
+    def card_counts(root):
+        """(games, with box art, with cheats, clips) on the card in a card reader at root, or None if it can't
+        be read (taken out, say). Reads the folders only, never the files."""
+        try:
+            target = library.FolderTarget(root)
+            games = library.card_games(target)
+            have = {folder: library.existing(target, folder) for folder in (library.ART, cheat_packs.CHEATS,
+                                                                            library.VIDEO)}
+        except (OSError, ValueError):
+            return None
+
+        def count(folder, suffix):
+            return sum(library.mirror(path, folder, suffix).lower() in have[folder] for path, _, _ in games)
+        return (len(games), count(library.ART, '.cma'), count(cheat_packs.CHEATS, '.cmc'),
+                count(library.VIDEO, '.cmv'))
 
     def clips_help(self):
         if messagebox.askyesno('Getting gameplay clips', (
@@ -904,19 +1613,23 @@ class App:
                 'folder.\n'
                 '4. Open the first part to unzip it. Windows 11 can do this by itself. On a Mac, use a free app '
                 'such as The Unarchiver.\n'
-                '5. Come back here, press FOLDER next to ADD GAMEPLAY CLIPS, and pick the unzipped folder.\n\n'
+                '5. Come back here, press Folder next to Gameplay clips, and pick the unzipped folder.\n\n'
                 'The clips are already named like the games, so they match by themselves. Clips for games that '
                 'aren\'t on your card are skipped. Your own recordings work too: 10 seconds or longer, named '
                 'like the game.\n\nOpen emumovies.com now?')):
             webbrowser.open('https://emumovies.com')
 
     def pick_route(self, key):
+        """A job waiting for the device was for the old route (its Next: text too), so it goes; the tab is
+        drawn again, as the card reader's counts show only on that route."""
+        self.drop_device_job()
         self.route = key
-        self.draw_routes()
+        self.show_library()
 
     def draw_routes(self):
-        for key, tile in self.route_rows.items():
-            tile.set(key == self.route)
+        self.route_switch.set(self.route)
+        self.route_note.configure(text={key: note for key, _, note in ROUTES}[self.route],
+                                  fg=T.flag if self.route == 'usb' else T.dim)
 
     def toggle_replace(self):
         self.replace = not self.replace
@@ -975,7 +1688,48 @@ class App:
             finally:
                 target.close()
         self.library_result = ''
-        self.run(operation, work, folder)
+        if self.route == 'folder':   # a card reader: the Chromatic isn't used
+            self.run(operation, work, folder)
+        else:
+            self.device_job('library', lambda: self.run(operation, work, folder, lock='library'))
+
+    def device_job(self, owner, start):
+        """Start a Library or Cartridge job that uses the Chromatic once core.DEVICE_LOCK is free. While another
+        job holds it (usually the Update tab reading the Chromatic) say so, and try again every 500 ms; leaving
+        the tab drops the job. start() passes the lock on to run (lock=owner), which frees it when the job ends."""
+        self.device_wait = {'owner': owner, 'start': start, 'mode': self.mode, 'cart': getattr(self, 'cart', None)}
+        self.retry_device_job(self.device_wait)
+
+    def drop_device_job(self):
+        """Forget a job waiting for the device (the user changed what it was for)."""
+        if self.device_wait is not None:
+            self.device_wait = None
+            self.show_wait('')
+
+    def retry_device_job(self, wait):
+        if wait is not self.device_wait:
+            return   # started already, or replaced by a newer job
+        if self.busy or self.mode != wait['mode'] or getattr(self, 'cart', None) is not wait['cart']:
+            self.device_wait = None   # the user moved on (another tab, or another cart)
+            return
+        if core.DEVICE_LOCK.try_take(wait['owner']):
+            self.device_wait = None
+            self.show_wait('')
+            try:
+                wait['start']()
+            except BaseException:
+                core.DEVICE_LOCK.release(wait['owner'])
+                raise
+            return
+        held = core.DEVICE_LOCK.owner()
+        self.show_wait('Waiting for the Update tab to finish reading' if held == 'inspect' else
+                       DEVICE_BUSY.get(held, 'Another job is using your Chromatic') + '. Waiting until it finishes')
+        self.root.after(500, self.retry_device_job, wait)
+
+    def show_wait(self, text):
+        line = getattr(self, 'wait_line', None)
+        if line is not None and line.winfo_exists():
+            line.configure(text=text)
 
     def ask_games(self, games):
         """From the worker thread: show the game picker and wait for the user's choice ([] = cancel)."""
@@ -1100,6 +1854,7 @@ class App:
                                             '(there\'s no CHROMAGIC folder):\n\n' + str(root) + '\n\nChoose Yes only if '
                                             'this really is the card from your Chromatic.'):
                 return None, None
+            self.card_root = root   # the Library tab counts what is on it
             return (lambda: library.FolderTarget(root)), root
         if self.route == 'wifi':
             address = self.ask_text('Wi-Fi: step 1 of 2', 'On the Chromatic, open Settings, then Wi-Fi '
@@ -1196,117 +1951,18 @@ class App:
             y = max(0, (self.root.winfo_screenheight() - h) // 2)
             self.root.geometry('%dx%d+%d+%d' % (w, h, x, y))
 
-    def toggle_consent(self):
-        self.consent = not self.consent
-        self.draw_consent()
-
-    def draw_consent(self):
-        self.check.set(self.consent)
-
-    def refresh_device(self):
-        """Home screen only: show whether a Chromatic is connected. Listing ports doesn't touch the device."""
-        if self.mode != 'home':
-            return
-        try:
-            ports = core.device_ports()
-        except Exception:
-            ports = []
-        self.ports = ports
-        if len(ports) == 1:
-            role, text = 'up', 'Chromatic connected on ' + Path(ports[0]).name
-        elif len(ports) > 1:
-            role, text = 'flag', 'Unplug all but one Chromatic'
-        else:
-            role, text = 'flag', 'Plug in and switch on your Chromatic'
-        self.set_status(role, text)
-        for key in ('install', 'uninstall', 'gb_standard', 'gb_next'):
-            if key in self.tiles:
-                self.tiles[key].set_enabled(len(ports) == 1)
-        self.tiles['restore'].set_enabled(len(ports) <= 1)
-        if not getattr(self, 'refresh_pending', False):
-            self.refresh_pending = True
-            self.root.after(1500, self.refresh_again)
-
-    def refresh_again(self):
-        self.refresh_pending = False
-        self.refresh_device()
-
-    # ---------- starting an operation ----------
-    def begin(self, operation, gb_next=None):
-        """gb_next: None for the Install button; True or False for the Game Boy core card."""
-        if self.busy:
-            return
-        if not self.consent:
-            messagebox.showinfo('Before you start', 'Tick the box under the beta warning first: you understand the risk, backed '
-                                'up your SD card, and will keep the Chromatic on and plugged in.'); return
-        if operation == 'restore':
-            return self.begin_restore()
-        if len(self.ports) != 1:
-            messagebox.showinfo('Project Halcyon', 'Connect one Chromatic and switch it on first.'); return
-        parent = ask_directory(title='Choose where to keep your private device backup')
-        if not parent:
-            return
-        service = core.cloud_service(parent)
-        if service and not messagebox.askyesno('Project Halcyon', (
-                'This folder looks like it syncs to ' + service + '.\n\nThe backup holds your Chromatic\'s settings, '
-                'including any saved Wi-Fi password, and would be uploaded there. A folder that stays on this '
-                'computer (or a USB drive) is safer.\n\nUse this folder anyway?')):
-            return
-        if operation == 'install' and gb_next is not None:
-            core_name = 'the experimental Game Boy core' if gb_next else 'the standard Game Boy core'
-            question = ('Switch to ' + core_name + '?\n\nThe installer backs up your MCU first, then installs '
-                        + PRODUCT + ' with ' + core_name + '. If the rest is already up to date, only the Game Boy '
-                        'core is rewritten. Save states made on the other Game Boy core won\'t load on this one; '
-                        'in-game saves are kept. Keep the Chromatic on and plugged in. Your SD card isn\'t touched.')
-        elif operation == 'install':
-            question = ('Install ' + PRODUCT + '?\n\nThe installer backs up your MCU first, then writes the new '
-                        'firmware. It takes about 15 minutes. Some steps retry a few times; that\'s normal. Keep '
-                        'the Chromatic on and plugged in. Your SD card isn\'t touched.')
-        else:
-            question = ('Uninstall Project Halcyon?\n\nThe installer backs up your MCU, puts back the ChroMagic FPGA '
-                        'and switches back to the firmware you had before your first install. About 10 minutes. To '
-                        'return fully to stock afterwards, use ModRetro\'s official updater.')
-        if not messagebox.askyesno('Project Halcyon', question):
-            return
-        port = self.ports[0]
-        folder = Path(parent) / ('Halcyon-backup-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
-        if operation == 'install' and gb_next:
-            self.run(operation, lambda: core.install(port, folder, self.log, gb_next=True), folder)
-        else:
-            self.run(operation, lambda: getattr(core, operation)(port, folder, self.log), folder)
-
-    def begin_restore(self):
-        """Recovery: put back the backup made before the first install. Works without
-        a USB serial port, because the FPGA (which provides it) is repaired first."""
-        chosen = ask_open_filename(
-            title='Choose mcu-backup.bin from your first install',
-            filetypes=[('MCU backup', '*.bin'), ('All files', '*')])
-        if not chosen:
-            return
-        try:
-            _, app = core.check_restore_backup(chosen)
-        except (OSError, ValueError) as exc:
-            messagebox.showerror('Project Halcyon', str(exc)); return
-        if not messagebox.askyesno('Project Halcyon', (
-                'Restore this backup?\n\nUse this if install, update or uninstall can\'t finish, or the Chromatic '
-                'no longer starts. The installer writes the ChroMagic FPGA, then puts back your saved MCU flash '
-                '(application ' + app + ' and your settings). About 15 minutes. Keep the Chromatic on and plugged '
-                'in. Your SD card isn\'t touched.\n\nTo return fully to stock afterwards, use ModRetro\'s '
-                'official updater.')):
-            return
-        folder = Path(chosen).parent.parent / ('Halcyon-restore-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
-        self.run('restore', lambda: core.restore(chosen, folder, self.log), folder)
-
     # ---------- running ----------
-    def run(self, operation, work, folder):
+    def run(self, operation, work, folder, steps=None, lock=None):
+        """Run work on a worker thread behind the progress screen. steps: the plan's steps (else PLANS).
+        lock: the core.DEVICE_LOCK owner the caller took; released when the work ends, however it ends."""
         self.busy, self.operation, self.folder = True, operation, folder
-        self.plan = list(PLANS[operation]); self.current = None; self.done_steps = set()
+        self.tabs.set_enabled(False)
+        self.plan = list(steps or PLANS[operation]); self.current = None; self.done_steps = set()
         self.step_started = self.started = time.monotonic(); self.step_fraction = None; self.note = ''
         self.transfer_progress = None
         self.history = [APP_NAME + ' ' + APP_VERSION + ' (installer core ' + core.INSTALLER_VERSION + ', MCU image ' +
                         core.RELEASE + ') on ' + sys.platform,
                         'Started ' + datetime.datetime.now().isoformat(timespec='seconds')]
-        self.show_running()
 
         def worker():
             error = None
@@ -1340,12 +1996,24 @@ class App:
             finally:
                 if operation not in LIBRARY + CART_OPS:
                     self.save_log(folder)
+                if lock:
+                    core.DEVICE_LOCK.release(lock)
                 self.events.put(('finished', error))
-        threading.Thread(target=worker, daemon=True).start()
+        try:
+            self.show_running()
+            threading.Thread(target=worker, daemon=True).start()
+        except BaseException:   # it never started: free the window and the device
+            self.busy = False
+            self.tabs.set_enabled(True)
+            if lock:
+                core.DEVICE_LOCK.release(lock)
+            raise
 
     def show_running(self, again=False):
         """The progress screen. again: drawn again after a light or dark switch, so keep the details open
         if they were."""
+        if self.operation == 'update':
+            return self.show_update_running(again)
         self.clear(); self.mode = 'running'
         status = 'Working, keep it plugged in'
         if self.operation in LIBRARY:
@@ -1375,6 +2043,79 @@ class App:
                         if getattr(self, 'cart_route', 'usb') == 'wifi' else
                         'Keep the Chromatic switched on and the USB cable plugged in until this finishes.')
         self.notice(right, reminder, wrap=500).master.pack_configure(pady=(18, 0))
+        self.build_details(again)
+        self.draw_steps(); self.draw_progress()
+        self.fit_window()
+
+    def show_update_running(self, again=False):
+        """Update's progress: the pick list's rows become the progress (backup first, Restart and check
+        last); rows that weren't ticked say so. Tabs stay greyed until it finishes."""
+        self.clear(); self.mode = 'running'; self.set_tab('Update')
+        self.set_status('flag', 'Working, keep it plugged in')
+        p = self.update_plan
+        self.run_title = self.label(self.screen, 'Installing' if p.table else TITLES['update'], self.f_display, T.ink)
+        self.run_title.pack(anchor='w', pady=(6, 0))
+        self.run_subtitle = self.label(self.screen, '', self.f_small, T.dim)
+        self.run_subtitle.pack(anchor='w', pady=(2, 12))
+        body = tk.Frame(self.screen, bg=T.bg); body.pack(fill='x')
+        self.row_widgets = {}
+        for row in self.running_rows():
+            self.rule(body)
+            widget = TickRow(self, body, row, lambda key: None)
+            widget.configure(cursor='arrow')
+            widget.pack(fill='x')
+            self.row_widgets[row.key] = widget
+        self.rule(body)
+        self.note_label = self.label(self.screen, '', self.f_body, T.flag, wrap=800)
+        self.note_label.pack(anchor='w', pady=(10, 0))
+        self.build_details(again)
+        self.draw_steps(); self.draw_progress()
+        self.fit_window()
+
+    def running_rows(self):
+        """The rows in the order they are written: backup, the ticked rows by their first step, the
+        unticked ones, then Restart and check."""
+        p = self.update_plan
+        first = {}
+        for i, step in enumerate(self.plan):   # the temporary core is Game Boy's: its row comes first
+            first.setdefault(STEP_ROW.get(step), i)
+        items = [r for r in p.rows if r.key != 'backup']
+        ticked = sorted((r for r in items if r.key in first), key=lambda r: first[r.key])
+        return [p.row('backup'), *ticked, *(r for r in items if r.key not in first), CONFIRM_ROW]
+
+    def row_state(self, key, finished=False, error=None):
+        """A running or finished row: (status, ticked, progress fraction or None)."""
+        steps = [s for s in self.plan if STEP_ROW.get(s) == key]
+        if not steps:
+            return ('skipped' if finished else 'skip'), False, None
+        done = set(self.plan) if finished and error is None else self.done_steps
+        if all(s in done for s in steps):
+            return ('done' if key in ('backup', 'confirm') else 'written, verified'), True, None
+        if finished:
+            return 'not written', False, None
+        if self.current in steps:
+            fraction = (sum(s in done for s in steps) + self.step_progress()) / len(steps)
+            return '%d%%' % int(fraction * 100), False, fraction
+        return '', False, None
+
+    def step_progress(self):
+        """How far the current step is: measured if known, else estimated from its usual duration."""
+        if self.step_fraction is not None:
+            return min(self.step_fraction, 1)
+        w = STEPS.get(self.current, ('', '', 1))[2]
+        return min(1 - math.exp(-(time.monotonic() - self.step_started) / (w * 60)), 0.97)
+
+    def draw_update_rows(self):
+        for key, widget in self.row_widgets.items():
+            status, ticked, fraction = self.row_state(key)
+            widget.set_row(replace(widget.row, status=status, ticked=ticked, locked=False, reason='', warning=''))
+            if fraction is not None:
+                widget.set_progress(fraction, status)
+            elif widget.progress is not None:
+                widget.set_progress(None)
+
+    def build_details(self, again):
+        """Show details: the tool output, kept open across a light or dark switch if it was."""
         self.details_toggle = self.link(self.screen, '▸  Show details', self.toggle_details, T.mid, self.f_small)
         self.details_toggle.pack(anchor='w', pady=(18, 6))
         self.output_card = Card(self.screen, pad=(16, 12))
@@ -1387,8 +2128,6 @@ class App:
         self.details_shown = False
         if shown:
             self.toggle_details()
-        self.draw_steps(); self.draw_progress()
-        self.fit_window()
 
     def toggle_details(self):
         self.details_shown = not self.details_shown
@@ -1402,7 +2141,7 @@ class App:
 
     def step_name(self, key):
         name = STEPS[key][0]
-        if key == 'fpga_chromagic' and self.operation != 'install':
+        if key == 'fpga_chromagic' and self.operation not in ('install', 'update'):
             name = 'ChroMagic core'
         if key == 'table' and self.operation == 'uninstall':
             name = 'Switch back'
@@ -1410,6 +2149,8 @@ class App:
 
     def draw_steps(self):
         """The step list as a timeline: done steps are ticked, the current one pulses, the rest wait."""
+        if self.operation == 'update':
+            return self.draw_update_rows()
         if [k for k in self.step_widgets] != self.plan:   # the plan changed: build the rows again
             for child in self.step_rows.winfo_children():
                 child.destroy()
@@ -1477,6 +2218,11 @@ class App:
     def draw_progress(self):
         if self.mode != 'running':
             return
+        if self.operation == 'update':
+            _, left = self.progress()
+            self.run_subtitle.configure(text='About %d min left' % max(1, math.ceil(left)))
+            self.note_label.configure(text=self.note)
+            return
         is_cart = self.operation in CART_OPS
         fraction, left = (self.step_fraction, None) if is_cart else self.progress()
         self.draw_bar(fraction)
@@ -1498,7 +2244,7 @@ class App:
         if key in STEPS:
             name, text, _ = STEPS[key]
             name = self.step_name(key)
-            if key == 'fpga_chromagic' and self.operation != 'install':
+            if key == 'fpga_chromagic' and self.operation not in ('install', 'update'):
                 text = 'Writing the ChroMagic FPGA core.'
             if key == 'table' and self.operation == 'uninstall':
                 text = 'Switching the MCU back to the firmware you had before.'
@@ -1542,44 +2288,43 @@ class App:
 
     # ---------- cartridge ----------
     def show_cartridge(self):
+        """The Cartridge tab: how to reach the Chromatic and Read cart, or the editor once a cart was read."""
         if self.busy:
             return
-        self.clear(); self.mode = 'cartridge'
+        self.clear(); self.mode = 'cartridge'; self.set_tab('Cartridge')
         self.set_status('mid', 'Cartridge')
         state = getattr(self, 'cart', None)
-        # From the editor, BACK goes to the Cartridge start screen (connection, restore); from there, home.
-        self.screen_title('Cartridge', self.cart_forget if state else self.show_home,
-                          extra=[('Backup history', self.show_cart_backup_history)],
-                          subtitle=None if state else
-                          'Put Game Gear, Master System, NES, Lynx and Game Boy games on a rewritable Game Boy cart: '
-                          'a ModRetro cart or most flash carts. A Chromatic with Project Halcyon lists them under '
-                          'Games > Cartridge and plays them, even without an SD card. First the whole cart is copied '
-                          'to this computer as a backup.')
         if state:
             return self.cart_editor(state)
         self.cart_route = getattr(self, 'cart_route', 'wifi')
         self.cart_route_picked = getattr(self, 'cart_route_picked', False)
-        self.eyebrow(self.screen, 'How to reach the Chromatic')
-        routes = tk.Frame(self.screen, bg=T.bg); routes.pack(fill='x')
-        self.cart_route_rows = {}
-        for column, (key, name, note) in enumerate(CART_ROUTES):
-            routes.columnconfigure(column, weight=1, uniform='routes')
-            tile = OptionTile(self, routes, name, note, lambda k=key: self.pick_cart_route(k), wrap=360)
-            tile.grid(row=0, column=column, sticky='nsew', padx=(0 if column == 0 else 5, 0 if column == 1 else 5))
-            self.cart_route_rows[key] = tile
-        self.eyebrow(self.screen, 'Before you start, on the Chromatic')
-        self.cart_steps = self.label(self.screen, '', self.f_body, T.mid, wrap=820)
+        top = tk.Frame(self.screen, bg=T.bg); top.pack(fill='x', pady=(6, 0))
+        self.cart_route_switch = Segmented(top, [(key, name) for key, name, _ in CART_ROUTES], self.cart_route,
+                                           self.pick_cart_route, font=self.f_small)
+        self.cart_route_switch.pack(side='right', anchor='n', pady=(6, 0))
+        words = tk.Frame(top, bg=T.bg); words.pack(side='left', fill='x', expand=True)
+        self.label(words, 'Cartridge', self.f_display, T.ink).pack(anchor='w')
+        self.label(words, 'Put Game Gear, Master System, NES, Lynx and Game Boy games on a rewritable Game Boy cart: '
+                   'a ModRetro cart or most flash carts. A Chromatic with Project Halcyon lists them under Games > '
+                   'Cartridge and plays them, even without an SD card. First the whole cart is copied to this '
+                   'computer as a backup.', self.f_small, T.dim, wrap=560).pack(anchor='w', pady=(2, 0))
+        self.cart_route_note = self.label(self.screen, '', self.f_small, T.dim, wrap=820)
+        self.cart_route_note.pack(anchor='w', pady=(10, 0))
+        self.label(self.screen, 'Before you start, on the Chromatic', self.f_small_strong, T.ink).pack(anchor='w',
+                                                                                                    pady=(12, 2))
+        self.cart_steps = self.label(self.screen, '', self.f_small, T.mid, wrap=820)
         self.cart_steps.pack(anchor='w')
+        self.wait_line = self.label(self.screen, '', self.f_small, T.flag, wrap=820)
+        self.wait_line.pack(anchor='w', pady=(6, 8))
         self.cart_route_poll = object()
         self.cart_route_auto(self.cart_route_poll)
-        self.eyebrow(self.screen, 'Start')
-        for title, text, button, command, kind in [
-                ('Read cart', 'Back up the ROM and any save memory, then open the cartridge editor.',
-                 'Read cart', self.begin_cart_read, 'primary'),
-                ('Restore a cart backup', 'Write a backup made here back onto the cart, exactly as it was.',
-                 'Choose…', self.begin_cart_restore, 'secondary')]:
-            _, buttons, _ = self.action_card(self.screen, title, text)
-            self.button(buttons, button, command, kind).pack(side='right')
+        self.ruled_row(self.screen, 'Read cart', 'Back up the ROM and any save memory, then open the cartridge editor.',
+                       [('Read cart', self.begin_cart_read, 'primary')])
+        self.ruled_row(self.screen, 'Restore a cart backup', 'Write a backup made here back onto the cart, exactly '
+                       'as it was.', [('Choose…', self.begin_cart_restore, 'secondary')])
+        self.rule(self.screen)
+        links = tk.Frame(self.screen, bg=T.bg); links.pack(fill='x', pady=(12, 0))
+        self.link(links, 'Backup history', self.show_cart_backup_history, T.accent, self.f_small, T.ink).pack(side='left')
         self.fit_window()
 
     def pick_cart_route(self, key):
@@ -1601,8 +2346,8 @@ class App:
         self.root.after(1500, self.cart_route_auto, poll)
 
     def draw_cart_routes(self):
-        for key, tile in self.cart_route_rows.items():
-            tile.set(key == self.cart_route)
+        self.cart_route_switch.set(self.cart_route)
+        self.cart_route_note.configure(text={key: note for key, _, note in CART_ROUTES}[self.cart_route])
         last = ('3. Open Settings > Wi-Fi & USB > Wi-Fi (USB transfers off) and turn it on. It shows an address and a code (0.3.0 and '
                 'earlier: press A for the code). You\'ll type both here.' if self.cart_route == 'wifi' else
                 '3. Press Menu and open Settings > Wi-Fi & USB: turn Wi-Fi off and USB transfers on. Plug it into this '
@@ -1756,7 +2501,7 @@ class App:
                                 'games': list(info.games), 'mode': self.cart_mode_of(info), 'own_art': info.own_art}
         self.cart_loaded = None
         self.cart_result = ''
-        self.run('cart_read', work, None)
+        self.device_job('cartridge', lambda: self.run('cart_read', work, None, lock='cartridge'))
 
     @staticmethod
     def cart_done(cart, finish, failed=False):
@@ -1812,88 +2557,107 @@ class App:
         self.show_cartridge()
         self.set_status('up', 'Backup saved')
 
-    # The editor: the cart's games, how full it gets, and WRITE.
+    # The editor: the cart's games, how full it gets, and Write to cart.
     def cart_editor(self, state):
         info = state['info']
-        size = '%g MB' % (info.capacity / 1048576)
-        what = info.own_title or ('Chromatic cart' if info.dedicated else 'no game of its own')
-        head = tk.Frame(self.screen, bg=T.bg); head.pack(fill='x', pady=(2, 0))
-        self.label(head, '%s cart, %s' % (size, what), self.f_body_big, T.mid).pack(side='left')
-        self.link(head, 'Open backup folder', lambda: self.open_folder(str(state['backup'].parent)), T.accent,
-                  self.f_small, T.ink).pack(side='right')
-        row = tk.Frame(self.screen, bg=T.bg); row.pack(fill='x', side='bottom', pady=(14, 0))
-        self.cart_write_button = self.button(row, 'Write to cart', self.begin_cart_write, 'primary')
-        self.cart_write_button.pack(side='right')
-        self.button(row, 'Read again', self.begin_cart_read).pack(side='right', padx=(0, 10))
-        self.button(row, 'Restore backup…', self.begin_cart_restore).pack(side='right', padx=(0, 10))
-        self.eyebrow(self.screen, 'What kind of cart', pady=(14, 8))
-        self.cart_modes = {}
         own = info.own_title
-        options = ([('keep', 'Keep it', 'Keep %s first: it still plays on any Game Boy.' % own)] if own else []) + [
+        what = own or ('Chromatic cart' if info.dedicated else 'no game of its own')
+        top = tk.Frame(self.screen, bg=T.bg); top.pack(fill='x', pady=(6, 0))
+        options = ([('keep', 'Keep it', 'Keep %s first: it still plays on any Game Boy. Added games are for the '
+                     'Chromatic.' % own)] if own else []) + [
             ('replace', 'Own game', 'Put a Game Boy game of your choice first%s, so any Game Boy plays it. More '
              'games can still go on for the Chromatic.' % (' instead of %s' % own if own else '')),
             ('magic', 'Chromatic cart', 'Only games for the Chromatic, behind a title card. With one game, it '
              'starts straight away.')]
-        self.cart_mode_row = modes = tk.Frame(self.screen, bg=T.bg); modes.pack(fill='x')
-        for column, (key, name, text) in enumerate(options):
-            modes.columnconfigure(column, weight=1, uniform='modes')
-            tile = OptionTile(self, modes, name, text, lambda k=key: self.cart_set_mode(k),
-                              wrap=230 if len(options) == 3 else 360)
-            tile.grid(row=0, column=column, sticky='nsew',
-                      padx=(0 if column == 0 else 5, 0 if column == len(options) - 1 else 5))
-            self.cart_modes[key] = tile
-        self.cart_own_row = Card(self.screen, pad=(20, 14))
-        pick = tk.Frame(self.cart_own_row.body, bg=T.surface); pick.pack(fill='x')
+        self.cart_mode_notes = {key: note for key, _, note in options}
+        self.cart_mode_switch = Segmented(top, [(key, name) for key, name, _ in options], state['mode'],
+                                          self.cart_set_mode, font=self.f_small)
+        self.cart_mode_switch.pack(side='right', anchor='n', pady=(6, 0))
+        words = tk.Frame(top, bg=T.bg); words.pack(side='left', fill='x', expand=True)
+        self.label(words, '%g MB cart' % (info.capacity / 1048576), self.f_display, T.ink).pack(anchor='w')
+        line = tk.Frame(words, bg=T.bg); line.pack(anchor='w', pady=(2, 0))
+        self.label(line, '%s · backed up' % what, self.f_small, T.dim).pack(side='left')
+        self.link(line, 'Open backup folder', lambda: self.open_folder(str(state['backup'].parent)), T.accent,
+                  self.f_small, T.ink).pack(side='left', padx=(10, 0))
+        self.cart_mode_row = self.cart_mode_note = self.label(self.screen, '', self.f_small, T.mid, wrap=820)
+        self.cart_mode_note.pack(anchor='w', pady=(8, 0))
+        # Own game: which one goes first, and whether its save chip is wiped (shown by draw_cart).
+        self.cart_own_row = tk.Frame(self.screen, bg=T.bg)
+        pick = tk.Frame(self.cart_own_row, bg=T.bg); pick.pack(fill='x')
         self.button(pick, 'Choose game…', self.cart_pick_own).pack(side='left')
         self.cart_own_label = self.label(pick, '', self.f_body, T.ink, wrap=560)
         self.cart_own_label.pack(side='left', padx=(12, 0))
-        self.cart_save_box = CheckRow(self, self.cart_own_row.body, '', self.cart_toggle_clear, wrap=700, font=self.f_body)
+        self.cart_save_box = CheckRow(self, self.cart_own_row, '', self.cart_toggle_clear, wrap=700, font=self.f_small)
         self.cart_save_box.pack(fill='x', pady=(10, 0))
         self.cart_clear_note = self.cart_save_box.text
-        self.cart_games_title = self.eyebrow(self.screen, 'Games on the cart', pady=(16, 8)).winfo_children()[0]
-        card, self.cart_list = self.list_card(self.screen, selectmode='extended', font=self.f_mono, height=5)
-        card.pack(fill='x')
-        self.cart_empty = self.label(card.body, 'No games on the cart yet. Use Add games… to put some on.',
-                                     self.f_body, T.mid, bg=T.surface)
+        self.wait_line = self.label(self.screen, '', self.f_small, T.flag, wrap=820)
+        self.wait_line.pack(anchor='w', pady=(4, 0))
+        self.cart_games_title = self.label(self.screen, 'Games on the cart', self.f_small, T.dim)
+        self.cart_games_title.pack(anchor='w', pady=(10, 4))
+        self.rule(self.screen)
+        games = tk.Frame(self.screen, bg=T.bg); games.pack(fill='x', pady=(6, 6))
+        self.cart_list = tk.Listbox(games, activestyle='none', relief='flat', highlightthickness=0, borderwidth=0,
+                                    bg=T.bg, fg=T.ink, selectbackground=T.accent, selectforeground=T.on_accent,
+                                    exportselection=False, selectmode='extended', font=self.f_mono, height=5)
+        bar = ScrollBar(games, self.cart_list.yview); self.cart_list.configure(yscrollcommand=bar.set)
+        bar.pack(side='right', fill='y', padx=(8, 0))
+        self.cart_list.pack(side='left', fill='both', expand=True)
+        self.cart_empty = self.label(games, 'No games on the cart yet. Use Add games to put some on.', self.f_body,
+                                     T.mid)
+        self.rule(self.screen)
         buttons = tk.Frame(self.screen, bg=T.bg); buttons.pack(fill='x', pady=(10, 0))
-        for text, command in [('Add games…', self.cart_add_games), ('Replace ROM…', self.cart_replace_rom),
+        for text, command in [('Add games', self.cart_add_games), ('Replace ROM', self.cart_replace_rom),
                               ('Remove', self.cart_remove)]:
             self.button(buttons, text, command).pack(side='left', padx=(0, 8))
-        tk.Frame(buttons, bg=T.rule, width=1, height=24).pack(side='left', padx=(4, 12))
-        self.label(buttons, 'Box art', self.f_small, T.dim).pack(side='left', padx=(0, 8))
-        for text, command in [('Find art', self.cart_find_art), ('Pick art…', self.cart_pick_art),
-                              ('No art', self.cart_clear_art)]:
-            self.button(buttons, text, command).pack(side='left', padx=(0, 8))
-        self.cart_note = self.label(self.screen, '', self.f_body, T.mid, wrap=820)
+        for text, command in [('None', self.cart_clear_art), ('Pick', self.cart_pick_art), ('Find', self.cart_find_art)]:
+            self.button(buttons, text, command).pack(side='right', padx=(8, 0))
+        self.label(buttons, 'Box art', self.f_small, T.dim).pack(side='right')
+        self.cart_note = self.label(self.screen, '', self.f_small, T.mid, wrap=820)
         self.cart_note.pack(anchor='w', pady=(8, 0))
-        self.eyebrow(self.screen, 'Cart space', pady=(16, 8))
+        self.cart_bar_text = self.label(self.screen, '', self.f_small, T.mid)
+        self.cart_bar_text.pack(anchor='w', pady=(14, 4))
         self.cart_bar = tk.Canvas(self.screen, height=20, bg=T.bg, highlightthickness=0); self.cart_bar.pack(fill='x')
-        legend = tk.Frame(self.screen, bg=T.bg); legend.pack(fill='x', pady=(6, 0))
-        self.cart_bar_text = self.label(legend, '', self.f_small, T.mid); self.cart_bar_text.pack(side='left')
+        legend = tk.Frame(self.screen, bg=T.bg); legend.pack(fill='x', pady=(4, 0))
         self.cart_legend = []
-        for text, role in [('Box art', 'ink'), ('Games', 'accent'), (info.own_title or 'Cart program', 'dim')]:
+        for text, role in [('Box art', 'ink'), ('Games', 'accent'), (own or 'Cart program', 'dim')]:
             name = self.label(legend, text, self.f_small, T.mid); name.pack(side='right', padx=(0, 14))
             swatch = tk.Canvas(legend, width=12, height=12, bg=T.bg, highlightthickness=0)
             rounded(swatch, 0, 0, 12, 12, 3, T[role]); swatch.pack(side='right', padx=(0, 6))
             self.cart_legend.append(name)
-        self.eyebrow(self.screen, 'Saves and states without an SD card', pady=(16, 8))
+        self.label(self.screen, 'Saves and states without an SD card', self.f_small, T.mid).pack(anchor='w', pady=(10, 4))
         self.store_bar = tk.Canvas(self.screen, height=20, bg=T.bg, highlightthickness=0); self.store_bar.pack(fill='x')
         self.store_bar_text = self.label(self.screen, '', self.f_small, T.mid, wrap=820)
-        self.store_bar_text.pack(anchor='w', pady=(6, 0))
+        self.store_bar_text.pack(anchor='w', pady=(4, 0))
+        bottom = tk.Frame(self.screen, bg=T.bg); bottom.pack(fill='x', pady=(16, 0))
+        self.cart_write_button = self.button(bottom, 'Write to cart', self.begin_cart_write, 'primary')
+        self.cart_write_button.pack(side='right')
+        for i, (text, command) in enumerate([('Backup history', self.show_cart_backup_history),
+                                             ('Restore a cart backup', self.begin_cart_restore),
+                                             ('Read again', self.begin_cart_read), ('Close cart', self.cart_forget)]):
+            if i:
+                self.label(bottom, '·', self.f_small, T.dim).pack(side='left', padx=6)
+            self.link(bottom, text, command, T.accent, self.f_small, T.ink).pack(side='left')
         for canvas in (self.cart_bar, self.store_bar):
             canvas.bind('<Configure>', lambda e: self.draw_cart())
         self.screen.after(50, self.draw_cart)
         self.fit_window()
 
     def cart_forget(self):
+        self.drop_device_job()
         self.cart = None
         self.show_cartridge()
+
+    def cart_changed(self):
+        """After an edit in the cart editor: a job waiting for the device was for the cart as it was, so it is
+        dropped (the user presses Write again), then the editor is drawn."""
+        self.drop_device_job()
+        self.draw_cart()
 
     def cart_set_mode(self, mode):
         self.cart['mode'] = mode
         if mode == 'replace' and not self.cart.get('own_rom'):
             self.cart_pick_own()
-        self.draw_cart()
+        self.cart_changed()
         self.cart_drop_first_copies()
 
     def cart_pick_own(self):
@@ -1915,7 +2679,7 @@ class App:
         self.cart['own_art'] = None   # the old game's box art doesn't fit the new one
         self.cart['mode'] = 'replace'
         self.cart.setdefault('clear_save', True)
-        self.draw_cart()
+        self.cart_changed()
         self.cart_drop_first_copies()
 
     def cart_first(self):
@@ -1936,14 +2700,14 @@ class App:
         copies = [g for g in self.cart['games'] if self.cart_is_first(g.data)]
         if copies:
             self.cart['games'] = [g for g in self.cart['games'] if g not in copies]
-            self.draw_cart()
+            self.cart_changed()
             messagebox.showinfo('Already the cart\'s own game', '%s is the game that goes first on the cart, so it '
                                 'was taken out of the added games (it would be on the cart twice).' %
                                 ', '.join(g.name for g in copies))
 
     def cart_toggle_clear(self):
         self.cart['clear_save'] = not self.cart.get('clear_save', True)
-        self.draw_cart()
+        self.cart_changed()
 
     def cart_save_size(self):
         return len(self.cart.get('save') or b'') or 32768
@@ -2003,8 +2767,8 @@ class App:
         info = state['info']
         mode = state['mode']
         dedicated = mode == 'magic'
-        for key, tile in getattr(self, 'cart_modes', {}).items():
-            tile.set(key == mode)
+        self.cart_mode_switch.set(mode)
+        self.cart_mode_note.configure(text=self.cart_mode_notes.get(mode, ''))
         own = state.get('own_rom')
         if mode == 'replace':
             self.cart_own_row.pack(fill='x', pady=(10, 0), after=self.cart_mode_row)
@@ -2020,8 +2784,8 @@ class App:
                       (new, old)))
         else:
             self.cart_own_row.pack_forget()
-        self.cart_games_title.configure(text='MORE GAMES (FOR THE CHROMATIC)' if mode == 'replace' else
-                                        'GAMES ON THE CART' if mode == 'magic' else 'ADDED GAMES (FOR THE CHROMATIC)')
+        self.cart_games_title.configure(text='More games (for the Chromatic)' if mode == 'replace' else
+                                        'Games on the cart' if mode == 'magic' else 'Added games (for the Chromatic)')
         self.cart_list.delete(0, 'end')
         # The game that goes first stays on the cart: show it as a fixed first row.
         first = ((own['title'], len(own['image'])) if mode == 'replace' and own else
@@ -2049,7 +2813,7 @@ class App:
         self.draw_segments(self.cart_bar, parts[:-1], info.capacity, colours)
         free = info.capacity - used
         self.cart_bar_text.configure(
-            text='%d%% full, %.2f MB of %g MB used, %s' % (round(100 * used / info.capacity), used / 1048576,
+            text='Space · %d%% full, %.2f MB of %g MB used, %s' % (round(100 * used / info.capacity), used / 1048576,
                                                              info.capacity / 1048576,
                                                              '%d KB free' % (free // 1024) if free >= 0 else
                                                              '%d KB too much' % (-free // 1024)),
@@ -2077,6 +2841,7 @@ class App:
         if warn and target is not None:
             note = ' '.join(own['notes']) + ' ' + note
         self.cart_note.configure(text=note, fg=T.down if target is None else (T.flag if warn else T.mid))
+        self.cart_write_button.set_text('Write to cart · %d KB' % (moved // 1024) if changed else 'Write to cart')
         self.cart_write_button.set_enabled(changed)
 
     def cart_selected(self):
@@ -2106,7 +2871,7 @@ class App:
                     continue
                 self.cart['games'].append(cartridge.Game(name, data))
                 have.add(name.lower()); added += 1
-        self.draw_cart()
+        self.cart_changed()
         if refused:
             messagebox.showinfo('Not added', 'The Chromatic can\'t run these NES games:\n\n' + '\n'.join(refused[:10]))
         if skipped:
@@ -2163,7 +2928,7 @@ class App:
                 keep = True
             if keep is not None:
                 state.update(own_rom=draft['own_rom'], mode='replace', clear_save=not keep)
-                self.draw_cart()
+                self.cart_changed()
             return
         self.cart_back_up_replacement(game, replacement)
 
@@ -2207,7 +2972,7 @@ class App:
             library.emit('step', key='cart_editor')
 
         self.cart_result = ''
-        self.run('cart_save_snapshot', work, None)
+        self.device_job('cartridge', lambda: self.run('cart_save_snapshot', work, None, lock='cartridge'))
 
     def cart_save_target(self, port):
         route, detail = port
@@ -2252,7 +3017,7 @@ class App:
             resets[game.name] = (clear_files, backup)
         else:
             resets.pop(game.name, None)
-        self.draw_cart()
+        self.cart_changed()
         self.cart_list.selection_set(i + self.cart_list_offset)
         self.cart_list.see(i + self.cart_list_offset)
 
@@ -2279,7 +3044,7 @@ class App:
         resets = self.cart.get('game_save_resets', {})
         for game in chosen:
             resets.pop(game.name, None)
-        self.draw_cart()
+        self.cart_changed()
 
     def cart_pick_art(self):
         chosen = self.cart_selected()
@@ -2300,14 +3065,14 @@ class App:
         except Exception as exc:
             messagebox.showinfo('That image didn\'t work', 'It couldn\'t be read as an image: %s' % exc)
             return
-        self.draw_cart()
+        self.cart_changed()
 
     def cart_clear_art(self):
         if self.cart_own_selected():
             self.cart['own_art'] = None
         for g in self.cart_selected():
             g.art = None
-        self.draw_cart()
+        self.cart_changed()
 
     def cart_find_art(self):
         chosen = self.cart_selected()
@@ -2336,7 +3101,7 @@ class App:
                         self.cart['own_art'] = found[g.name]
                     else:
                         g.art = found[g.name]
-            self.draw_cart()
+            self.cart_changed()
             missing = [g.name for g in todo if g.name not in found]
             if '_error' in found:
                 messagebox.showinfo('Box art', 'Couldn\'t reach the box art catalogue: %s' % found['_error'])
@@ -2546,11 +3311,18 @@ class App:
                     raise ValueError('ROM verified on the cartridge. SD save cleanup stopped. %s' % exc) from exc
                 self.cart_result += ' The selected SD saves were backed up and cleared.'
         self.cart_result = ''
-        self.run(operation, work, None)
+        self.device_job('cartridge', lambda: self.run(operation, work, None, lock='cartridge'))
 
     # ---------- finished ----------
     def finished(self, error):
         self.busy = False
+        self.tabs.set_enabled(True)
+        if self.operation in ('update', 'backup', 'uninstall', 'restore'):
+            # The Chromatic may have changed: the Update tab reads it again rather than show the old rows.
+            self.device = self.read_port = self.read_error = None
+            self.choice, self.reading = plan.Choice(), False
+        if self.operation in LIBRARY:
+            self.counts_cache = None   # count the card again
         if self.operation in CART_OPS:
             return self.cart_finished(error)
         stage = None
@@ -2579,7 +3351,11 @@ class App:
             self.set_status(role, 'All done' if error is None else 'Stopped')
         elif error is None and not unconfirmed:
             word, role = 'Done', 'up'
-            lines = {'install': PRODUCT + ' is installed. Turn your Chromatic off and on once.',
+            installed = 'Project Halcyon ' + core.RELEASE.removeprefix('halcyon-') + ' is installed. Turn your Chromatic off and on once.'
+            lines = {'install': installed,
+                     'update': installed if self.update_plan.table else
+                     'Your Chromatic is updated. Turn it off and on once.',
+                     'backup': 'Your Chromatic is backed up. Nothing on it was changed.',
                      'uninstall': 'Project Halcyon is uninstalled. Turn your Chromatic off and on. To go all the way '
                                   'back to stock, use ModRetro\'s updater next.',
                      'restore': 'Your backup is back on the Chromatic. Turn it off and on. To go all the way back to '
@@ -2594,13 +3370,14 @@ class App:
             word, role = 'Almost done', 'flag'
             lines = ('Everything was written and verified. One last step: turn the Chromatic off and on, '
                      'wait for its menu, then press Check again.')
-            extra = ('If it doesn\'t start, open the installer again and use Restore backup. Backup: ' + folder)
+            extra = ('If it doesn\'t start, open the installer again and use ' + RESTORE_MENU + '. Backup: ' + folder)
             self.set_status('flag', 'Check your Chromatic')
         else:
             word, role = 'Stopped', 'down'
             lines = 'It stopped before finishing: ' + error
+            again = 'press Update again' if self.operation in ('update', 'install') else 'try again'
             extra = ('Your Chromatic can be recovered. Unplug the USB cable, wait 5 seconds, plug it back in with '
-                     'the Chromatic on, then try again. If it keeps stopping, use Restore backup and read '
+                     'the Chromatic on, then ' + again + '. If it keeps stopping, use ' + RESTORE_MENU + ' and read '
                      '"Installation & recovery". Your backup: ' + folder)
             self.set_status('down', 'Stopped')
         buttons = []
@@ -2614,8 +3391,15 @@ class App:
         if self.operation in LIBRARY:
             buttons.append(('Back to library', self.show_library, 'primary'))
         else:
-            buttons.append(('Start over', self.show_home, 'secondary' if unconfirmed else 'primary'))
-        self.result = {'word': word, 'role': role, 'lines': lines, 'extra': extra, 'buttons': buttons, 'note': None}
+            buttons.append(('Start over', self.start_over, 'secondary' if unconfirmed else 'primary'))
+        rows = []
+        if self.operation == 'update':   # the rows stay, each saying what happened to it
+            for row in self.running_rows():
+                if row.key != 'confirm':
+                    status, ticked, _ = self.row_state(row.key, finished=True, error=error)
+                    rows.append(replace(row, status=status, ticked=ticked, locked=False, reason='', warning=''))
+        self.result = {'word': word, 'role': role, 'lines': lines, 'extra': extra, 'buttons': buttons, 'note': None,
+                       'rows': rows}
         self.show_result()
 
     def show_result(self):
@@ -2644,9 +3428,25 @@ class App:
         self.recheck_note.pack(anchor='w', pady=(8, 0))
         if r['note']:
             self.recheck_note.configure(text=r['note'][1], fg=T[r['note'][0]])
+        self.row_widgets = {}
+        if r.get('rows'):
+            table = tk.Frame(box, bg=T.bg); table.pack(fill='x', pady=(16, 0))
+            for row in r['rows']:
+                self.rule(table)
+                widget = TickRow(self, table, row, lambda key: None)
+                widget.configure(cursor='arrow')
+                widget.pack(fill='x')
+                self.row_widgets[row.key] = widget
+            self.rule(table)
         buttons = tk.Frame(box, bg=T.bg); buttons.pack(anchor='w', pady=(20, 0))
         for text, command, kind in r['buttons']:
             self.button(buttons, text, command, kind).pack(side='left', padx=(0, 10))
+
+    def start_over(self):
+        """Back to the Update tab, with a fresh read of the Chromatic."""
+        self.device = self.read_port = self.read_error = None
+        self.choice, self.reading = plan.Choice(), False
+        self.show_update()
 
     def set_recheck_note(self, role, text):
         self.result['note'] = (role, text)
@@ -2654,6 +3454,10 @@ class App:
 
     def check_again(self):
         if self.busy:
+            return
+        if not core.DEVICE_LOCK.try_take('recheck'):
+            held = DEVICE_BUSY.get(core.DEVICE_LOCK.owner(), 'Another job is using your Chromatic')
+            self.set_recheck_note('flag', held + '. Wait until it finishes, then press Check again.')
             return
         self.busy = True
         self.set_recheck_note('mid', 'Asking the Chromatic. This can take up to a minute.')
@@ -2664,8 +3468,15 @@ class App:
                 ok, found = core.recheck(folder)
             except (OSError, ValueError) as exc:
                 ok, found = False, str(exc)
+            finally:
+                core.DEVICE_LOCK.release('recheck')
             self.events.put(('recheck', (ok, found)))
-        threading.Thread(target=worker, daemon=True).start()
+        try:
+            threading.Thread(target=worker, daemon=True).start()
+        except BaseException:
+            self.busy = False
+            core.DEVICE_LOCK.release('recheck')
+            raise
 
     def rechecked(self, result):
         ok, found = result
@@ -2674,8 +3485,10 @@ class App:
             self.save_log(self.folder)
             self.finished(None)
         elif isinstance(found, dict):
-            self.set_recheck_note('flag', 'The Chromatic answered, but with other versions: MCU %s, FPGA %s. '
-                                  'Try Uninstall or Restore backup again.' % (found.get('mcu'), found.get('fpga')))
+            then = ('Turn it off and on, then press Update again.' if self.operation in ('update', 'install') else
+                    'Try More > Uninstall or More > Restore a backup… on the Update tab again.')
+            self.set_recheck_note('flag', 'The Chromatic answered, but with other versions: MCU %s, FPGA %s. %s'
+                                  % (found.get('mcu'), found.get('fpga'), then))
         else:
             self.set_recheck_note('flag', 'No answer yet. Make sure it is switched on, plugged in and showing '
                                   'its menu, then press Check again.')
@@ -2757,12 +3570,18 @@ class App:
             elif kind == 'cart_art':
                 if getattr(self, 'cart_art_done', None):
                     self.cart_art_done()
+            elif kind == 'inspected':
+                self.inspected(payload)
+            elif kind == 'firmware':
+                self.firmware_checked(payload)
             elif kind == 'recheck':
                 self.busy = False
                 if self.mode == 'finished':
                     self.rechecked(payload)
         if changed and self.mode == 'running':
             self.draw_steps(); self.draw_progress()
+        if self.firmware_waiting is not None and not self.busy:
+            self.apply_waiting_firmware()
 
     def animate(self):
         """The little bits of life: the pulsing step marker (twice a second), and the progress bar's swell and
@@ -2774,7 +3593,7 @@ class App:
 
     def animate_smooth(self):
         try:
-            if self.mode == 'running':
+            if self.mode == 'running' and self.operation != 'update':
                 self.draw_bar(self.step_fraction if self.operation in CART_OPS else self.progress()[0])
         finally:
             self.root.after(60, self.animate_smooth)
@@ -2826,27 +3645,46 @@ def run_esptool(args):
         os._exit(code)
 
 
-def demo_work(speed=1.0, fail=False):
-    """A pretend install for screenshots and UI checks: no device is touched."""
+DEMO_SPEED = float(os.environ.get('DEMO_SPEED', '1'))   # --demo: shorter pauses below 1
+DEMO_FAIL = '--fail' in sys.argv                           # --demo --fail: the pretend run stops at an FPGA write
+
+
+def demo_device(stock=False):
+    """The Chromatic --demo shows: Halcyon 1.2.0 with an older Game Boy core and the other cores current, and a
+    backup from 14 Dec, so the 1.3.0 update is on screen. --demo-stock: a first install on stock firmware."""
+    if stock:
+        return plan.Device('stock', None, {}, '02:00:00:00:00:01', None)
+    record = {core.SLOT_GB: '0' * 64, core.SLOT_GG: core.digest('fpga_gg'), core.SLOT_NES: core.digest('fpga_nes'),
+              core.SLOT_LYNX: core.digest('fpga_lynx')}
+    running = {'mcu': 'vhalcyon-1.2.0', 'fpga': '50.1', 'chromatic': 'Halcyon 1.2.0 (ChroMagic)'}
+    return plan.Device('three-systems', running, record, '02:00:00:00:00:01', '14 Dec')
+
+
+def demo_work(speed=1.0, fail=False, steps=None):
+    """A pretend run for screenshots and UI checks: no device is touched."""
     pause = lambda s: time.sleep(s * speed)
-    core.emit('plan', steps=['check', 'backup', 'mcu', 'fpga_chromagic', 'fpga_gg', 'fpga_nes', 'fpga_lynx', 'fpga_gb', 'confirm'])
-    core.emit('step', key='check'); print('Device versions: {"mcu": "v1.0.0-beta", "fpga": "50.1"}'); pause(2)
-    core.emit('step', key='backup')
-    for pct in range(0, 101, 4):
-        print(f'Read {pct}% of the MCU flash.'); pause(0.4)
-        if pct == 36:
-            print('Read at 0x170000 failed (Corrupt data); reconnecting and retrying (attempt 1 of 6).')
-    core.emit('step', key='mcu')
-    for pct in range(0, 101, 5):
-        print(f'Writing at 0x{0x260000 + pct * 0x3000:08x}... ({pct} %)'); pause(0.2)
-    for key in ('fpga_chromagic', 'fpga_gg', 'fpga_nes', 'fpga_lynx', 'fpga_gb'):
+    steps = steps or ['check', 'backup', 'mcu', 'fpga_chromagic', 'fpga_gg', 'fpga_nes', 'fpga_lynx', 'fpga_gb', 'confirm']
+    core.emit('plan', steps=steps)
+    for key in steps:
         core.emit('step', key=key)
-        print('FPGA write at 0x000000, attempt 1 of 12…'); pause(3)
-        if key == 'fpga_chromagic':
-            print('Verification failed at 196609'); print('FPGA write at 0x000000, attempt 2 of 12…'); pause(3)
-        if fail and key == 'fpga_gg':
-            raise ValueError('The FPGA write did not finish. (demo)')
-    core.emit('step', key='confirm'); pause(3)
+        if key == 'check':
+            print('Device versions: {"mcu": "vhalcyon-1.2.0", "fpga": "50.1"}'); pause(2)
+        elif key == 'backup':
+            for pct in range(0, 101, 4):
+                print(f'Read {pct}% of the MCU flash.'); pause(0.4)
+                if pct == 36:
+                    print('Read at 0x170000 failed (Corrupt data); reconnecting and retrying (attempt 1 of 6).')
+        elif key in ('mcu', 'table'):
+            for pct in range(0, 101, 5):
+                print(f'Writing at 0x{0x260000 + pct * 0x3000:08x}... ({pct} %)'); pause(0.2)
+        elif key.startswith('fpga_'):
+            print('FPGA write at 0x000000, attempt 1 of 12…'); pause(3)
+            if key == 'fpga_chromagic':
+                print('Verification failed at 196609'); print('FPGA write at 0x000000, attempt 2 of 12…'); pause(3)
+            if fail:
+                raise ValueError('The FPGA write did not finish. (demo)')
+        else:
+            pause(3)
 
 
 if __name__ == '__main__':
@@ -2855,14 +3693,9 @@ if __name__ == '__main__':
             stream.reconfigure(errors='replace')
         except (AttributeError, ValueError, OSError):
             pass
-    if len(sys.argv) > 1 and sys.argv[1] == '--demo':
-        import tempfile
-        app = App(); app.consent = True
-        folder = Path(tempfile.mkdtemp()) / 'Halcyon-backup-demo'
-        folder.mkdir()
-        speed = float(os.environ.get('DEMO_SPEED', '1'))
-        app.root.after(800, lambda: app.run('install', lambda: demo_work(speed, '--fail' in sys.argv), folder))
-        app.root.mainloop()
+    if len(sys.argv) > 1 and sys.argv[1] in ('--demo', '--demo-stock'):
+        # The Update tab with a pretend Chromatic; Update, Back up only and Uninstall pretend too.
+        App(demo=demo_device(stock=sys.argv[1] == '--demo-stock')).root.mainloop()
     elif len(sys.argv) > 1 and sys.argv[1] == '--esptool':
         run_esptool(sys.argv[2:])
     elif len(sys.argv) == 6 and sys.argv[1] == '--read-flash':
@@ -2898,4 +3731,6 @@ if __name__ == '__main__':
             print('ERROR: ' + str(exc), flush=True)
             sys.exit(1)
     else:
-        App().root.mainloop()
+        window = App()
+        window.start_firmware()
+        window.root.mainloop()
