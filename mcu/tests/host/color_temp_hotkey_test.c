@@ -27,6 +27,18 @@ int main(void)
     /* Up already held when Menu goes down: no step until pressed again. */
     assert(ColorTempHotkey_Update(&S, 0x210) == 0);
     assert(ColorTempHotkey_Update(&S, 0x310) == 0);
+    /* Menu + Left/Right is brightness: a D-pad roll into Up or Down while Left
+     * or Right is held is not a colour temperature step (seen on a Chromatic:
+     * Menu + Left taps read 0x340, 0x350, 0x300). */
+    assert(ColorTempHotkey_Update(&S, 0x300) == 0);
+    assert(ColorTempHotkey_Update(&S, 0x340) == 0);
+    assert(ColorTempHotkey_Update(&S, 0x350) == 0);           /* Left + Up */
+    assert(ColorTempHotkey_Update(&S, 0x310) == 0);           /* Left let go, Up still held: no step */
+    assert(ColorTempHotkey_Update(&S, 0x300) == 0);
+    assert(ColorTempHotkey_Update(&S, 0x320) == 0);
+    assert(ColorTempHotkey_Update(&S, 0x3A0) == 0);           /* Right + Down */
+    assert(ColorTempHotkey_Update(&S, 0x300) == 0);
+    assert(ColorTempHotkey_Update(&S, 0x310) == 1);           /* a plain Up still works */
     puts("PASS color temperature hotkey: Menu+Up warmer, Menu+Down cooler, edges only, menu closed only");
     return 0;
 }

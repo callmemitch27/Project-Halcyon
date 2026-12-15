@@ -423,15 +423,37 @@ static void TestTitleIcons(void)
     Reopen(); assert(Battery.fnDraw(NavScreen) == kOSD_Result_Ok); lv_refr_now(NULL);
     assert(HostPixel(141, 3) == Panel.full && HostPixel(149, 6) == Panel.full && HostPixel(154, 6) == Panel.full);
     assert(HostPixel(142, 4) == MenuTheme_AccentHex(kMenuAccent_Games).full);
-    Battery_UpdateVoltage(2.7f, kBatteryKind_AA);
+    for (int I = 0; I < 60; ++I) Battery_UpdateVoltage(2.7f, kBatteryKind_AA);   /* settles over ~10 s of readings */
     assert(Battery.fnDraw(NavScreen) == kOSD_Result_Ok); lv_refr_now(NULL);
     assert(HostPixel(143, 6) == lv_color_hex(0xFF0000).full && HostPixel(149, 6) == Panel.full);   /* red on the dark body */
-    Battery_UpdateVoltage(3.8f, kBatteryKind_AA);
+    for (int I = 0; I < 60; ++I) Battery_UpdateVoltage(3.8f, kBatteryKind_AA);
     assert(Battery.fnDraw(NavScreen) == kOSD_Result_Ok);
     assert(Ink(128, 2, 11, 9, Panel, NULL, NULL) == 0);
     UiNav_RegisterWifi(GameRunning); Playing = true; UiNav_SetMain(kUiMain_First, Pick0); Tick(20); lv_refr_now(NULL);
     assert(Ink(128, 2, 11, 9, Panel, NULL, NULL) > 10); HostPicture("nav-icons");
     Playing = false; Tick(20); lv_refr_now(NULL); assert(Ink(128, 2, 11, 9, Panel, NULL, NULL) == 0);
+    /* Halcyon battery level: the pack's percentage left of the icon, none with AA cells. */
+    assert(Ink(112, 2, 28, 9, Panel, NULL, NULL) == 0 && Battery_ShownPercent() == -1);
+    Battery_UpdateVoltage(3.58f, kBatteryKind_LiPo);
+    assert(Battery_ShownPercent() == 78);
+    Tick(20); lv_refr_now(NULL);
+    assert(Ink(112, 2, 28, 9, Panel, NULL, NULL) > 10); HostPicture("nav-battery-percent");
+    Playing = true; Tick(20); lv_refr_now(NULL);
+    assert(Ink(128, 2, 11, 9, Panel, NULL, NULL) > 10 && Ink(100, 2, 27, 9, Panel, NULL, NULL) > 10);   /* Wi-Fi, then the percentage */
+    Playing = false;
+    /* One reading far off only nudges the average: no restart from it. */
+    BatteryReading_t R;
+    Battery_UpdateVoltage(3.20f, kBatteryKind_LiPo);
+    assert(Battery_GetReading(&R) && R.Smoothed_V > 3.53f && R.Smoothed_V < 3.54f && Battery_ShownPercent() < 78);
+    Battery_UpdateVoltage(3.58f, kBatteryKind_LiPo);
+    assert(Battery_ShownPercent() < 78);                            /* on battery it does not go back up */
+    Battery_SetChargeState(kBatteryCharge_Done);
+    Battery_UpdateVoltage(3.58f, kBatteryKind_LiPo);
+    assert(Battery_ShownPercent() == 100);                          /* the charger says full */
+    Battery_SetChargeState(kBatteryCharge_Off);
+    Battery_UpdateVoltage(3.8f, kBatteryKind_AA);
+    assert(Battery_ShownPercent() == -1);
+    Tick(20); lv_refr_now(NULL); assert(Ink(112, 2, 28, 9, Panel, NULL, NULL) == 0);
 }
 
 int main(void)

@@ -4,9 +4,10 @@
 #include "menu_theme.h"
 #include "osd.h"
 
+#include <stdio.h>
 #include <string.h>
 
-enum { kDepth = 4, kRepeatWaitMs = 350, kRepeatMs = 90, kWifiX = 129 };
+enum { kDepth = 4, kRepeatWaitMs = 350, kRepeatMs = 90, kWifiX = 129, kBatteryX = 141 };
 
 static struct {
     const UiScreen_t *(*Pick[kNumUiMain])(void);
@@ -125,8 +126,19 @@ static void PaintScreen(const UiScreen_t *Screen, UiPaint_t *P, lv_draw_ctx_t *C
 {
     UiPaint_Begin(P, Ctx, Screen->StockAccent, N.Glass, N.PaintedMs);
     P->OpenedMs = N.OpenedMs;
+    /* Halcyon: the pack's percentage, left of the battery icon (and of Wi-Fi). */
+    const bool Wifi = N.WifiConnected && N.WifiConnected();
+    const int Percent = Battery_ShownPercent();
+    char Text[16] = "";
+    int TextX = 0;
+    if (Percent >= 0) {
+        snprintf(Text, sizeof(Text), "%d%%", Percent);
+        TextX = (Wifi ? kWifiX - 2 : kBatteryX - 2) - UiPaint_Width(Text, false);
+        UiPaint_SetTitleRight(TextX - 2);
+    } else UiPaint_SetTitleRight(kUiWidth);
     Screen->Paint(P);
-    if (N.WifiConnected && N.WifiConnected()) PaintWifi(P);
+    if (Text[0]) UiPaint_Text(P, TextX, 3, kUiWidth - TextX, Text, false, P->Panel);
+    if (Wifi) PaintWifi(P);
 }
 static void OnPaint(lv_event_t *Event)
 {

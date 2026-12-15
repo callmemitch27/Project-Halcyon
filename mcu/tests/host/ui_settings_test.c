@@ -75,6 +75,7 @@ static const struct { const char *Page, *Name; int Key; const char *Shown[14]; u
     {"Screen", "Lynx/SMS screen", kSettingKey_LynxStretch, {"Original", "Stretch"}, {0, 1}},
     {"Screen", "Low battery icon", kSettingKey_LowBattIconCtl, {"Always", "Blink", "Hide"}, {0, 1, 2}},
     {"Brightness & sound", "Silent mode", kSettingKey_SilentMode, {"Off", "On"}, {0, 1}},
+    {"Brightness & sound", "AA batteries", kSettingKey_AAType, {"Rechargeable", "Alkaline"}, {0, 1}},
     {"Controls", "Diagonals", kSettingKey_DPadCtl, {"Allow", "Ignore"}, {0, 1}},
     {"Colours & theme", "Menu theme", kSettingKey_MenuTheme, {"Classic", "Soft Tabs", "Kingfisher", "Mono", "Amber", "Pocket LCD", "Grape", "Sakura", "Midnight", "Mint", "Sunset", "Crimson", "Slate", "Forest"}, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}},
     {"Colours & theme", "Colour temperature", kSettingKey_GBCColorTemp, {"Neutral", "Classic 1", "Classic 2", "Classic 3", "Classic 4", "Classic 5", "5500K", "5000K", "4500K", "4000K", "3500K", "3000K", "2700K"}, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}},
@@ -109,6 +110,19 @@ static void TestEverySetting(void)
         assert(SavedKey == -1 && UiNav_Current() == &SettingsUI_Main);
     }
     Style_SetGBCMode(false);
+}
+
+/* With the pack in, the AA batteries row is greyed and names the pack. */
+static void TestPack(void)
+{
+    const SettingItem_t *Item = GoTo(OpenPage("Brightness & sound"), "AA batteries");
+    assert(!Item->Blocked() && !strcmp(Item->Value(), "Rechargeable"));
+    Battery_UpdateVoltage(3.6f, kBatteryKind_LiPo);
+    assert(!strcmp(Item->Value(), "ModRetro pack") && strstr(Item->Blocked(), "pack"));
+    SavedKey = -1; Press(kButton_A); assert(SavedKey == -1); Picture("settings-aa-pack");
+    Battery_UpdateVoltage(3.8f, kBatteryKind_AA);
+    assert(!Item->Blocked() && !strcmp(Item->Value(), "Rechargeable"));
+    Press(kButton_B);
 }
 
 static void TestBrightness(void)
@@ -265,7 +279,7 @@ int main(void)
     (void)SerialThere;
     UiNav_SetMain(kUiMain_First, SettingsUI_Pick);
     SettingsUI_RegisterGameRunning(Running);
-    TestEverySetting(); TestBrightness(); TestBlocked(); TestLinkCable(); TestPalette(); TestEverythingIsThere();
+    TestEverySetting(); TestPack(); TestBrightness(); TestBlocked(); TestLinkCable(); TestPalette(); TestEverythingIsThere();
     for (unsigned T = 0; T < kNumMenuThemes; ++T) { MenuTheme_Set(T); Pictures(); }
     puts("ui settings: ok");
     return 0;

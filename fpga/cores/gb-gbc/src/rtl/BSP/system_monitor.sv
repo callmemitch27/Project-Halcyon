@@ -45,6 +45,7 @@ module system_monitor(
     input               hHeadphones,
     input               gSecondEna,
     input               gHalfSecondEna,
+    input       [12:0]  bl_count,        // free-running gClk count for the backlight PWM
     output  reg         low_battery,
     output  reg         LED_Green,
     output  reg         LED_Red,
@@ -423,16 +424,58 @@ module system_monitor(
         end
     end
 
-    reg [7:0] lcdcount;
-    always@(posedge clk)
-        if(lcdcount < 448)
-            lcdcount <= lcdcount + 1'd1;
-        else
-            lcdcount <= 'd0;
+    // Backlight PWM (Halcyon brightness curve, docs/brightness-curve.md).
+    // ModRetro ran its own 8-bit counter: a 256-tick period (32.768 kHz at
+    // gClk 8.388608 MHz) with on-time 16*brightness+1 ticks, so the lowest
+    // level was one 119 ns pulse. Now the period is 8192 ticks (1.024 kHz),
+    // taken from top.v's free-running second counter (bl_count, no counter
+    // of its own), in steps of 8 ticks. Menu levels 5 to 16 (brightness 4 to
+    // 15) keep ModRetro's duty: 512*brightness+32 ticks, 25.4% to 94.1%.
+    // Levels 1 to 4 are darker, in even ratios (about x3.05) from 24 ticks
+    // (2.9 us, 0.29%) up to level 5. The level, the table and the output are
+    // each registered: this keeps the cost to a few LUTs, the pin glitch-free
+    // and gives the placer room to meet pclk (see docs/brightness-curve.md).
+    reg [3:0] bl_level;
+    always @(posedge clk) bl_level <= brightness[3:0];
+    reg [9:0] lcd_on;   // on-time in 8-tick steps
+    always @(posedge clk)
+`ifdef HALCYON_BL_FROM_LEVEL
+        // gb-gbc-next (src/rtl/halcyon_defines.v): the same values, levels 5 to 16
+        // taken from the level's bits, which is what fits that core.
+        case (bl_level)
+            4'd0:  lcd_on <= 10'd3;
+            4'd1:  lcd_on <= 10'd9;
+            4'd2:  lcd_on <= 10'd28;
+            4'd3:  lcd_on <= 10'd85;
+            default: lcd_on <= {bl_level, 6'd4};   // 64*level+4: 260 to 964
+        endcase
+`else
+        case (bl_level)
+            4'd0:  lcd_on <= 10'd3;
+            4'd1:  lcd_on <= 10'd9;
+            4'd2:  lcd_on <= 10'd28;
+            4'd3:  lcd_on <= 10'd85;
+            4'd4:  lcd_on <= 10'd260;
+            4'd5:  lcd_on <= 10'd324;
+            4'd6:  lcd_on <= 10'd388;
+            4'd7:  lcd_on <= 10'd452;
+            4'd8:  lcd_on <= 10'd516;
+            4'd9:  lcd_on <= 10'd580;
+            4'd10: lcd_on <= 10'd644;
+            4'd11: lcd_on <= 10'd708;
+            4'd12: lcd_on <= 10'd772;
+            4'd13: lcd_on <= 10'd836;
+            4'd14: lcd_on <= 10'd900;
+            default: lcd_on <= 10'd964;
+        endcase
+`endif
+    reg bl_on = 1'b0;
+    always @(posedge clk)
+        bl_on <= bl_count[12:3] < lcd_on;
 
     // ModRetro 18.10+: backlight off while the unit appears off.
     assign LCD_PWM = appear_off ? 1'd0 :
-                     LCD_INIT_DONE&LCD_BACKLIGHT_INIT ? (lcdcount <= {brightness[3:0], 4'd0}) : 1'd0;
+                     LCD_INIT_DONE&LCD_BACKLIGHT_INIT ? bl_on : 1'd0;
 
 
     // 8.388608Mhz clock -> ~119.2ns

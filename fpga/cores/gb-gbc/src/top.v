@@ -1642,6 +1642,7 @@ module top #(parameter ISSIMU=0)
         .hHeadphones(hHeadphones),
         .gSecondEna(secondEna),
         .gHalfSecondEna(halfSecondEna),
+        .bl_count(secondCounter[12:0]),   // backlight PWM period: 8192 gClk
         .debug_system(debug_system),
         .low_battery(low_battery),
         .LED_Green(LED_Green),

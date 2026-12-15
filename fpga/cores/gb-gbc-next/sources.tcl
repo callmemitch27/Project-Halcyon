@@ -1,6 +1,7 @@
 # Halcyon experimental GB/GBC core (opt-in): Magic Trick's gb-gbc core plus the
 # upstream MiSTer Game Boy picks. Only changed files live in this directory;
 # everything else is used from ../gb-gbc and ../../esp32t by relative path.
+add_file -type verilog "src/rtl/halcyon_defines.v"
 add_file -type verilog "../game-gear/gg_cheat_loader.sv"
 add_file -type verilog "../../esp32t/src/fifo1k/fifo1k.v"
 add_file -type verilog "../../esp32t/src/gowin_adc/gowin_adc.v"

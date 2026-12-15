@@ -25,7 +25,7 @@ target_link_options(pc_mode_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(pc_mode_test PRIVATE lvgl_host m)
 enable_testing()
 set(UI_PARTS "${FW_ROOT}/components/ui/ui_font.c" "${FW_ROOT}/components/ui/ui_font_bold.c" "${FW_ROOT}/components/ui/ui_paint.c" "${FW_ROOT}/components/ui/ui_nav.c"
-  "${FW_ROOT}/components/osd/system/banner_font.c" "${FW_ROOT}/components/fonts/fingfai.c" "${FW_ROOT}/components/battery/battery.c")
+  "${FW_ROOT}/components/osd/system/banner_font.c" "${FW_ROOT}/components/fonts/fingfai.c" "${FW_ROOT}/components/battery/battery.c" "${FW_ROOT}/components/battery/battery_level.c")
 add_executable(ui_test ui_test.c ${UI_PARTS})
 target_link_libraries(ui_test PRIVATE lvgl_host m)
 add_test(NAME ui_screens COMMAND ui_test)
@@ -34,7 +34,7 @@ set(SETTINGS_PARTS
   "${OSD}/screens/settings_ui.c" "${OSD}/screens/settings_table.c" "${OSD}/screens/palette_ui.c"
   "${OSD}/controls/dpad_ctl.c" "${OSD}/palette/palette.c" "${OSD}/palette/style.c" "${OSD}/palette/custom_palettes.c" "${OSD}/palette/gbc_color_temp.c"
   "${OSD}/display/frameblend.c" "${OSD}/display/color_correct_usb.c" "${OSD}/display/low_batt_icon_ctl.c" "${OSD}/display/screen_transit_ctl.c"
-  "${OSD}/display/lynx_stretch.c" "${OSD}/display/menu_theme_ctl.c" "${OSD}/status/brightness.c" "${OSD}/status/fw.c" "${OSD}/system/silent.c"
+  "${OSD}/display/lynx_stretch.c" "${OSD}/display/aa_type.c" "${OSD}/display/menu_theme_ctl.c" "${OSD}/status/brightness.c" "${OSD}/status/fw.c" "${OSD}/system/silent.c"
   "${OSD}/system/serial_num.c" "${OSD}/system/player_num.c" "${OSD}/system/pc_backup_mode.c" "${OSD}/system/startup_mode.c" "${OSD}/system/link_mode.c" "${OSD}/system/game_list_mode.c"
   "${FW_ROOT}/components/images/img_halcyon_emblem.c")
 add_executable(ui_settings_test ui_settings_test.c ${UI_PARTS} ${SETTINGS_PARTS})
@@ -327,3 +327,7 @@ target_compile_definitions(auto_history_test PRIVATE AUTO_HISTORY_ROOT="auto-his
 target_include_directories(auto_history_test PRIVATE "${FW_ROOT}/main" "${FW_ROOT}/components/common")
 target_link_libraries(auto_history_test PRIVATE lvgl_host m)
 add_test(NAME auto_history COMMAND auto_history_test)
+
+add_executable(battery_level_test battery_level_test.c "${FW_ROOT}/components/battery/battery_level.c")
+target_include_directories(battery_level_test PRIVATE "${FW_ROOT}/components/battery")
+add_test(NAME battery_level COMMAND battery_level_test)
