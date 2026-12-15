@@ -2,11 +2,11 @@
 
 The desktop app for Project Halcyon: it reads what your ModRetro Chromatic has, shows what an update would change, installs or updates it, restores a backup, manages the games on your SD card and writes game carts. The same engine runs from the command line (`halcyon.py`).
 
-> **Version 1.3.0.** The installer is Project Halcyon 1.3.0 and installs the MCU firmware `halcyon-1.3.0` (built from `mcu/` with `mcu/tools/build_wifi.sh`) with four FPGA cores: Magic Trick's, with colour temperature on every core, and fast forward and the link cable bridge on the GB/GBC core. The opt-in `gb-gbc-next` Game Boy core is bundled too: the **Game Boy** row on the Update tab has a Standard / Experimental switch, and the installer keeps the core your Chromatic already has. It started as Magic Trick's installer `1.0.0-beta.28`; its write paths, backups and recovery come from there, and the pick list now decides what is written.
+> **Version 1.4.0.** The installer is Project Halcyon 1.4.0 and installs the MCU firmware `halcyon-1.4.0` (built from `mcu/` with `mcu/tools/build_wifi.sh`) with four FPGA cores: Magic Trick's, with colour temperature on every core, and fast forward and the link cable bridge on the GB/GBC core. The opt-in `gb-gbc-next` Game Boy core is bundled too: the **Game Boy** row on the Update tab has a Standard / Experimental switch, and the installer keeps the core your Chromatic already has. It started as Magic Trick's installer `1.0.0-beta.28`; its write paths, backups and recovery come from there, and the pick list now decides what is written.
 
 > **Beta firmware, installed at your own risk.** Project Halcyon and Magic Trick are independent community projects, not made, endorsed or supported by ModRetro. The installer rewrites your Chromatic's MCU and FPGA firmware and may void your warranty. Read the [recovery guide](../docs/recovery.md) before you install.
 
-One app installs Project Halcyon 1.3.0 on a ModRetro Chromatic, updates an earlier install, or uninstalls it. It has three tabs: **Update**, **Library** (the SD card) and **Cartridge** (game carts). Python, esptool, openFPGALoader and all firmware are bundled. No internet connection is needed; with one, the installer also picks up newer firmware from GitHub (see [Newer firmware](#newer-firmware-from-github)).
+One app installs Project Halcyon 1.4.0 on a ModRetro Chromatic, updates an earlier install, or uninstalls it. It has three tabs: **Update**, **Library** (the SD card) and **Cartridge** (game carts). Python, esptool, openFPGALoader and all firmware are bundled. No internet connection is needed; with one, the installer also picks up newer firmware from GitHub (see [Newer firmware](#newer-firmware-from-github)).
 
 **What you get:** Game Boy, Game Boy Color, Game Gear, Master System, NES and Atari Lynx on one device, switching cores automatically. Cover art and gameplay previews, Game Genie cheats, Recent games, last-game startup, native save states for all six systems (three slots per game, kept on the SD card), Game Gear in-game saves on the SD card, Wi-Fi file transfers, game carts that play without an SD card, and the Magic Trick boot animation.
 
@@ -58,7 +58,7 @@ What the installer does when you press Update, for the ticked rows:
 5. Switches the MCU partition table to the new layout, last.
 6. Restarts the Chromatic and checks the running versions. If a different version answers than the one written, that is an error, not a quiet "unconfirmed".
 
-It never writes the SD card or the bootloader, and never erases the whole flash. When it says it's done, turn the Chromatic off and on once. Settings > About shows MCU **vhalcyon-1.3.0** (or the release downloaded from GitHub). The tabs stay greyed out until a run finishes.
+It never writes the SD card or the bootloader, and never erases the whole flash. When it says it's done, turn the Chromatic off and on once. Settings > About shows MCU **vhalcyon-1.4.0** (or the release downloaded from GitHub). The tabs stay greyed out until a run finishes.
 
 ## Newer firmware from GitHub
 

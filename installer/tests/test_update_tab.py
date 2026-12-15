@@ -12,6 +12,7 @@ try:
 except Exception:   # no tkinter (the idf python) or no display
     HAVE_TK = False
 
+from test_online import CUR, NEXT  # noqa: E402
 RUNNING_12 = {'mcu': 'vhalcyon-1.2.0', 'fpga': '50.1', 'chromatic': 'Halcyon 1.2.0 (ChroMagic)'}
 CURRENT = {core.SLOT_GB: core.digest('fpga_gb'), core.SLOT_GG: core.digest('fpga_gg'),
            core.SLOT_NES: core.digest('fpga_nes'), core.SLOT_LYNX: core.digest('fpga_lynx')}
@@ -63,7 +64,7 @@ class UpdateTab(unittest.TestCase):
         return a
 
     def downloaded(self):
-        """A newer release (1.4.0) downloaded into a temporary cache: (Check, folder)."""
+        """A newer release (NEXT) downloaded into a temporary cache: (Check, folder)."""
         import json, online
         from test_online import Server, release
         doc, files = release()
@@ -80,9 +81,9 @@ class UpdateTab(unittest.TestCase):
         with patch('online.prune'):
             a.poll_events()
         a.root.update_idletasks()
-        self.assertEqual(core.RELEASE, 'halcyon-1.4.0')
-        self.assertEqual(plan.make_plan(OLD).row('mcu').status, '1.2.0 \u2192 1.4.0')
-        self.assertEqual(a.firmware_note_text(), ('Using Halcyon 1.4.0 firmware, downloaded from GitHub.', False))
+        self.assertEqual(core.RELEASE, 'halcyon-' + NEXT)
+        self.assertEqual(plan.make_plan(OLD).row('mcu').status, f'1.2.0 \u2192 {NEXT}')
+        self.assertEqual(a.firmware_note_text(), (f'Using Halcyon {NEXT} firmware, downloaded from GitHub.', False))
         self.assertEqual(a.row_widgets['mcu'].ticked, True)
         self.assertEqual(a.drawn, (core.RELEASE, plan.make_plan(OLD, a.choice)))   # redrawn with the switch
 
@@ -93,7 +94,7 @@ class UpdateTab(unittest.TestCase):
         doc, _ = release(min_installer='9.0.0')
         a = self.show(OLD)
         a.firmware_checked((online.Check('needs_installer', online.parse(json.dumps(doc).encode())), None))
-        self.assertEqual(a.firmware_note_text(), ('Halcyon 1.4.0 is out and needs the new installer.', True))
+        self.assertEqual(a.firmware_note_text(), (f'Halcyon {NEXT} is out and needs the new installer.', True))
         self.assertEqual(core.FIRMWARE_SOURCE, 'bundled')
         a.firmware_newer = None
 
@@ -119,7 +120,7 @@ class UpdateTab(unittest.TestCase):
         result, folder = self.downloaded()
         with patch.object(online, 'cache_root', return_value=folder.parent), patch.object(a, 'check_firmware'):
             a.toggle_firmware_check()
-        self.assertEqual(core.RELEASE, 'halcyon-1.4.0')
+        self.assertEqual(core.RELEASE, 'halcyon-' + NEXT)
         self.assertTrue(a.row_widgets['mcu'].ticked)   # the screen shows what Update would now write
         self.assertEqual(a.drawn, (core.RELEASE, a.current_plan()))
 
@@ -141,7 +142,7 @@ class UpdateTab(unittest.TestCase):
         with patch('online.prune'):
             a.firmware_checked(self.downloaded())
             self.assertEqual(core.FIRMWARE_SOURCE, 'downloaded')
-            doc, _ = release(version=core.bundled_release(), tag='v1.3.0')
+            doc, _ = release(version=core.bundled_release(), tag='v' + CUR)
             a.firmware_checked((online.Check('current', online.parse(json.dumps(doc).encode())), None))
         self.assertEqual(core.FIRMWARE_SOURCE, 'bundled')
         self.assertIsNone(a.firmware_note_text())

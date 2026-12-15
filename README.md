@@ -2,7 +2,7 @@
 
 Open-source custom firmware for the ModRetro Chromatic. Play your own Game Boy, Game Boy Color, NES, Game Gear, Master System, SG-1000 and Atari Lynx games from an SD card or cartridge, in one fast menu built for big libraries. **No games are included.**
 
-### [⬇ Download Project Halcyon 1.3.0](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.3.0)
+### [⬇ Download Project Halcyon 1.4.0](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.4.0)
 
 Windows, Mac (Apple Silicon and Intel) and Linux. Then follow [Install](#install).
 
@@ -33,7 +33,7 @@ Windows, Mac (Apple Silicon and Intel) and Linux. Then follow [Install](#install
 </tr>
 </table>
 
-Also: **fourteen menu themes**, a boot intro ("Halcyon dawn"), Home with a cartridge left in, **SG-1000** games on the Game Gear core, an opt-in Game Boy core with fixes from MiSTer, and a one-click installer that makes a verified backup before it writes anything.
+Also: **darker lowest brightness levels**, a **battery percentage** with ModRetro's pack, **fourteen menu themes**, a boot intro ("Halcyon dawn"), Home with a cartridge left in, **SG-1000** games on the Game Gear core, an opt-in Game Boy core with fixes from MiSTer, and a one-click installer that makes a verified backup before it writes anything.
 
 ## Install
 
@@ -41,11 +41,11 @@ Also: **fourteen menu themes**, a boot intro ("Halcyon dawn"), Home with a cartr
   <img src="docs/images/installer/update-dark.png" width="540" alt="The installer's Update tab in the dark theme: a Chromatic on Halcyon 1.2.0, with the MCU firmware, the Game Boy core and the backup ticked, and Update, about 5 minutes">
 </p>
 
-1. Download the Project Halcyon Installer for your computer from the [1.3.0 release](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.3.0): Windows, Mac Apple Silicon, Mac Intel or Linux.
+1. Download the Project Halcyon Installer for your computer from the [1.4.0 release](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.4.0): Windows, Mac Apple Silicon, Mac Intel or Linux.
 2. Connect the Chromatic by USB and switch it on. The Update tab shows what it has and what would change, with only the changes ticked. Press **Install** (or **Update**).
 3. When it says it's done, turn the Chromatic off and on once.
 
-The installer saves a full copy of your MCU before writing anything, then installs the halcyon-1.3.0 MCU firmware and the four FPGA cores. **More > Restore a backup** puts that copy back. Back up your saves first; the [installer guide](installer/README.md) has the details.
+The installer saves a full copy of your MCU before writing anything, then installs the halcyon-1.4.0 MCU firmware and the four FPGA cores. **More > Restore a backup** puts that copy back. Back up your saves first; the [installer guide](installer/README.md) has the details.
 
 Already on Magic Trick 1.0 and building from source? `python installer/halcyon.py update --only mcu --mcu BUILD` puts a Halcyon build on with only the MCU app (see [docs/building.md](docs/building.md)); the same command line has `status`, `backup` and `restore`.
 
@@ -101,6 +101,7 @@ More in [docs/game-browser.md](docs/game-browser.md).
 - **Start-up:** with Settings > Game library > Start-up set to Home, Home opens at power-on even with a cartridge in, with a **Play cartridge** row.
 - **Boot intro, "Halcyon dawn":** the sun comes up over a still sea and a kingfisher (a halcyon) dives in. Any button skips it.
 - **Fourteen themes** in Settings > Colours & theme > Menu theme.
+- **Battery:** with ModRetro's rechargeable pack the title bar shows a percentage, and 100 once the charger says it's full. AA cells show four bars: set Rechargeable or Alkaline in Settings > Brightness & sound > AA batteries (greyed out with the pack in).
 </details>
 
 <details>
@@ -116,13 +117,15 @@ More in [docs/game-browser.md](docs/game-browser.md).
 <summary><b>Screen</b></summary>
 
 - **Colour temperature:** Settings > Colours & theme > Colour temperature. Classic 1 to 5 warm the whites; the night levels, 5500K down to 2700K, warm the whole picture like a night light and leave black black. Every core, and the menu warms with it.
+- **Brightness:** Menu + Left/Right in a game, or Settings > Brightness & sound. The four lowest levels go much darker than ModRetro's, for night play; the rest are unchanged. On the Game Boy cores.
 - **Game Boy palettes** in Settings > Colours & theme; frame blend, Lynx and Master System screen shape and menu transitions in Settings > Screen.
 </details>
 
 <details>
 <summary><b>Installer</b></summary>
 
-- One app for Windows, Mac and Linux, with everything bundled and no internet connection needed.
+- One app for Windows, Mac and Linux, with everything bundled. The Update tab lists what will be written before anything is.
+- **Newer firmware without a new download:** it looks for a newer release's firmware on GitHub, checks every file, and falls back to the bundled firmware offline or on any problem. Turn it off in More > "Check GitHub for new firmware".
 - A verified full backup before the first install, and Restore to put it back. Updates of the same Chromatic reuse that backup, so they take a few minutes instead of ten.
 - **SD card library:** adds games, box art and cheats to the card, by USB or Wi-Fi.
 - Light and dark mode.
@@ -130,7 +133,7 @@ More in [docs/game-browser.md](docs/game-browser.md).
 
 ## Status
 
-**Version 1.3.0.** Built on Magic Trick 1.0 beta (`2ab9774`). Every change against the base is logged in [CHANGES.md](CHANGES.md); what comes next is in [ROADMAP.md](ROADMAP.md).
+**Version 1.4.0.** Built on Magic Trick 1.0 beta (`2ab9774`). Every change against the base is logged in [CHANGES.md](CHANGES.md); what comes next is in [ROADMAP.md](ROADMAP.md).
 
 Project Halcyon is an independent community project. It is not made by, affiliated with or endorsed by ModRetro, Nintendo, Sega or Atari. "ModRetro Chromatic", "Game Boy" and other names are used only to describe compatibility.
 

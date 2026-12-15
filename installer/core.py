@@ -3,14 +3,14 @@ import dataclasses, functools, hashlib, json, os, re, struct, subprocess, sys, t
 from pathlib import Path
 import fpga, plan
 
-RELEASE = 'halcyon-1.3.0'          # MCU firmware this installer installs
-INSTALLER_VERSION = '1.3.0'
+RELEASE = 'halcyon-1.4.0'          # MCU firmware this installer installs
+INSTALLER_VERSION = '1.4.0'
 FIRMWARE_DIR = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'firmware'
 IMAGES = {
-    'mcu': ('halcyon-1.3.0-mcu.bin', '07815cf528026b416d05946d87731d6bbb5ddc63a31e8e2d753b989531d4ed08'),
+    'mcu': ('halcyon-1.4.0-mcu.bin', 'e302827271ad9a96dffe4af1368e111521ce0c7f9db375c171d4b4d6fa863dec'),
     'table_three_systems': ('partition-table-three-systems.bin', '20e934b5a603f40f0851baf5e5037dd36f9f1c4c2f413f6ca47757de986203a6'),
     'table_stock': ('partition-table-stock.bin', '7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820'),
-    'fpga_gb': ('magic-trick-gb-gbc.fs', '6799e1b8c0d80da5eaecf677b42872507fc59531e9069f305fae8af3e0cdfa83'),
+    'fpga_gb': ('magic-trick-gb-gbc.fs', 'e4f138052de164c44369e6186314ae44d78dbb22f549734ec1f7fcc2620d239c'),
     'fpga_gg': ('magic-trick-game-gear.fs', '608db6c515631d5f726310950e48426b85bcdbc3c9aa7e34689969f26c85e756'),
     'fpga_nes': ('magic-trick-nes.fs', '51bf5d264c447e87f6f5e855c471e2537e0fbb7618fccce7c4b776f0437d1146'),
     'fpga_lynx': ('magic-trick-lynx.fs', '94aa4d47b82825f4f3328c3d529fe8e41e1dcf7658765ea40e1f36f2313aaf71'),
@@ -20,12 +20,14 @@ IMAGES = {
 # Halcyon GB/GBC core (fpga/cores/gb-gbc-next), written to slot 0 in place of 'fpga_gb'. A digest
 # of None means no Gowin build of it is bundled, and it is never offered.
 OPTIONAL_IMAGES = {
-    'fpga_gb_next': ('halcyon-gb-gbc-next.fs', '6adccae0e5286b185d6a5f72381d45a78e1996b530a59a0705d5b2f51599aaad'),
+    'fpga_gb_next': ('halcyon-gb-gbc-next.fs', '1c6dc3ca0d5e44c06ce1220979ed087ade9f3416a093eb61f5557c87568f9d00'),
 }
 # Game Boy cores earlier releases wrote to slot 0 (the fpga_gb and fpga_gb_next digests in this file at each
 # release, from git history), so a unit on an older core still reads as Standard or Experimental: an old
 # Experimental core is rebuilt as Experimental, never silently put on Standard.
 PAST_GB_CORES = {
+    '6adccae0e5286b185d6a5f72381d45a78e1996b530a59a0705d5b2f51599aaad': 'opt-in',   # gb-gbc-next, 1.3.0
+    '6799e1b8c0d80da5eaecf677b42872507fc59531e9069f305fae8af3e0cdfa83': 'stock',    # 1.3.0
     '7c1c028b19ea2413b6e2ed0ec8d22bda76123f3fb919dbfe81ee314d59a872de': 'opt-in',   # gb-gbc-next, 1.2.0
     '957cc70290cc92db99d5b43713e51691d63aed2b5521a9dafa0b88c8dffedb4b': 'stock',    # 1.2.0
     'c5326635e6aa65dc4915c9b133f4afe31be6ba8a78544aadb05212e1ff1310f9': 'stock',    # 0.3.0, 1.0.0
@@ -67,8 +69,8 @@ def emit(kind, **data):
 
 
 # The 'chromatic' value the firmware reports (CONFIG_CHROMATIC_FW_ID_STR) follows RELEASE, so a
-# test or feature release never needs this line edited: halcyon-1.3.0-test.1 reports
-# 'Halcyon 1.3.0-test.1 (ChroMagic)'. ChroMagician needs 'ChroMagic' in it and at most 32 characters.
+# test or feature release never needs this line edited: halcyon-1.4.0-test.1 reports
+# 'Halcyon 1.4.0-test.1 (ChroMagic)'. ChroMagician needs 'ChroMagic' in it and at most 32 characters.
 TARGET = {'mcu': 'v' + RELEASE, 'fpga': '50.1',
           'chromatic': 'Halcyon ' + RELEASE.removeprefix('halcyon-') + ' (ChroMagic)'}
 assert len(TARGET['chromatic']) <= 32, TARGET['chromatic']
