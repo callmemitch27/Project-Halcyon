@@ -1571,7 +1571,15 @@ static esp_err_t StartAutoIndex(size_t Index)
 {
     char Path[kPathSize], State[kPathSize];
     if (!RomPath(Index, Path, sizeof(Path))) return ESP_ERR_INVALID_ARG;
-    if (!AutoStatePath(Path, State, sizeof(State)) || !FileExists(State)) return ESP_ERR_NOT_FOUND;
+    if (!AutoStatePath(Path, State, sizeof(State))) return ESP_ERR_NOT_FOUND;
+    /* The menu leaves the card unmounted after reading it: mount it to look. */
+    sdmmc_card_t *pCard = NULL;
+    const esp_err_t Mounted = SDCard_Mount(&pCard);
+    if (Mounted != ESP_OK) return Mounted;
+    const bool Found = FileExists(State);
+    const esp_err_t Unmounted = SDCard_Unmount(pCard);
+    if (!Found) return ESP_ERR_NOT_FOUND;
+    if (Unmounted != ESP_OK) return Unmounted;
     printf("ROM_BROWSER_START_AUTO path=\"%s\"\n", Path);
     SaveAutoBeforeSwitch();
     esp_err_t Result = AutoState_SetPendingLoad(Path);
