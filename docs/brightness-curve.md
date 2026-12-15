@@ -127,4 +127,4 @@ Every build used has 0 setup and 0 hold violations and nothing unplaced or unrou
 
 Bitstreams, SHA-256: `installer/firmware/halcyon-lynx.fs` `c657cdc953fc0b112445a4477234a1c18cd20643254806f8768f5209d603a1e2`, `halcyon-nes.fs` `003e0cfc7b08bd232d61258374d7b9e648edbb1fffcee055ac2e249308c4ff27`, `halcyon-game-gear.fs` `6449e08b0eb07d8062e35ec391d2739ab4ebf7052219dd52548d29550614ba32`. Game Gear's tracked `impl/` was not updated with this build.
 
-To check on hardware in each core: levels 1 to 4 darker step by step with level 1 still lit, 5 to 16 as before and matching the Game Boy cores, power save and wake, no flicker; on NES, repeated save and load in a PAL game.
+Checked on a Chromatic on 2026-12-16 (test build `halcyon-1.5.0-cores-test.1`, these three bitstreams with the 1.4.0 MCU and Game Boy cores): all three work. The checks were, in each core: levels 1 to 4 darker step by step with level 1 still lit, 5 to 16 as before and matching the Game Boy cores, power save and wake, no flicker; on NES, repeated save and load in a PAL game; on Lynx, a few minutes of play.
