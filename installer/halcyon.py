@@ -1,7 +1,7 @@
 """Project Halcyon from the command line: the installer's own update engine, without the window.
 
     python halcyon.py status [--json] [--online|--offline]
-    python halcyon.py update [--only mcu,gb,ggnes,lynx] [--all] [--gb standard|experimental]
+    python halcyon.py update [--only mcu,gb,ggnes,lynx] [--all] [--gb standard|halcyon]
                              [--mcu PATH] [--gb-image PATH] [--fresh-backup] [--no-backup]
                              [--backup-dir DIR] [--online|--offline] [--yes]
     python halcyon.py backup [--backup-dir DIR]
@@ -159,7 +159,7 @@ def update(args):
     root = Path(args.backup_dir) if args.backup_dir else settings.backups_root()
     device = read_device(port, root)
     asked = ITEMS if args.all else args.only
-    gb = args.gb
+    gb = {'halcyon': 'experimental'}.get(args.gb, args.gb)
     if asked is None and images:
         # The defaults, plus the items a local build was given for.
         defaults = plan.make_plan(device, plan.Choice(None, gb))
@@ -243,7 +243,8 @@ def parser():
     which = u.add_mutually_exclusive_group()
     which.add_argument('--only', type=parse_only, help='comma-separated: ' + ','.join(ITEMS))
     which.add_argument('--all', action='store_true', help='write every item, current or not')
-    u.add_argument('--gb', choices=('standard', 'experimental'), help='the Game Boy core (default: the installed one)')
+    u.add_argument('--gb', choices=('standard', 'halcyon', 'experimental'),
+                   help='the Game Boy core: standard or halcyon (default: the installed one; experimental is the old name)')
     u.add_argument('--mcu', metavar='PATH', help='a local MCU build (Halcyon, or Magic Trick 1.0.0-beta.17)')
     u.add_argument('--gb-image', metavar='PATH', help='a local Game Boy core (Gowin .fs)')
     kind = u.add_mutually_exclusive_group()

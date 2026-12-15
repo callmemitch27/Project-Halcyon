@@ -1040,7 +1040,7 @@ class App:
         else:
             parts = ['On Halcyon ' + mcu.removeprefix('vhalcyon-') if mcu.startswith('vhalcyon-') else
                      'On MCU ' + mcu.removeprefix('v') if mcu else 'MCU version unknown']
-            gb = {'standard': 'Standard', 'experimental': 'Experimental'}.get(plan.installed_gb(device), 'unknown')
+            gb = plan.GB_NAMES.get(plan.installed_gb(device), 'unknown')
             parts.append('Game Boy core ' + gb)
         parts.append('backup from ' + device.earlier if device.earlier else 'no backup yet')
         return ' · '.join(parts)
@@ -1075,11 +1075,11 @@ class App:
                 self.row_widgets[row.key] = widget
                 indent = (TickRow.BOX + 14, 0)
                 if row.key == 'gb' and (self.has_next or self.gb_value() == 'experimental'):
-                    self.gb_switch = Segmented(body, [('standard', 'Standard'), ('experimental', 'Experimental')],
+                    self.gb_switch = Segmented(body, list(plan.GB_NAMES.items()),
                                                self.gb_value(), self.set_gb, font=self.f_small)
                     self.gb_switch.pack(anchor='w', padx=indent, pady=(0, 10))
                 elif row.key == 'gb' and row.ticked:   # nothing to switch to: still say which core is written
-                    self.gb_note = self.label(body, 'Writes the %s core' % self.gb_value().capitalize(),
+                    self.gb_note = self.label(body, 'Writes the %s core' % plan.GB_NAMES[self.gb_value()],
                                               self.f_small, T.dim)
                     self.gb_note.pack(anchor='w', padx=indent, pady=(0, 10))
                 if is_backup and device.earlier is not None:

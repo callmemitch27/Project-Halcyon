@@ -110,7 +110,7 @@ More in [docs/game-browser.md](docs/game-browser.md).
 - **2× speed** for Game Boy and Game Boy Color games from the SD card: Off, On (until you quit the game) or Always (remembered for that game). Hold Menu+B to speed through waits. Works in games that use double speed too.
 - **Wireless link cable (experimental):** Settings > Wi-Fi & USB > Link cable, where you pick the players (2, 4 hosting or 4 joining) and how to connect (Direct, or over your Wi-Fi). Two players also link with Shiny Relay units. See [docs/link-cable.md](docs/link-cable.md).
 - **Cheats** for games that have them, from the quick menu. See [docs/cheats.md](docs/cheats.md).
-- **Opt-in Game Boy core** (`gb-gbc-next`) with HDMA and DMA timing, timer and Game Boy Color boot ROM fixes from the MiSTer Game Boy core. The installer's **Game Boy core** card switches to it (Experimental) and back (Standard). Save states don't carry between the two Game Boy cores; in-game saves do.
+- **Opt-in Halcyon Game Boy core** (`gb-gbc-next`) with HDMA and DMA timing, timer and Game Boy Color boot ROM fixes from the MiSTer Game Boy core. The installer's **Game Boy core** card switches to it (Halcyon) and back (Standard). Save states don't carry between the two Game Boy cores; in-game saves do.
 </details>
 
 <details>

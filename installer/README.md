@@ -43,7 +43,7 @@ Extract the whole archive and open Project Halcyon Installer. **Mac:** open the 
 Plug in and switch on the Chromatic and stay in its menu. The **Update** tab reads what it has (its menu restarts briefly) and lists what this release would write:
 
 - **MCU firmware**, **Game Boy core**, **Game Gear + NES** and **Atari Lynx**, each marked current, older or to be installed. Only what differs is ticked. Tick a current row to rewrite it, or untick a row to leave it alone. A row that can't be changed is locked and says why (for example, every row is locked on a first install, and the Game Boy core is locked on when it has to be rewritten after other cores or when you switch cores).
-- **Game Boy core:** a Standard / Experimental switch. The installer reads which core your Chromatic has and keeps it, so updating a unit on the Experimental core leaves it on Experimental. When the core can't be recognised the row says so and defaults to Standard, shown before you press Update.
+- **Game Boy core:** a Standard / Halcyon switch (the Halcyon core was called Experimental before 1.5.0). The installer reads which core your Chromatic has and keeps it, so updating a unit on the Halcyon core leaves it on Halcyon. When the core can't be recognised the row says so and defaults to Standard, shown before you press Update.
 - **Backup:** a full 4 MiB backup is always taken. When a full backup of the same Chromatic (matched by its MAC address) is already in your backups folders, the row says it will reuse that one and the update reads only the parts it needs, which saves about 6 minutes. Tick **Make a fresh one** to take a full backup anyway.
 - The button reads **Update** (or **Install** on a stock Chromatic) with the estimated time. The list is the confirmation: there is no extra question. With nothing ticked it reads **Nothing to write**. If the Chromatic changed since it was read, the installer refuses and asks you to check again.
 
@@ -74,7 +74,7 @@ To use only the bundled firmware, untick **More > Check GitHub for new firmware*
 
 ```sh
 python halcyon.py status [--json] [--online | --offline]
-python halcyon.py update [--only mcu,gb,ggnes,lynx] [--all] [--gb standard|experimental]
+python halcyon.py update [--only mcu,gb,ggnes,lynx] [--all] [--gb standard|halcyon]
                          [--mcu PATH] [--gb-image PATH] [--fresh-backup | --no-backup]
                          [--backup-dir DIR] [--online | --offline] [--yes]
 python halcyon.py backup [--backup-dir DIR]

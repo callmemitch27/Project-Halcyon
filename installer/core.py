@@ -168,7 +168,7 @@ def gb_core_key(gb_next=False):
     if not gb_next:
         return 'fpga_gb'
     if not bundled('fpga_gb_next'):
-        raise ValueError('This download has no experimental GB/GBC core. Nothing was written.')
+        raise ValueError('This download has no Halcyon Game Boy core. Nothing was written.')
     return 'fpga_gb_next'
 
 
@@ -1016,7 +1016,7 @@ def confirm(expected, log, sleep, window=CONFIRM_WINDOW, programmer=True):
 
 DEVICE_CHANGED = "Your Chromatic changed since it was read. Check again. Nothing was written."
 NOTHING_TICKED = 'Nothing is ticked, so nothing was written.'
-NO_EXPERIMENTAL = 'This download has no experimental GB/GBC core. Nothing was written.'
+NO_EXPERIMENTAL = 'This download has no Halcyon Game Boy core. Nothing was written.'
 INSTALL_IMAGES = ['mcu', 'table_three_systems', 'fpga_gg', 'fpga_nes', 'fpga_lynx', 'fpga_chromagic']
 
 
@@ -1237,7 +1237,7 @@ def run(port, backup_dir, log, choice=plan.Choice(), sleep=time.sleep, expect=No
     else:
         log('The MCU application on your Chromatic is not ticked. Keeping it.')
 
-    gb_label = 'Game Boy / Game Boy Color' + (' (experimental)' if p.gb_key == 'fpga_gb_next' else '')
+    gb_label = 'Game Boy / Game Boy Color' + (' (Halcyon core)' if p.gb_key == 'fpga_gb_next' else '')
     # 2. FPGA: Game Gear, NES and Lynx slots first (never booted at power-on), Game Boy slot 0 last.
     labels = {'fpga_chromagic': (SLOT_GB, 'temporary ChroMagic'), 'fpga_gg': (SLOT_GG, 'Game Gear'),
               'fpga_nes': (SLOT_NES, 'NES'), 'fpga_lynx': (SLOT_LYNX, 'Atari Lynx'), 'fpga_gb': (SLOT_GB, gb_label)}
