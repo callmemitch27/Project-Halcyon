@@ -124,7 +124,7 @@ class Locks(unittest.TestCase):
         self.assertFalse(p.row('gb').locked)
 
     def test_experimental_not_bundled_is_kept(self):
-        reason = "Your Experimental core is kept: this download doesn't include it"
+        reason = "Your Halcyon core is kept: this download doesn't include it"
         d = device(running=OLD_RELEASE, record={**CURRENT, core.SLOT_GB: NEXT})
         with patch.dict(core.OPTIONAL_IMAGES, {'fpga_gb_next': (NEXT_NAME, NEXT)}), \
                 patch.object(core, 'bundled', return_value=False):

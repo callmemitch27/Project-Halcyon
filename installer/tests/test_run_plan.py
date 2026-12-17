@@ -125,7 +125,7 @@ class RunPlan(unittest.TestCase):
             for expect in (True, None):
                 events, writes, error, _ = self.run_plan(Choice(gb='experimental'), expect=expect)
                 self.assertIsInstance(error, ValueError)
-                self.assertIn('no experimental GB/GBC core', str(error))
+                self.assertIn('no Halcyon Game Boy core', str(error))
                 self.assertEqual(writes, []); self.assertEqual(events, [])
 
     def test_fresh_backup_choice_reads_in_full(self):

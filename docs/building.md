@@ -41,7 +41,7 @@ Switch the Chromatic on, stay in its menu (no game running) and connect USB. `ha
 
 `installer/halcyon_mcu.py IMAGE` still works as an alias of the command above and stays MCU-only: if the Chromatic would need cores written too (stock layout, an old FPGA) it refuses and points to `halcyon.py update`. `halcyon_versions.py` is an alias of `halcyon.py status`.
 
-A core written with `--gb-image PATH` is recorded as its own digest, so the installer later reads that Game Boy core as "unknown": the Update tab then ticks the Game Boy row with Standard chosen, so set its Standard / Experimental switch before pressing Update (`halcyon.py update` takes `--gb`).
+A core written with `--gb-image PATH` is recorded as its own digest, so the installer later reads that Game Boy core as "unknown": the Update tab then ticks the Game Boy row with Standard chosen, so set its Standard / Halcyon switch before pressing Update (`halcyon.py update` takes `--gb`).
 
 **Going back to Magic Trick:** run the same command with `--mcu installer/firmware/magic-trick-1.0.0-beta.17-mcu.bin`. The Magic Trick installer refuses to update or uninstall while a Halcyon build runs, and its Restore backup only takes the backup from your first install (stock layout), not the ones saved here. Once Magic Trick is back, its installer works as before, including going back to stock.
 
@@ -89,7 +89,7 @@ Generated fonts are checked in, so their generators are not required for normal 
 ## Release checklist (installer)
 
 - Bump the version everywhere it is named (the MCU `sdkconfig.wifi.defaults` lines, `APP_VERSION` in `installer/app.py`, the bundled image names, the READMEs).
-- Add the outgoing Game Boy core digests to `core.PAST_GB_CORES` in `installer/core.py`: the old `fpga_gb` digest as `'stock'` and the old `fpga_gb_next` digest as `'opt-in'`, with the release in a comment. Without this, a Chromatic on the old release's core reads as unknown after the update, and an Experimental unit would be offered Standard.
+- Add the outgoing Game Boy core digests to `core.PAST_GB_CORES` in `installer/core.py`: the old `fpga_gb` digest as `'stock'` and the old `fpga_gb_next` digest as `'opt-in'`, with the release in a comment. Without this, a Chromatic on the old release's core reads as unknown after the update, and a unit on the Halcyon core would be offered Standard.
 - Run the installer tests from `installer/` (`python -m unittest discover -s tests`; only the Pillow-based library tests may error without Pillow).
 - Check `python app.py --demo` and `--demo-stock` open and play through, in light and dark (`HALCYON_THEME`).
 - Raise `core.MIN_INSTALLER` to the new `INSTALLER_VERSION` if the release changes what the installer must know (an image key, the partition layout, the flashing steps, FPGA version numbers, the MCU version pattern). Older installers then point to the new download instead of using its firmware.

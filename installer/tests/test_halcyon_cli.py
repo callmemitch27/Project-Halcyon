@@ -268,6 +268,16 @@ class Update(unittest.TestCase):
         self.assertTrue(kwargs['backup'])
         self.assertIsNone(kwargs['images'])
 
+    def test_gb_halcyon_picks_the_halcyon_core(self):
+        device = Device('three-systems', OLD_RELEASE, dict(CURRENT), None, '1 Dec')
+        for name in ('halcyon', 'experimental'):   # experimental: the name before 1.5.0, still accepted
+            with tempfile.TemporaryDirectory() as tmp, one_device(), patch.object(core, 'check_port_access'), \
+                    patch.object(core, 'inspect', return_value=device), patch.object(core, 'run') as run, \
+                    patch.object(core, 'bundled', return_value=True):
+                code, out = cli('update', '--gb', name, '--fresh-backup', '--yes', '--backup-dir', tmp)
+            self.assertEqual(code, 0, out)
+            self.assertEqual(run.call_args.kwargs['choice'].gb, 'experimental')
+
     def test_no_backup_refused_for_core_writes(self):
         device = Device('three-systems', OLD_RELEASE, dict(CURRENT), None, '1 Dec')
         with one_device(), patch.object(core, 'check_port_access'), patch.object(core, 'inspect', return_value=device), \

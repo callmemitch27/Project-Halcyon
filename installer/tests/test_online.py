@@ -102,6 +102,24 @@ class OnlineTest(unittest.TestCase):
         self.assertEqual(core.image('fpga_gg'), core.FIRMWARE_DIR / core.IMAGES['fpga_gg'][0])   # unchanged: bundled
         self.assertIn(NEXT, plan.link_warning())
 
+    def test_renamed_unchanged_core_is_not_downloaded(self):
+        """1.5.0 renamed magic-trick-*.fs to halcyon-*.fs: an installer bundling the old names takes them by hash."""
+        def stem(name):
+            return name.split('-', 2)[2] if name.startswith('magic-trick-') else name.removeprefix('halcyon-')
+        doc, files = release()
+        for key in ('fpga_gg', 'fpga_nes', 'fpga_lynx'):
+            entry = doc['images'][key]
+            files['halcyon-' + stem(entry['name'])] = files.pop(entry['name'])
+            entry['name'] = 'halcyon-' + stem(entry['name'])
+        old = {k: ('magic-trick-' + stem(core._BUNDLED['IMAGES'][k][0]), core._BUNDLED['IMAGES'][k][1])
+               for k in ('fpga_gg', 'fpga_nes', 'fpga_lynx')}
+        server = Server(doc, files)
+        with mock.patch.dict(core._BUNDLED['IMAGES'], old):
+            self.assertEqual(online.prepare(get=server, root=self.root).status, 'ready')
+        self.assertNotIn('halcyon-game-gear.fs', server.got)
+        self.assertEqual(core.IMAGES['fpga_gg'], old['fpga_gg'])   # the bundled copy, by its own name
+        self.assertNotIn('fpga_gg', core.IMAGE_PATHS)
+
     def test_bundled_game_boy_cores_still_read_as_installed(self):
         bundled_gb, bundled_next = core.digest('fpga_gb'), core.digest('fpga_gb_next')
         doc, files = release()

@@ -1,3 +1,4 @@
+add_file -type verilog "src/rtl/halcyon_defines.v"
 add_file -type verilog "../../esp32t/src/fifo1k/fifo1k.v"
 add_file -type verilog "../../esp32t/src/gowin_adc/gowin_adc.v"
 add_file -type verilog "../../esp32t/src/rtl/BSP/ST7785_init.v"

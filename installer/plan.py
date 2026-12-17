@@ -14,7 +14,10 @@ UNTRUSTED = "Your Chromatic's cores can't be checked, so all are written"
 AFTER_OTHERS = 'Needed after writing other cores'
 SWITCHING = 'Switching the Game Boy core'
 FIRST_BACKUP = 'First backup of this Chromatic'
-KEPT = "Your Experimental core is kept: this download doesn't include it"
+# What each Game Boy core is called on screen. The values stay 'standard' and 'experimental' (records, settings,
+# halcyon.py); the opt-in gb-gbc-next core is shown as the Halcyon core from 1.5.0 (was Experimental).
+GB_NAMES = {'standard': 'Standard', 'experimental': 'Halcyon'}
+KEPT = "Your Halcyon core is kept: this download doesn't include it"
 MIXING = 'Mixing releases is untested'
 REWRITING = 'Already current, rewriting anyway'
 VERSIONS_UNREAD = "Couldn't read the versions. Read again."

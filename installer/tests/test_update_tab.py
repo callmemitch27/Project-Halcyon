@@ -211,6 +211,15 @@ class UpdateTab(unittest.TestCase):
         self.assertEqual(kwargs['expect'], OLD)
         self.assertEqual(kwargs['roots'], settings.known_roots())
 
+    def test_gb_cores_are_named_standard_and_halcyon(self):
+        a = self.app
+        with patch.object(a, 'has_next', True):
+            self.show(OLD)
+            self.assertEqual([label for _, label in a.gb_switch.options], ['Standard', 'Halcyon'])
+        with patch.object(plan, 'installed_gb', return_value='experimental'):
+            self.show(UP_TO_DATE)
+            self.assertIn('Game Boy core Halcyon', a.device_line.cget('text'))
+
     def test_gb_core_shown_whenever_the_gb_row_is_ticked(self):
         a = self.app
         with patch.object(a, 'has_next', True):

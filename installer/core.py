@@ -10,10 +10,10 @@ IMAGES = {
     'mcu': ('halcyon-1.4.0-mcu.bin', 'e302827271ad9a96dffe4af1368e111521ce0c7f9db375c171d4b4d6fa863dec'),
     'table_three_systems': ('partition-table-three-systems.bin', '20e934b5a603f40f0851baf5e5037dd36f9f1c4c2f413f6ca47757de986203a6'),
     'table_stock': ('partition-table-stock.bin', '7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820'),
-    'fpga_gb': ('magic-trick-gb-gbc.fs', 'e4f138052de164c44369e6186314ae44d78dbb22f549734ec1f7fcc2620d239c'),
-    'fpga_gg': ('magic-trick-game-gear.fs', '608db6c515631d5f726310950e48426b85bcdbc3c9aa7e34689969f26c85e756'),
-    'fpga_nes': ('magic-trick-nes.fs', '51bf5d264c447e87f6f5e855c471e2537e0fbb7618fccce7c4b776f0437d1146'),
-    'fpga_lynx': ('magic-trick-lynx.fs', '94aa4d47b82825f4f3328c3d529fe8e41e1dcf7658765ea40e1f36f2313aaf71'),
+    'fpga_gb': ('halcyon-gb-gbc.fs', 'e4f138052de164c44369e6186314ae44d78dbb22f549734ec1f7fcc2620d239c'),
+    'fpga_gg': ('halcyon-game-gear.fs', '6449e08b0eb07d8062e35ec391d2739ab4ebf7052219dd52548d29550614ba32'),
+    'fpga_nes': ('halcyon-nes.fs', '003e0cfc7b08bd232d61258374d7b9e648edbb1fffcee055ac2e249308c4ff27'),
+    'fpga_lynx': ('halcyon-lynx.fs', 'c657cdc953fc0b112445a4477234a1c18cd20643254806f8768f5209d603a1e2'),
     'fpga_chromagic': ('chromagic-1.0.1-fpga.fs', '79791d915060a9898c9be6adc7ab22f298cbea9619c6bb765b8667db62c337a2'),
 }
 # Images the installer can use only when the download bundles them. 'fpga_gb_next' is the opt-in
@@ -168,7 +168,7 @@ def gb_core_key(gb_next=False):
     if not gb_next:
         return 'fpga_gb'
     if not bundled('fpga_gb_next'):
-        raise ValueError('This download has no experimental GB/GBC core. Nothing was written.')
+        raise ValueError('This download has no Halcyon Game Boy core. Nothing was written.')
     return 'fpga_gb_next'
 
 
@@ -1016,7 +1016,7 @@ def confirm(expected, log, sleep, window=CONFIRM_WINDOW, programmer=True):
 
 DEVICE_CHANGED = "Your Chromatic changed since it was read. Check again. Nothing was written."
 NOTHING_TICKED = 'Nothing is ticked, so nothing was written.'
-NO_EXPERIMENTAL = 'This download has no experimental GB/GBC core. Nothing was written.'
+NO_EXPERIMENTAL = 'This download has no Halcyon Game Boy core. Nothing was written.'
 INSTALL_IMAGES = ['mcu', 'table_three_systems', 'fpga_gg', 'fpga_nes', 'fpga_lynx', 'fpga_chromagic']
 
 
@@ -1237,7 +1237,7 @@ def run(port, backup_dir, log, choice=plan.Choice(), sleep=time.sleep, expect=No
     else:
         log('The MCU application on your Chromatic is not ticked. Keeping it.')
 
-    gb_label = 'Game Boy / Game Boy Color' + (' (experimental)' if p.gb_key == 'fpga_gb_next' else '')
+    gb_label = 'Game Boy / Game Boy Color' + (' (Halcyon core)' if p.gb_key == 'fpga_gb_next' else '')
     # 2. FPGA: Game Gear, NES and Lynx slots first (never booted at power-on), Game Boy slot 0 last.
     labels = {'fpga_chromagic': (SLOT_GB, 'temporary ChroMagic'), 'fpga_gg': (SLOT_GG, 'Game Gear'),
               'fpga_nes': (SLOT_NES, 'NES'), 'fpga_lynx': (SLOT_LYNX, 'Atari Lynx'), 'fpga_gb': (SLOT_GB, gb_label)}

@@ -110,14 +110,14 @@ More in [docs/game-browser.md](docs/game-browser.md).
 - **2× speed** for Game Boy and Game Boy Color games from the SD card: Off, On (until you quit the game) or Always (remembered for that game). Hold Menu+B to speed through waits. Works in games that use double speed too.
 - **Wireless link cable (experimental):** Settings > Wi-Fi & USB > Link cable, where you pick the players (2, 4 hosting or 4 joining) and how to connect (Direct, or over your Wi-Fi). Two players also link with Shiny Relay units. See [docs/link-cable.md](docs/link-cable.md).
 - **Cheats** for games that have them, from the quick menu. See [docs/cheats.md](docs/cheats.md).
-- **Opt-in Game Boy core** (`gb-gbc-next`) with HDMA and DMA timing, timer and Game Boy Color boot ROM fixes from the MiSTer Game Boy core. The installer's **Game Boy core** card switches to it (Experimental) and back (Standard). Save states don't carry between the two Game Boy cores; in-game saves do.
+- **Opt-in Halcyon Game Boy core** (`gb-gbc-next`) with HDMA and DMA timing, timer and Game Boy Color boot ROM fixes from the MiSTer Game Boy core. The installer's **Game Boy core** card switches to it (Halcyon) and back (Standard). Save states don't carry between the two Game Boy cores; in-game saves do.
 </details>
 
 <details>
 <summary><b>Screen</b></summary>
 
 - **Colour temperature:** Settings > Colours & theme > Colour temperature. Classic 1 to 5 warm the whites; the night levels, 5500K down to 2700K, warm the whole picture like a night light and leave black black. Every core, and the menu warms with it.
-- **Brightness:** Menu + Left/Right in a game, or Settings > Brightness & sound. The four lowest levels go much darker than ModRetro's, for night play; the rest are unchanged. On the Game Boy cores.
+- **Brightness:** Menu + Left/Right in a game, or Settings > Brightness & sound. The four lowest levels go much darker than ModRetro's, for night play; the rest are unchanged. In every core.
 - **Game Boy palettes** in Settings > Colours & theme; frame blend, Lynx and Master System screen shape and menu transitions in Settings > Screen.
 </details>
 

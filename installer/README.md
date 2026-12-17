@@ -2,7 +2,7 @@
 
 The desktop app for Project Halcyon: it reads what your ModRetro Chromatic has, shows what an update would change, installs or updates it, restores a backup, manages the games on your SD card and writes game carts. The same engine runs from the command line (`halcyon.py`).
 
-> **Version 1.4.0.** The installer is Project Halcyon 1.4.0 and installs the MCU firmware `halcyon-1.4.0` (built from `mcu/` with `mcu/tools/build_wifi.sh`) with four FPGA cores: Magic Trick's, with colour temperature on every core, and fast forward and the link cable bridge on the GB/GBC core. The opt-in `gb-gbc-next` Game Boy core is bundled too: the **Game Boy** row on the Update tab has a Standard / Experimental switch, and the installer keeps the core your Chromatic already has. It started as Magic Trick's installer `1.0.0-beta.28`; its write paths, backups and recovery come from there, and the pick list now decides what is written.
+> **Version 1.4.0.** The installer is Project Halcyon 1.4.0 and installs the MCU firmware `halcyon-1.4.0` (built from `mcu/` with `mcu/tools/build_wifi.sh`) with four FPGA cores: Magic Trick's, with colour temperature on every core, and fast forward and the link cable bridge on the GB/GBC core. The opt-in `gb-gbc-next` Game Boy core is bundled too: the **Game Boy** row on the Update tab has a Standard / Halcyon switch, and the installer keeps the core your Chromatic already has. It started as Magic Trick's installer `1.0.0-beta.28`; its write paths, backups and recovery come from there, and the pick list now decides what is written.
 
 > **Beta firmware, installed at your own risk.** Project Halcyon and Magic Trick are independent community projects, not made, endorsed or supported by ModRetro. The installer rewrites your Chromatic's MCU and FPGA firmware and may void your warranty. Read the [recovery guide](../docs/recovery.md) before you install.
 
@@ -43,7 +43,7 @@ Extract the whole archive and open Project Halcyon Installer. **Mac:** open the 
 Plug in and switch on the Chromatic and stay in its menu. The **Update** tab reads what it has (its menu restarts briefly) and lists what this release would write:
 
 - **MCU firmware**, **Game Boy core**, **Game Gear + NES** and **Atari Lynx**, each marked current, older or to be installed. Only what differs is ticked. Tick a current row to rewrite it, or untick a row to leave it alone. A row that can't be changed is locked and says why (for example, every row is locked on a first install, and the Game Boy core is locked on when it has to be rewritten after other cores or when you switch cores).
-- **Game Boy core:** a Standard / Experimental switch. The installer reads which core your Chromatic has and keeps it, so updating a unit on the Experimental core leaves it on Experimental. When the core can't be recognised the row says so and defaults to Standard, shown before you press Update.
+- **Game Boy core:** a Standard / Halcyon switch (the Halcyon core was called Experimental before 1.5.0). The installer reads which core your Chromatic has and keeps it, so updating a unit on the Halcyon core leaves it on Halcyon. When the core can't be recognised the row says so and defaults to Standard, shown before you press Update.
 - **Backup:** a full 4 MiB backup is always taken. When a full backup of the same Chromatic (matched by its MAC address) is already in your backups folders, the row says it will reuse that one and the update reads only the parts it needs, which saves about 6 minutes. Tick **Make a fresh one** to take a full backup anyway.
 - The button reads **Update** (or **Install** on a stock Chromatic) with the estimated time. The list is the confirmation: there is no extra question. With nothing ticked it reads **Nothing to write**. If the Chromatic changed since it was read, the installer refuses and asks you to check again.
 
@@ -74,7 +74,7 @@ To use only the bundled firmware, untick **More > Check GitHub for new firmware*
 
 ```sh
 python halcyon.py status [--json] [--online | --offline]
-python halcyon.py update [--only mcu,gb,ggnes,lynx] [--all] [--gb standard|experimental]
+python halcyon.py update [--only mcu,gb,ggnes,lynx] [--all] [--gb standard|halcyon]
                          [--mcu PATH] [--gb-image PATH] [--fresh-backup | --no-backup]
                          [--backup-dir DIR] [--online | --offline] [--yes]
 python halcyon.py backup [--backup-dir DIR]
