@@ -2,6 +2,10 @@
 
 Every change against the base, newest first. Base: Magic Trick `2ab9774c6d631f43ab5c763e54584b68abb9746b` (2026-12-05), itself based on ChroMagic and ModRetro's Chromatic MCU and FPGA releases. Upstream source pins are in `SOURCE_SNAPSHOT.json`.
 
+## 2026-12-17
+
+- **Version 1.5.0.** New since 1.4.0: the darker lowest brightness levels in the Game Gear, NES and Lynx cores too, the same as both Game Boy cores (#63, tried on a Chromatic); the bundled cores under Project Halcyon names (`halcyon-*.fs`, the Game Boy ones byte for byte as in 1.4.0, so they are not rewritten); and the opt-in Game Boy core shown as the Halcyon core in the installer. The MCU firmware is `halcyon-1.5.0`, built with ESP-IDF v5.3 (Windows) from the same code as `halcyon-1.4.0` with only the version changed (`mcu/sdkconfig.wifi.defaults`, the example in `mcu/main/Kconfig.projbuild`), `installer/firmware/halcyon-1.5.0-mcu.bin` SHA-256 `b993c2013b6bab08ce12ca85967b1287b375b667b7a8f240ad8557db20c8c093`, 21% of the app slot free. `core.py` and `app.py`: release and installer 1.5.0 and the new MCU digest. The cores are those of #63: Game Gear `6449e08b`, NES `003e0cfc`, Lynx `c657cdc9`; the Game Boy cores are unchanged, so `PAST_GB_CORES` is too. README, `installer/README.md`, `release/README.md` and `docs/building.md` name 1.5.0.
+
 ## 2026-12-16
 
 - **Game Gear, NES and Lynx cores tried on a Chromatic (docs).** The three rebuilt cores (2026-12-15 entry, same SHA-256 values) were run as test build `halcyon-1.5.0-cores-test.1` with the 1.4.0 MCU and Game Boy cores, and work: the brightness levels, power save and wake, NES save and load in a PAL game, and Lynx play. `docs/brightness-curve.md` records it.
