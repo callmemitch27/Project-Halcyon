@@ -3,11 +3,11 @@ import dataclasses, functools, hashlib, json, os, re, struct, subprocess, sys, t
 from pathlib import Path
 import fpga, plan
 
-RELEASE = 'halcyon-1.4.0'          # MCU firmware this installer installs
-INSTALLER_VERSION = '1.4.0'
+RELEASE = 'halcyon-1.5.0'          # MCU firmware this installer installs
+INSTALLER_VERSION = '1.5.0'
 FIRMWARE_DIR = Path(getattr(sys, '_MEIPASS', Path(__file__).parent)) / 'firmware'
 IMAGES = {
-    'mcu': ('halcyon-1.4.0-mcu.bin', 'e302827271ad9a96dffe4af1368e111521ce0c7f9db375c171d4b4d6fa863dec'),
+    'mcu': ('halcyon-1.5.0-mcu.bin', 'b993c2013b6bab08ce12ca85967b1287b375b667b7a8f240ad8557db20c8c093'),
     'table_three_systems': ('partition-table-three-systems.bin', '20e934b5a603f40f0851baf5e5037dd36f9f1c4c2f413f6ca47757de986203a6'),
     'table_stock': ('partition-table-stock.bin', '7f00b6c042a89b15b0cac534f82ed988caf29278ff5700b0c511eb1b5bb7c820'),
     'fpga_gb': ('halcyon-gb-gbc.fs', 'e4f138052de164c44369e6186314ae44d78dbb22f549734ec1f7fcc2620d239c'),
@@ -69,8 +69,8 @@ def emit(kind, **data):
 
 
 # The 'chromatic' value the firmware reports (CONFIG_CHROMATIC_FW_ID_STR) follows RELEASE, so a
-# test or feature release never needs this line edited: halcyon-1.4.0-test.1 reports
-# 'Halcyon 1.4.0-test.1 (ChroMagic)'. ChroMagician needs 'ChroMagic' in it and at most 32 characters.
+# test or feature release never needs this line edited: halcyon-1.5.0-test.1 reports
+# 'Halcyon 1.5.0-test.1 (ChroMagic)'. ChroMagician needs 'ChroMagic' in it and at most 32 characters.
 TARGET = {'mcu': 'v' + RELEASE, 'fpga': '50.1',
           'chromatic': 'Halcyon ' + RELEASE.removeprefix('halcyon-') + ' (ChroMagic)'}
 assert len(TARGET['chromatic']) <= 32, TARGET['chromatic']

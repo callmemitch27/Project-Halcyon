@@ -2,7 +2,7 @@
 
 Open-source custom firmware for the ModRetro Chromatic. Play your own Game Boy, Game Boy Color, NES, Game Gear, Master System, SG-1000 and Atari Lynx games from an SD card or cartridge, in one fast menu built for big libraries. **No games are included.**
 
-### [⬇ Download Project Halcyon 1.4.0](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.4.0)
+### [⬇ Download Project Halcyon 1.5.0](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.5.0)
 
 Windows, Mac (Apple Silicon and Intel) and Linux. Then follow [Install](#install).
 
@@ -41,11 +41,11 @@ Also: **darker lowest brightness levels**, a **battery percentage** with ModRetr
   <img src="docs/images/installer/update-dark.png" width="540" alt="The installer's Update tab in the dark theme: a Chromatic on Halcyon 1.2.0, with the MCU firmware, the Game Boy core and the backup ticked, and Update, about 5 minutes">
 </p>
 
-1. Download the Project Halcyon Installer for your computer from the [1.4.0 release](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.4.0): Windows, Mac Apple Silicon, Mac Intel or Linux.
+1. Download the Project Halcyon Installer for your computer from the [1.5.0 release](https://github.com/callmemitch27/Project-Halcyon/releases/tag/v1.5.0): Windows, Mac Apple Silicon, Mac Intel or Linux.
 2. Connect the Chromatic by USB and switch it on. The Update tab shows what it has and what would change, with only the changes ticked. Press **Install** (or **Update**).
 3. When it says it's done, turn the Chromatic off and on once.
 
-The installer saves a full copy of your MCU before writing anything, then installs the halcyon-1.4.0 MCU firmware and the four FPGA cores. **More > Restore a backup** puts that copy back. Back up your saves first; the [installer guide](installer/README.md) has the details.
+The installer saves a full copy of your MCU before writing anything, then installs the halcyon-1.5.0 MCU firmware and the four FPGA cores. **More > Restore a backup** puts that copy back. Back up your saves first; the [installer guide](installer/README.md) has the details.
 
 Already on Magic Trick 1.0 and building from source? `python installer/halcyon.py update --only mcu --mcu BUILD` puts a Halcyon build on with only the MCU app (see [docs/building.md](docs/building.md)); the same command line has `status`, `backup` and `restore`.
 
@@ -133,7 +133,7 @@ More in [docs/game-browser.md](docs/game-browser.md).
 
 ## Status
 
-**Version 1.4.0.** Built on Magic Trick 1.0 beta (`2ab9774`). Every change against the base is logged in [CHANGES.md](CHANGES.md); what comes next is in [ROADMAP.md](ROADMAP.md).
+**Version 1.5.0.** Built on Magic Trick 1.0 beta (`2ab9774`). Every change against the base is logged in [CHANGES.md](CHANGES.md); what comes next is in [ROADMAP.md](ROADMAP.md).
 
 Project Halcyon is an independent community project. It is not made by, affiliated with or endorsed by ModRetro, Nintendo, Sega or Atari. "ModRetro Chromatic", "Game Boy" and other names are used only to describe compatibility.
 
