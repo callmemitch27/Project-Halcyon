@@ -21,6 +21,9 @@ KEPT = "Your Halcyon core is kept: this download doesn't include it"
 MIXING = 'Mixing releases is untested'
 REWRITING = 'Already current, rewriting anyway'
 VERSIONS_UNREAD = "Couldn't read the versions. Read again."
+STOCK_UNREAD = ("This Chromatic didn't give its version. Older ModRetro firmware doesn't, so you can go on. If you put "
+                "ModRetro's beta on it, stop here: first use ModRetro's updater on the normal (not beta) channel. The "
+                "beta's save states may be lost when you do.")
 
 
 def link_warning():
@@ -95,6 +98,12 @@ def versions_unread(device):
     believed, so an Experimental unit would read as unknown and default to Standard. The window and halcyon.py
     say VERSIONS_UNREAD instead. (Stock firmware too old for fwversion, and an old FPGA, stay plans.)"""
     return device.layout == 'three-systems' and device.running is None
+
+
+def stock_unread(device):
+    """A unit on the stock layout that gave no versions: most likely old stock firmware (it has no fwversion), so it
+    stays a plan, with STOCK_UNREAD said first."""
+    return device.layout == 'stock' and device.running is None
 
 
 def installed_gb(device):

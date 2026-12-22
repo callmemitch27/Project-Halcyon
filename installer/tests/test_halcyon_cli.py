@@ -415,7 +415,9 @@ class Restore(unittest.TestCase):
             ts.earlier_backup(layout='stock', app='0.13.4-art31', name='Halcyon-backup-20261201-120000')(roots[1])
             ts.earlier_backup(layout='stock', app='0.13.4-art31', mac='24:0a:c4:00:00:00',
                               name='Halcyon-backup-20261215-120000')(roots[1])
+            known = Device('three-systems', OLD_RELEASE, dict(CURRENT), ts.MAC, None)
             with one_device(), patch.object(core, 'read_mac', return_value=ts.MAC), \
+                    patch.object(core, 'inspect', return_value=known), \
                     patch('settings.known_roots', return_value=roots), \
                     patch('settings.backups_root', return_value=roots[0]), \
                     patch.object(core, 'restore') as restore:
@@ -436,7 +438,7 @@ class Restore(unittest.TestCase):
             ts.earlier_backup(layout='stock', app='0.13.4-art31')(Path(tmp))
             folder = Path(tmp) / 'Halcyon-backup-20261201-120000'
             with patch.object(core, 'restore') as restore, patch.object(core, 'device_ports', return_value=[]):
-                code, out = cli('restore', str(folder), '--yes')
+                code, out = cli('restore', str(folder), '--yes', '--allow-unknown')   # no serial port to read
         self.assertEqual(code, 0, out)
         self.assertEqual(Path(restore.call_args.args[0]), folder / 'mcu-backup.bin')
 

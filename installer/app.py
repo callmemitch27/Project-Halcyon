@@ -743,6 +743,7 @@ class App:
         self.consent = demo is not None or settings.consented(APP_VERSION)
         self.device, self.choice, self.read_port, self.read_error, self.reading = None, plan.Choice(), None, None, False
         self.elsewhere = None   # ELSEWHERE_NOTE while another process holds the Chromatic
+        self.unknown_firmware = False   # the last run was refused with core.UnknownFirmware
         self.ports, self.row_widgets, self.update_plan, self.tab = [], {}, None, 'Update'
         self.device_wait = None   # a Library or Cartridge job waiting for the device
         self.card_root = self.counts_cache = None   # the card reader's card, and what is on it
@@ -1059,12 +1060,18 @@ class App:
         device = self.device
         p = self.current_plan() if device is not None else None
         self.drawn = (core.RELEASE, p)   # begin_update writes only this
-        if device is None:
+        unknown = self.read_error if isinstance(self.read_error, core.UnknownFirmware) else None
+        if unknown:
+            self.device_line.configure(text='Firmware not recognised', fg=T.flag)
+            self.notice(body, unknown.body, 'flag', core.UNKNOWN_TITLE)
+        elif device is None:
             text = self.read_error or self.elsewhere or ('Reading your Chromatic (its menu restarts briefly)'
                                                          if self.reading else 'Connect one Chromatic')
             self.device_line.configure(text=text, fg=T.flag if self.read_error else T.dim)
         else:
             self.device_line.configure(text=self.describe(device), fg=T.dim)
+            if plan.stock_unread(device):
+                self.notice(body, plan.STOCK_UNREAD, 'flag')
             for row in [r for r in p.rows if r.key != 'backup'] + [p.row('backup')]:
                 self.rule(body)
                 is_backup = row.key == 'backup'   # always taken: its box doesn't untick, the fresh tick below does
@@ -1351,6 +1358,8 @@ class App:
             try:
                 folder = settings.backups_root() / ('Halcyon-backup-' + self.stamp())   # only named, not made
                 device = core.inspect(port, folder, log=lambda *_: None, roots=settings.known_roots())
+            except core.UnknownFirmware as exc:
+                error = exc   # kept whole: draw_update and begin_restore tell it from a failed read
             except Exception as exc:
                 error = str(exc) or exc.__class__.__name__
             finally:
@@ -1363,7 +1372,8 @@ class App:
         if port != self.read_port:
             return   # unplugged or replaced while it was read
         self.reading, self.device, self.choice = False, device, plan.Choice()
-        self.read_error = 'Couldn\'t read your Chromatic. ' + error if error else None
+        self.read_error = (error if isinstance(error, core.UnknownFirmware) else
+                           'Couldn\'t read your Chromatic. ' + error if error else None)
         if error == core.DEVICE_IN_USE:   # taken by another process since the check: read when it lets go
             self.read_port, self.read_error, self.elsewhere = None, None, ELSEWHERE_NOTE
         elif device is not None and plan.versions_unread(device):
@@ -1465,8 +1475,16 @@ class App:
     def begin_restore(self):
         """Recovery: put back the backup made before the first install. Works without
         a USB serial port, because the FPGA (which provides it) is repaired first. This unit's newest backup
-        (by the MAC read with the list) is offered first, from every backups folder; else a file picker."""
+        (by the MAC read with the list) is offered first, from every backups folder; else a file picker.
+        Unless the unit runs firmware this installer knows, core.restore_risk is confirmed first (never refused)."""
         if self.busy or self.needs_consent():
+            return
+        if self.reading:   # what it runs is known in a moment, and Restore couldn't take the device now anyway
+            messagebox.showinfo('Project Halcyon', DEVICE_BUSY['inspect'] + '. Wait until it finishes, then try again.')
+            return
+        risk = core.restore_risk(self.device, self.read_error)
+        if risk and not messagebox.askyesno('Project Halcyon', risk + '\n\nRestore anyway?', icon='warning',
+                                            default='no'):
             return
         mac = self.device.mac if self.device is not None else None
         chosen = None
@@ -1959,7 +1977,7 @@ class App:
         self.tabs.set_enabled(False)
         self.plan = list(steps or PLANS[operation]); self.current = None; self.done_steps = set()
         self.step_started = self.started = time.monotonic(); self.step_fraction = None; self.note = ''
-        self.transfer_progress = None
+        self.transfer_progress, self.unknown_firmware = None, False
         self.history = [APP_NAME + ' ' + APP_VERSION + ' (installer core ' + core.INSTALLER_VERSION + ', MCU image ' +
                         core.RELEASE + ') on ' + sys.platform,
                         'Started ' + datetime.datetime.now().isoformat(timespec='seconds')]
@@ -1992,6 +2010,7 @@ class App:
                     out.finish(); err.finish()
             except (Exception, SystemExit) as exc:
                 error = str(exc) or exc.__class__.__name__
+                self.unknown_firmware = isinstance(exc, core.UnknownFirmware)
                 self.log('STOPPED: ' + error)
             finally:
                 if operation not in LIBRARY + CART_OPS:
@@ -3379,6 +3398,8 @@ class App:
             extra = ('Your Chromatic can be recovered. Unplug the USB cable, wait 5 seconds, plug it back in with '
                      'the Chromatic on, then ' + again + '. If it keeps stopping, use ' + RESTORE_MENU + ' and read '
                      '"Installation & recovery". Your backup: ' + folder)
+            if self.unknown_firmware:   # refused before any write: Restore is not the next step
+                extra = 'Nothing on your Chromatic was changed. Read "Installation & recovery" before you use Restore.'
             self.set_status('down', 'Stopped')
         buttons = []
         if unconfirmed:
@@ -3722,10 +3743,15 @@ if __name__ == '__main__':
             sys.exit(1)
     elif '--self-test' in sys.argv:
         self_test()
-    elif len(sys.argv) == 4 and sys.argv[1] in ('--install', '--uninstall', '--restore'):
+    elif sys.argv[1:2] and sys.argv[1] in ('--install', '--uninstall', '--restore') and (
+            len(sys.argv) == 4 or sys.argv[1] == '--restore' and sys.argv[4:] == ['--allow-unknown']):
         # Command-line mode for hardware testing: app.py --install|--uninstall PORT BACKUP_DIR,
-        # or app.py --restore path/to/mcu-backup.bin NEW_FOLDER
+        # or app.py --restore path/to/mcu-backup.bin NEW_FOLDER [--allow-unknown]
         try:
+            if sys.argv[1] == '--restore' and len(sys.argv) == 4:
+                risk = core.connected_restore_risk(Path(sys.argv[3]).parent)
+                if risk:
+                    raise ValueError(risk + ' To restore anyway, add --allow-unknown. Nothing was written.')
             getattr(core, sys.argv[1][2:])(sys.argv[2], sys.argv[3], print)
         except (ValueError, OSError) as exc:
             print('ERROR: ' + str(exc), flush=True)

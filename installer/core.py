@@ -134,6 +134,53 @@ KNOWN_APP = re.compile(r'0\.13\.[0-8](?:-art\d+(?:-wifi\d+)?)?|three-systems-mb\
                        r'halcyon-\d+\.\d+\.\d+(?:-[0-9a-z.]+)?')   # Project Halcyon builds
 KNOWN_RUNNING_MCU = re.compile(r'v(?:' + KNOWN_APP.pattern + r')')
 KNOWN_RUNNING_FPGA = re.compile(r'18\.\d+|50\.[1234]')
+# ModRetro's release name in 'chromatic' ('v4.6'). The releases this installer knows are 4.x: a 5 or later (their
+# beta is called v5.13) is not known, even if its MCU and FPGA numbers are ones listed above.
+NEWER_MODRETRO = re.compile(r'v?(?:[5-9]|[1-9]\d+)\.\d')
+
+UNKNOWN_TITLE = "This Chromatic runs firmware this installer doesn't know"
+MAYBE_BETA = "It may be ModRetro's beta or a newer ModRetro release."
+FPGA_UNREAD = ("The FPGA didn't give its version. Turn the Chromatic off and on, wait for its menu, then try again. "
+               'Nothing was written.')
+
+
+class Unsupported(ValueError):
+    """An intact partition table or MCU application that isn't one this installer knows (a file's or a unit's)."""
+    def __init__(self, message, what):
+        super().__init__(message)
+        self.what = what
+
+
+class UnknownFirmware(ValueError):
+    """The connected Chromatic runs firmware that isn't Halcyon, Magic Trick, ChroMagic or a stock version this
+    installer knows. what: the evidence, in words. running: its fwversion reply, or None. body: the message
+    without its title (the window shows the two apart)."""
+    def __init__(self, what, running=None):
+        self.what, self.running = what, running
+        if (running or {}).get('fpga', '').startswith('50.'):   # ModRetro's updater was run over Halcyon
+            back = ("Its FPGA still has a Halcyon or Magic Trick core, which ModRetro's updater is not expected to "
+                    'replace. The way back is Restore, with the backup from your first install. ')
+        else:
+            back = ("To install Halcyon, first use ModRetro's updater on the normal (not beta) channel to put its "
+                    'normal firmware back. ')
+        self.body = f"{what}. {MAYBE_BETA} Nothing was written. {back}The beta's save states may be lost when you do."
+        super().__init__(f'{UNKNOWN_TITLE}: {self.body}')
+
+    @classmethod
+    def versions(cls, running):
+        what = f"MCU {_shown(running.get('mcu'))}, FPGA {_shown(running.get('fpga'))}"
+        if NEWER_MODRETRO.match(running.get('chromatic', '')):
+            what += f", release {_shown(running['chromatic'])}"
+        return cls(what, running)
+
+    @classmethod
+    def app(cls, version, running=None):
+        return cls(f'MCU application {_shown(version)}', running)
+
+
+def _shown(text):
+    """A version string from the device, safe to show: printable and short."""
+    return ''.join(c for c in str(text) if c.isprintable())[:40] or 'unknown'
 
 
 def image(key):
@@ -283,7 +330,18 @@ def _ask_version(port, baud, reset, listen, trace):
 
 def known_running(v):
     return (KNOWN_RUNNING_MCU.fullmatch(v.get('mcu', '')) is not None and
-            KNOWN_RUNNING_FPGA.fullmatch(v.get('fpga', '')) is not None)
+            KNOWN_RUNNING_FPGA.fullmatch(v.get('fpga', '')) is not None and
+            NEWER_MODRETRO.match(v.get('chromatic', '')) is None)
+
+
+def check_running(running):
+    """Refuse a unit whose versions this installer doesn't know. None (no reply) passes: old stock firmware has
+    no fwversion command."""
+    if running is None or known_running(running):
+        return
+    if running.get('fpga') == '0.0' and known_running(dict(running, fpga='50.1')):
+        raise ValueError(FPGA_UNREAD)   # the MCU answered before the FPGA did: a failed read, not other firmware
+    raise UnknownFirmware.versions(running)
 
 
 def parse_table(table):
@@ -308,12 +366,12 @@ def classify(entries):
     apps = [e[2:] for e in entries if e[0] == 0]
     data = [e for e in entries if e[0] != 0]
     if data != DATA_PARTITIONS:
-        raise ValueError('Unsupported data partitions. Nothing was written.')
+        raise Unsupported('Unsupported data partitions. Nothing was written.', 'a different partition layout')
     if apps == [STOCK_APP]:
         return 'stock'
     if apps == [THREE_SYSTEMS_APP]:
         return 'three-systems'
-    raise ValueError('Unsupported application layout. Nothing was written.')
+    raise Unsupported('Unsupported application layout. Nothing was written.', 'a different partition layout')
 
 
 def core_record(slots):
@@ -419,8 +477,22 @@ def validate_backup(data):
     offset = STOCK_APP[0] if layout == 'stock' else THREE_SYSTEMS_APP[0]
     info = app_info(data, offset)
     if not known_app(info):
-        raise ValueError('Unsupported MCU application ' + (info[1] if info else 'image') + '. Nothing was written.')
+        raise Unsupported('Unsupported MCU application ' + (info[1] if info else 'image') + '. Nothing was written.',
+                          'MCU application ' + _shown(info[1] if info else 'unknown'))
     return layout, info[1]
+
+
+def of_unit(check, data, running=None):
+    """check(data) for data just read from the connected Chromatic: what isn't known there is its firmware."""
+    try:
+        return check(data)
+    except Unsupported as exc:
+        raise UnknownFirmware(exc.what, running) from exc
+
+
+def unit_layout(table, running=None):
+    """The layout from a connected Chromatic's partition table. A damaged table stays a plain ValueError."""
+    return of_unit(lambda data: classify(parse_table(data)), table, running)
 
 
 # esptool runs in its own process so a stuck serial port can never hang the installer: if it prints
@@ -873,8 +945,8 @@ class Session:
         earlier = earlier_backup(self.folder, mac, roots) if reuse else None
         if earlier:
             data = self.quick_read()
-            if classify(parse_table(data[TABLE_OFFSET:TABLE_OFFSET + 0xC00])) != 'stock':
-                layout, app = validate_backup(data)
+            if unit_layout(data[TABLE_OFFSET:TABLE_OFFSET + 0xC00]) != 'stock':
+                layout, app = of_unit(validate_backup, data)
                 where, meta = earlier
                 (self.folder / 'backup.json').write_text(json.dumps(
                     {'mac': mac, 'layout': layout, 'app': app, 'reused_from': str(where),
@@ -888,7 +960,7 @@ class Session:
         self.log('Backing up the 4 MiB MCU flash. Keep USB and power connected.')
         self.read(0, 0x400000, path)
         data = path.read_bytes()
-        layout, app = validate_backup(data)
+        layout, app = of_unit(validate_backup, data)
         run_tool(self.port, ['verify_flash', '0x0', str(path)])
         (self.folder / 'backup.json').write_text(json.dumps(
             {'sha256': hashlib.sha256(data).hexdigest(), 'layout': layout, 'app': app, 'mac': mac}, indent=2))
@@ -917,8 +989,7 @@ def preconditions(port, log, keys, programmer=True):
         running = version(port)
     except ValueError:
         running = None   # older stock firmware has no fwversion command
-    if running is not None and not known_running(running):
-        raise ValueError('Unsupported firmware: ' + json.dumps(running) + '. Nothing was written.')
+    check_running(running)
     log('Device versions: ' + json.dumps(running))
     if programmer:
         fpga.preflight(log)
@@ -1039,7 +1110,9 @@ def earlier_label(folder, year=False):
 def inspect(port, folder, log=print, roots=None):
     """What the Chromatic has, for the pick list: versions, layout, core record, MAC and an earlier backup.
     About 8 KiB is read (the partition table and the core record sector); nothing is written.
-    folder is the run's backup folder; it is not created. Earlier backups are looked for next to it and in roots."""
+    folder is the run's backup folder; it is not created. Earlier backups are looked for next to it and in roots.
+    Firmware this installer doesn't know raises UnknownFirmware, by its versions before anything else is read. A
+    unit that gives no versions is judged by its application's header (4 KiB more)."""
     import tempfile
     try:
         running = version(port)
@@ -1047,10 +1120,17 @@ def inspect(port, folder, log=print, roots=None):
         raise
     except ValueError:
         running = None   # older stock firmware has no fwversion command
+    check_running(running)
     with tempfile.TemporaryDirectory() as tmp:
         table, sector = Path(tmp) / 'partition-table.bin', Path(tmp) / 'core-record.bin'
         read_flash(port, TABLE_OFFSET, 0xC00, table, log)
-        layout = classify(parse_table(table.read_bytes()))
+        layout = unit_layout(table.read_bytes(), running)
+        if running is None:
+            header = Path(tmp) / 'app-header.bin'
+            read_flash(port, (STOCK_APP if layout == 'stock' else THREE_SYSTEMS_APP)[0], 0x1000, header, log)
+            info = app_info(header.read_bytes(), 0)
+            if not known_app(info):
+                raise UnknownFirmware.app(info[1] if info else 'unknown')
         read_flash(port, CORE_RECORD_OFFSET, CORE_RECORD_SIZE, sector, log)
         record = parse_core_sector(sector.read_bytes()) if layout == 'three-systems' else {}
     mac = read_mac(port)
@@ -1184,7 +1264,7 @@ def run(port, backup_dir, log, choice=plan.Choice(), sleep=time.sleep, expect=No
         table = s.folder / 'partition-table.bin'
         s.read(TABLE_OFFSET, 0xC00, table)
         port = s.port
-        layout = classify(parse_table(table.read_bytes()))
+        layout = unit_layout(table.read_bytes(), running)
         record = dict(expect.record) if expect is not None and layout == 'three-systems' else {}
         s.checkpoint('no_backup', layout=layout)
         log('No backup made (--no-backup).')
@@ -1396,6 +1476,36 @@ def cloud_service(path):
             if name == key or name.startswith(key + ' ') or name.startswith(key + '-') or (key in ('onedrive', 'dropbox', 'icloud', 'cloudstorage', 'mobile documents') and key in name):
                 return service
     return None
+
+
+def restore_risk(device, error=None):
+    """What to say, and have confirmed, before Restore on this unit: '' if it runs firmware this installer knows.
+    device: the plan.Device just read, or None; error: why there is none (UnknownFirmware or another). Restore is the
+    way back for a unit that doesn't start or has no serial port, so this never refuses."""
+    if device is not None and device.running is not None and known_running(device.running):
+        return ''
+    if isinstance(error, UnknownFirmware):
+        why = f'{UNKNOWN_TITLE}: {error.what}. {MAYBE_BETA}'
+    else:
+        why = ("The installer can't tell what this Chromatic runs. That is normal if it doesn't start, but it could be "
+               "ModRetro's beta.")
+    return why + (" Restore overwrites the MCU flash from 0x8000 to the end and FPGA slot 0. If ModRetro's beta is on "
+                  'the Chromatic, its save states can be lost, and they are not in the backup.')
+
+
+def connected_restore_risk(root):
+    """restore_risk for the connected Chromatic, read now (the command line; the window has read it already). A
+    failed read, or no serial port, is an answer here, never an error."""
+    import contextlib
+    ports, device, error = device_ports(), None, None
+    if len(ports) == 1:
+        print('Reading what this Chromatic runs. This can take a minute.', file=sys.stderr)
+        try:
+            with contextlib.redirect_stdout(sys.stderr):
+                device = inspect(ports[0], Path(root) / 'Halcyon-restore', log=lambda *_: None)
+        except (Exception, SystemExit) as exc:
+            error = exc
+    return restore_risk(device, error)
 
 
 def check_restore_backup(path):
