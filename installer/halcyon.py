@@ -5,7 +5,7 @@
                              [--mcu PATH] [--gb-image PATH] [--fresh-backup] [--no-backup]
                              [--backup-dir DIR] [--online|--offline] [--yes]
     python halcyon.py backup [--backup-dir DIR]
-    python halcyon.py restore [BACKUP] [--yes]
+    python halcyon.py restore [BACKUP] [--yes] [--allow-unknown]
 
 status and update first look on GitHub for newer firmware (online.py), as the window does, unless the
 setting is off: --online checks anyway, --offline uses only the firmware in this download.
@@ -15,6 +15,9 @@ update writes what differs, or the items in --only; a locked item is added with 
 --mcu also takes installer/firmware/magic-trick-1.0.0-beta.17-mcu.bin, the way back to Magic Trick).
 An update that writes only the MCU needs esptool alone: it never runs the FPGA programmer.
 Only updates that write a core, and restore, run the programmer.
+
+restore asks once more when the Chromatic runs firmware this installer doesn't know (ModRetro's beta, for example)
+or can't be read: --yes alone stops there, --allow-unknown accepts it.
 
 Going back to Magic Trick: the Magic Trick installer's Restore takes only the backup from the first
 install (stock layout), and it refuses to update or uninstall while a Halcyon build runs, so put
@@ -64,6 +67,8 @@ def read_device(port, root):
     if plan.versions_unread(device):
         raise Stop(plan.VERSIONS_UNREAD.rstrip('.') + ': switch the Chromatic on, wait for its menu, then run the '
                    'same command again. Nothing was written.')
+    if plan.stock_unread(device):
+        print(plan.STOCK_UNREAD, file=sys.stderr)
     return device
 
 
@@ -106,7 +111,13 @@ def firmware(args):
 def status(args):
     checked = firmware(args)
     port = the_port()
-    device = read_device(port, settings.backups_root())
+    try:
+        device = read_device(port, settings.backups_root())
+    except core.UnknownFirmware as exc:
+        if not args.json:
+            raise
+        print(json.dumps({'versions': exc.running, 'unrecognised': str(exc)}, indent=2))
+        return 1
     p = plan.make_plan(device)
     versions = {**(device.running or {}), 'gb_core': gb_core(device)}
     if args.json:
@@ -208,6 +219,9 @@ def restore(args):
         if chosen.is_dir():
             chosen = chosen / 'mcu-backup.bin'
     else:
+        if not core.device_ports():
+            raise Stop('No Chromatic was found over USB serial. To restore without it, name the backup: '
+                       'python halcyon.py restore PATH. Nothing was written.')
         port = the_port()
         mac = core.read_mac(port)
         if not mac:
@@ -217,8 +231,17 @@ def restore(args):
         if chosen is None:
             raise Stop(f'No backup of this Chromatic ({mac}) was found in the backups folders. Nothing was written.')
     _, app = core.check_restore_backup(chosen)
+    risk = core.connected_restore_risk(root)
     print(f'Restore {chosen} (MCU {app}) and the ChroMagic 1.0.1 FPGA.')
-    if not args.yes and input('Write this? [y/N] ').strip().lower() != 'y':
+    if risk:
+        print(risk)
+    if risk and not args.allow_unknown:
+        if args.yes:
+            raise Stop('--yes does not cover this. To restore anyway, add --allow-unknown. Nothing was written.')
+        if input('Type RESTORE to go on: ').strip().lower() != 'restore':
+            print('Nothing was written.')
+            return 1
+    elif not args.yes and input('Write this? [y/N] ').strip().lower() != 'y':
         print('Nothing was written.')
         return 1
     core.restore(chosen, root / ('Halcyon-restore-' + stamp()), print, sleep=sleep)
@@ -265,6 +288,9 @@ def parser():
     r.add_argument('backup', nargs='?', metavar='BACKUP',
                    help='an mcu-backup.bin or its folder (default: the newest of this Chromatic)')
     r.add_argument('--yes', action='store_true', help='don\'t ask before writing')
+    r.add_argument('--allow-unknown', action='store_true',
+                   help="restore even if the Chromatic runs firmware this installer doesn't know (ModRetro's beta, for "
+                        "example) or can't be read; its save states can be lost")
     r.set_defaults(func=restore)
     return top
 
