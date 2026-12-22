@@ -20,7 +20,7 @@ One app installs Project Halcyon 1.5.0 on a ModRetro Chromatic, updates an earli
 - Backups go to `Documents/Project Halcyon/backups` unless you change the folder (the Update tab shows a **Change folder** link when it sits in a cloud-synced folder, and the choice is remembered in `~/.halcyon-installer.json`). After your first install, copy its backup folder somewhere safe. Its `mcu-backup.bin` is your way back to how the device was (see [recovery](../docs/recovery.md)).
 - Use a data-capable USB cable. Power the Chromatic on and close other device apps (ModRetro's updater, ChroMagician, serial monitors).
 - **Windows:** you may need ModRetro's MRUpdater USB driver setup before the programmer can reach the device. **Linux:** allow USB access once first (see [Linux: USB permissions](#linux-usb-permissions)). The app checks access before it writes anything.
-- Supported starting points: stock 4.2, 4.5 and 4.6, ChroMagic 1.0.1 and art-series firmware, Magic Trick 1.0 beta, or an earlier Halcyon build. Anything else is refused before anything is written.
+- Supported starting points: stock 4.2, 4.5 and 4.6, ChroMagic 1.0.1 and art-series firmware, Magic Trick 1.0 beta, or an earlier Halcyon build. Anything else is refused before anything is written, and firmware the installer doesn't know is named when the Chromatic is read (see [ModRetro's beta](#modretros-beta)).
 
 ## Linux: USB permissions
 
@@ -78,7 +78,7 @@ python halcyon.py update [--only mcu,gb,ggnes,lynx] [--all] [--gb standard|halcy
                          [--mcu PATH] [--gb-image PATH] [--fresh-backup | --no-backup]
                          [--backup-dir DIR] [--online | --offline] [--yes]
 python halcyon.py backup [--backup-dir DIR]
-python halcyon.py restore [BACKUP] [--yes]
+python halcyon.py restore [BACKUP] [--yes] [--allow-unknown]
 ```
 
 - **status** prints what the connected Chromatic runs and the same pick list the Update tab shows (what an update would write). It replaces `halcyon_versions.py`, which is now an alias.
@@ -87,6 +87,8 @@ python halcyon.py restore [BACKUP] [--yes]
 - **status** and **update** look on GitHub for newer firmware as the window does (stderr says which firmware is used), unless the window's setting is off. **--online** checks anyway; **--offline** uses only the bundled firmware. `status --json` adds `firmware` (`release`, `source`: `bundled` or `downloaded`) and `needs_installer`.
 - **--no-backup** reads only the partition table (for MCU-only updates, keeping an earlier backup); **--fresh-backup** forces a full one.
 - **backup** takes a verified backup and writes nothing else. **restore** takes an `mcu-backup.bin` or its folder; by default it picks the newest backup of the connected Chromatic from every backups folder the installer has used.
+- **restore** first reads what the Chromatic runs. If that is firmware this installer doesn't know, or it can't be read (no serial port, for example), it says what Restore overwrites and asks you to type RESTORE. **--yes** alone doesn't cover this and stops; **--allow-unknown** accepts it, so a script needs both. With no serial port, name the backup: `python halcyon.py restore PATH`.
+- For firmware it doesn't know, **status** and **update** say so and exit 1; `status --json` then gives only `versions` and `unrecognised`.
 - Backups go to the installer's backups folder (`Documents/Project Halcyon/backups`, or the folder chosen in the app) unless `--backup-dir` says otherwise.
 - One installer window or `halcyon.py` uses the Chromatic at a time (a lock on `~/.halcyon-installer.lock`, let go when the program ends): while one is working, the other refuses, and the Update tab waits to read the Chromatic.
 - Exit code 0 is success, 1 a refusal or failure, 2 a wrong argument (found before the Chromatic is touched). A different version answering after a write is a failure, exit 1.
@@ -101,11 +103,23 @@ Firmware before 1.0.0-beta.4 (installer 1.0.0-beta.7) wrote a Game Boy game's in
 
 Choose **More > Uninstall (back to ChroMagic)** on the Update tab. The installer writes the ChroMagic 1.0.1 FPGA and restores the standard partition table, so the application you had before Magic Trick 1.0 runs again. It's kept untouched at 0x10000. To return fully to stock afterwards, use ModRetro's official updater.
 
-ModRetro's updater and ChroMagician can't reflash the FPGA of a device running Magic Trick 1.0: their FPGA writes fail and they don't retry. Uninstall with this app first.
+ModRetro's updater and ChroMagician can't reflash the FPGA of a device running Magic Trick 1.0: their FPGA writes fail and they don't retry. Uninstall with this app first, whichever channel you use.
 
 ## Restore a backup
 
 Choose **More > Restore a backup…** on the Update tab. It offers this Chromatic's newest backup from your backups folders; pick `mcu-backup.bin` from your **first** install (the one marked stock layout) if it offers another. It works whatever state the device is in, even with no USB serial port: it writes the ChroMagic 1.0.1 FPGA first, then puts back your saved MCU flash. Use it when install, update or uninstall can't finish. Afterwards ModRetro's updater works normally.
+
+If the Chromatic runs firmware this installer doesn't know, or can't be read, the installer first says what Restore overwrites (the MCU flash from 0x8000 to the end and FPGA slot 0) and asks. Go on if the Chromatic doesn't start; stop if ModRetro's beta may be on it and you want its save states.
+
+## ModRetro's beta
+
+ModRetro's "Chromatic Beta" (v5.13, the BETA channel of its updater) keeps save states on the device. Halcyon has not been tried with it.
+
+- Halcyon can't be installed over the beta. First use ModRetro's updater on the normal (not beta) channel; the beta's save states may be lost when you do.
+- Uninstall Halcyon before you use ModRetro's updater, on any channel. Its FPGA write is expected to fail while Halcyon is installed.
+- Halcyon's backups hold the MCU flash, not the FPGA flash, so they may not have the beta's save states.
+
+More in the [recovery guide](../docs/recovery.md#modretros-beta).
 
 ## SD card library
 

@@ -21,7 +21,7 @@ Windows, Mac (Apple Silicon and Intel) and Linux. Then follow [Install](#install
 </tr>
 <tr>
 <td valign="top"><img src="docs/images/highlights/auto-saves.png" width="320" alt="Auto saves: the last five, each with the time played"><br><b>Auto save history.</b> The last five auto saves of every game, each with the time played when it was made. Load an older one if the latest went wrong.</td>
-<td valign="top"><img src="docs/images/highlights/quick-menu.png" width="320" alt="The quick menu over a paused game, with 2× speed on"><br><b>Quick menu and 2× speed.</b> Menu pauses the game under Resume, 2× speed, Save state, Load state, Cheats and Quit. 2× speed works in Game Boy and Game Boy Color games and can be remembered per game.</td>
+<td valign="top"><img src="docs/images/highlights/quick-menu.png" width="320" alt="The quick menu over a running game, with 2× speed on"><br><b>Quick menu and 2× speed.</b> Menu opens Resume, 2× speed, Save state, Load state, Cheats and Quit over the game. The game keeps running behind it, with its buttons blocked until the menu closes. 2× speed works in Game Boy and Game Boy Color games and can be remembered per game.</td>
 </tr>
 <tr>
 <td valign="top"><img src="docs/images/highlights/library.png" width="320" alt="A folder of 603 games with a cover, play count and save file"><br><b>Built for big libraries.</b> Covers, play counts, jump to letter, sort by last or most played, filters, and one Favourites list for every system. Folders of more than 600 games open as one list.</td>
@@ -65,7 +65,7 @@ Put games in the system's folder on the SD card (for SG-1000, `CHROMAGIC/BACKUPS
 
 ## The menu
 
-![Six screens of the Halcyon menu: Home with the last game's cover, a game folder, the quick menu over a paused game, Favourites, Load state and Settings](docs/images/menu/screens.png)
+![Six screens of the Halcyon menu: Home with the last game's cover, a game folder, the quick menu over a running game, Favourites, Load state and Settings](docs/images/menu/screens.png)
 
 One full-screen menu for everything: Home (or the quick menu while a game runs), Games, Favourites and Settings, side by side. Left and Right change menu, A opens, B goes back. It comes in fourteen themes, in Settings > Colours & theme:
 
