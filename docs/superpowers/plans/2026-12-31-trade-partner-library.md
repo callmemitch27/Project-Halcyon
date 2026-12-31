@@ -33,12 +33,13 @@
 
 - Neutral byte `00`, for polling and for transfers the game starts.
 - A step's answer is sent until the game sends `00` (it has moved on), then neutral again. This is what keeps a stale answer from being read at the next step.
+- A lost message is noticed in under 0.7 s, by taking the byte back: the bridge confirms that only if the byte was still standing. The partner then goes neutral. Most answers can be given again. A slot or a refusal can not, because the game may be at its last question by then, so every pick is refused until the player cancels (`doubt`).
 - The check byte is answered with whatever the game sent, so the two always match.
 - Three transfers of `01` started by the game, with none of its own steps in between, mean it is looking for a friend again: go back to waiting. This is the only way out after "yes" other than finishing.
 - Off is immediate wherever the game times out by itself. While both parties are on screen the game waits without limit, so the partner refuses trades and lets go only when the player picks Cancel.
 - A party that fails the check is never sent. The placeholder (one level 5 Ditto) goes instead and every trade is refused.
 - The level against experience check needs the species data, so it comes with Milestone 5b.
-- Waits: 8 ms between bytes outside a block, none inside; 3 s without the game taking a byte, or without the start of a block, ends the round.
+- Waits: 8 ms between bytes outside a block, none inside; a byte not taken for 0.4 s is taken back and offered again; 3 s without the game taking any, or without the start of a block, ends the round.
 
 ---
 
@@ -63,11 +64,11 @@ bool TradeWire_Encode(const TradeParty_t *p, TradeWire_t *w);        // false: c
 bool TradeWire_Decode(const TradeWire_t *w, TradeParty_t *p);        // false: framing wrong
 ```
 
-- [ ] **Step 1: Failing tests.** Round trip of a party of 1 and of 6; layout offsets (`party[17]` count, `party[25]` ID, `party[27]` first Pokemon); `FE` at patch offsets 1 and 252 of the first part, 1 and 38 of the second; no `FE` anywhere in the blocks; one extra leading `FD` and an inserted `FE` still decode; name leftovers cleaned; mail text with `FE`; mail details with `FE`; mail zeroed when the item is not mail; a patch offset past the end is refused; each check rule fails on its own; the placeholder passes.
-- [ ] **Step 2:** Build with empty functions; the assertions fail.
-- [ ] **Step 3:** Implement. Patch lists start at offset 10 and cover ID plus the six Pokemon (290 bytes, split 252 + 38).
-- [ ] **Step 4:** `trade_wire: all checks passed`, also with `-fsanitize=address,undefined`.
-- [ ] **Step 5:** Commit.
+- [x] **Step 1: Failing tests.** Round trip of a party of 1 and of 6; layout offsets (`party[17]` count, `party[25]` ID, `party[27]` first Pokemon); `FE` at patch offsets 1 and 252 of the first part, 1 and 38 of the second; no `FE` anywhere in the blocks; one extra leading `FD` and an inserted `FE` still decode; name leftovers cleaned; mail text with `FE`; mail details with `FE`; mail zeroed when the item is not mail; a patch offset past the end is refused; each check rule fails on its own; the placeholder passes.
+- [x] **Step 2:** Build with empty functions; the assertions fail.
+- [x] **Step 3:** Implement. Patch lists start at offset 10 and cover ID plus the six Pokemon (290 bytes, split 252 + 38).
+- [x] **Step 4:** `trade_wire: all checks passed`, also with `-fsanitize=address,undefined`.
+- [x] **Step 5:** Commit.
 
 ### Task 2: The link, from finding the game to a finished trade
 
@@ -102,22 +103,22 @@ TradeLinkState_t TradeLink_State(const TradeLink_t *t);
 
 The model game is ordinary blocking code. Each step of its time moves the simulated bridge, which calls the library. It reproduces, from the disassembly's behaviour: the double-buffered interrupt (a byte queued now goes out one transfer later, `FE` if none is queued), the receive byte that keeps its last value between steps, the search for a friend with its short listening window and transfers it starts itself, the preamble rules of each block, the 10 + 10 frames after each answer, and its time limits.
 
-- [ ] **Step 1: Failing tests.** Connect; attendant and room checks; both parties arrive intact on both sides; a full trade leaves the game with the offered Pokemon last and its own gone; a second trade follows by itself; picks of slots 1 to 6 against offers of slots 1 to 6 (Review Focus 1); Mew and Celebi (Review Focus 3); approval answered 5 s later.
-- [ ] **Step 2:** Run with empty functions: the game never finds a friend.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** `trade_link: all checks passed`.
-- [ ] **Step 5:** Commit.
+- [x] **Step 1: Failing tests.** Connect; attendant and room checks; both parties arrive intact on both sides; a full trade leaves the game with the offered Pokemon last and its own gone; a second trade follows by itself; picks of slots 1 to 6 against offers of slots 1 to 6 (Review Focus 1); Mew and Celebi (Review Focus 3); approval answered 5 s later.
+- [x] **Step 2:** Run with empty functions: the game never finds a friend.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** `trade_link: all checks passed`.
+- [x] **Step 5:** Commit.
 
 ### Task 3: Cancels, time limits and lost step
 
 **Files:** Modify `trade_link.c`; test `trade_link_test.c`.
 
-- [ ] **Step 1: Failing tests.** The player cancels at the menu and uses the console again; the player refuses at the confirm step; the game refuses the trade itself; the partner refuses the slot and at confirm; the wrong room and the Time Capsule; a game reset at every step, then a full trade (Review Focus 4); Off at every step (never between "yes" and the check byte, and the game is never left hanging); a lost byte inside a block ends in `kTradeLink_Lost` and never in a trade; no withdrawal is ever sent inside a block or after "yes"; an invalid party is replaced and refused; random byte times and 100 ms pauses over many runs (Review Focus 5).
-- [ ] **Step 2:** Run and see them fail. **Step 3:** Implement. **Step 4:** All pass, also with sanitizers. **Step 5:** Commit.
+- [x] **Step 1: Failing tests.** The player cancels at the menu and uses the console again; the player refuses at the confirm step; the game refuses the trade itself; the partner refuses the slot and at confirm; the wrong room and the Time Capsule; a game reset at every step, then a full trade (Review Focus 4); Off at every step (never between "yes" and the check byte, and the game is never left hanging); a lost byte inside a block ends in `kTradeLink_Lost` and never in a trade; no withdrawal is ever sent inside a block; after "yes" a lost message or a busy game never makes the partner give up; the game never trades without an approval, whatever is lost; an invalid party is replaced and refused; random byte times and 100 ms pauses over many runs (Review Focus 5).
+- [x] **Step 2:** Run and see them fail. **Step 3:** Implement. **Step 4:** All pass, also with sanitizers. **Step 5:** Commit.
 
 ### Task 4: Ignore rules, change log, full check
 
-- [ ] `.gitignore` gains `*.pk2`, `*.srm`, `*.ss[0-9]`, `*.state`, `*.sna`, `/roms/`; check each with `git check-ignore`, and that no tracked file is newly ignored.
-- [ ] `CHANGES.md` entry. Host tests registered in CMake.
-- [ ] Run the repository's host tests as far as this machine allows, and report what could not run.
+- [x] `.gitignore` gains `*.pk2`, `*.srm`, `*.ss[0-9]`, `*.state`, `*.sna`, `/roms/`; check each with `git check-ignore`, and that no tracked file is newly ignored.
+- [x] `CHANGES.md` entry. Host tests registered in CMake.
+- [x] Run the repository's host tests as far as this machine allows, and report what could not run.
 - [ ] One fresh reviewer reads the whole branch. Fix, commit, push, stop for the owner's review.

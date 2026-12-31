@@ -5,6 +5,7 @@
 #include "trade_model_game.h"
 
 static int Failures;
+static unsigned Shard, Shards = 1;      /* the sweeps can be split and run side by side */
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); Failures++; } } while (0)
 
 /* ------------------------------------------------------------ the partner's host */
@@ -19,6 +20,8 @@ typedef struct {
     uint32_t approve_after_ms;          /* with kTradeAnswer_Later */
     uint32_t approve_at;
     uint32_t stop_at;                   /* 0: never */
+    int approvals_at_stop;
+    bool lossy;
 
     Pick_t picks[8];
     int n_picks, next_pick;
@@ -36,7 +39,7 @@ static bool InBlock(const Test_t *t) { return TradeLink_State(&t->g.link) == kTr
 static void Offer(void *ctx, uint8_t byte)
 {
     Test_t *t = ctx;
-    CHECK(!t->g.standing);              /* one at a time */
+    CHECK(!t->g.standing || t->lossy);  /* one at a time */
     t->g.standing = true;
     Push(&t->g, &t->g.cmds, kCmd_Offer, byte);
 }
@@ -45,7 +48,6 @@ static void Withdraw(void *ctx)
     Test_t *t = ctx;
     t->withdrawals++;
     CHECK(!InBlock(t) && !t->g.in_block);
-    CHECK(TradeLink_State(&t->g.link) != kTradeLink_Finishing && !t->g.committed);
     Push(&t->g, &t->g.cmds, kCmd_Withdraw, 0);
 }
 static void Reply(void *ctx, uint8_t byte)
@@ -94,7 +96,7 @@ static void EveryMs(void *ctx)
     Test_t *t = ctx;
     const uint32_t now = NowMs(&t->g);
     if (t->approve_at && now >= t->approve_at) { t->approve_at = 0; TradeLink_Approve(&t->g.link, true); }
-    if (t->stop_at && now >= t->stop_at) { t->stop_at = 0; TradeLink_Stop(&t->g.link, now); }
+    if (t->stop_at && now >= t->stop_at) { t->stop_at = 0; t->approvals_at_stop = t->approvals; TradeLink_Stop(&t->g.link, now); }
     const TradeLinkState_t s = TradeLink_State(&t->g.link);
     if (s == kTradeLink_Off && t->last != kTradeLink_Off) t->off_at = now;
     t->last = s;
@@ -253,14 +255,339 @@ static void TestLateApproval(void)
     CHECK(t->approvals == 1);
 }
 
-int main(void)
+/* ------------------------------------------------------------ Task 3: when it does not go to plan */
+
+/* A new visit on a console that was reset, or that left the link. */
+static void CheckFreshTrade(Test_t *t)
 {
-    TestConnect();
-    TestPartiesArrive();
-    TestEverySlot();
-    TestTwoTrades();
-    TestMewAndCelebi();
-    TestLateApproval();
+    const int trades = t->g.trades, traded = t->traded;
+    PowerOn(&t->g);
+    t->g.reset_at = 0;
+    t->g.party = TestParty("GOLD", 10, 6);
+    const TradeParty_t before = t->g.party;
+    t->answer = kTradeAnswer_Yes;
+    t->n_picks = t->next_pick = 0;
+    t->my_slot = 3;
+    Pick(t, 2, true);
+    CHECK(Visit(t) == kGame_Ok);
+    CHECK(t->g.trades == trades + 1 && t->traded == traded + 1);
+    CHECK(SameMon(&t->g.party.mon[1], &before.mon[1]) && SameMon(&t->g.party.mon[2], &before.mon[3]));
+    CHECK(t->g.party.mon[5].listed == t->offer.mon[3].listed);
+    CHECK(TradeLink_State(&t->g.link) == kTradeLink_InRoom);
+}
+
+/* A game that listens for some other reason is not one that looks for a friend. */
+static void TestOtherListener(void)
+{
+    Test_t *t = Setup(13);
+    for (int i = 0; i < 5; i++)
+    {
+        t->g.status = kStatus_External;
+        t->g.sb = (uint8_t)(i * 0x33);
+        StartExternal(&t->g);
+        Idle(&t->g, 100);
+        CHECK(TradeLink_State(&t->g.link) == kTradeLink_Waiting);
+        t->g.running = false;
+        Idle(&t->g, 20);
+    }
+    CheckFreshTrade(t);
+}
+
+static void TestDeafAfterYes(void)
+{
+    Test_t *t = Setup(14);
+    const TradeParty_t before = t->g.party;
+    t->g.deaf_ms = 20000;
+    Pick(t, 3, true);
+    CHECK(Visit(t) == kGame_Ok);
+    CheckTraded(t, &before, 3, 0);
+}
+
+static void TestCancels(void)
+{
+    Test_t *t = Setup(6);
+    const TradeParty_t before = t->g.party;
+    Pick(t, 1, false);                              /* No at the last question */
+    t->picks[t->n_picks++] = (Pick_t){2, true, true};   /* the game itself refuses */
+    Pick(t, -1, false);
+    CHECK(Visit(t) == kGame_Ok);
+    CHECK(t->chosen == 2 && t->approvals == 0 && t->g.trades == 0 && t->g.saves == 0);
+
+    t->my_slot = kTradeSlot_Refuse;                 /* the console again, without leaving the room */
+    Pick(t, 0, true);
+    Pick(t, 5, true);
+    if (setjmp(t->g.out)) { CHECK(!"the game hung"); return; }
+    CHECK(Console(&t->g, NextPick, t) == kGame_Ok);
+    CHECK(t->chosen == 4 && t->approvals == 0 && t->g.trades == 0 && t->parties == 2);
+    CHECK(SameParty(&t->g.party, &before));
+
+    t->my_slot = 6;                                 /* a slot that is not there */
+    t->offer.count = 6;
+    Pick(t, 0, true);
+    CHECK(Console(&t->g, NextPick, t) == kGame_Ok);
+    CHECK(t->approvals == 0 && t->g.trades == 0);
+
+    t->my_slot = 0;
+    Pick(t, 0, true);
+    CHECK(Console(&t->g, NextPick, t) == kGame_Ok);
+    CHECK(t->g.trades == 1);
+}
+
+static void TestWrongRoom(void)
+{
+    for (uint8_t room = 0; room < 3; room += 2)     /* the Time Capsule, the Colosseum */
+    {
+        Test_t *t = Setup(7);
+        if (setjmp(t->g.out)) { CHECK(!"the game hung"); return; }
+        CHECK(Attendant(&t->g, room, 500) == kGame_WrongRoom);
+        CHECK(TradeLink_State(&t->g.link) != kTradeLink_InRoom);
+        Idle(&t->g, 300);
+        CheckFreshTrade(t);
+    }
+}
+
+static void TestBadOffer(void)
+{
+    for (int i = 0; i < 2; i++)
+    {
+        Test_t *t = Setup(8);
+        if (i == 0) t->nothing = true;
+        else t->offer.mon[4].data[kTradeData_Level] = 0;
+        Pick(t, 0, true);
+        CHECK(Visit(t) == kGame_Ok);
+        CHECK(t->g.ot.count == 1 && t->g.ot.mon[0].listed == 132);
+        CHECK(t->chosen == 0 && t->g.trades == 0);
+    }
+}
+
+static void TestGameGone(void)
+{
+    Test_t *t = Setup(9);
+    if (setjmp(t->g.out)) { CHECK(!"the game hung"); return; }
+    CHECK(Attendant(&t->g, 1, 500) == kGame_Ok);
+    Idle(&t->g, 300);
+    PowerOn(&t->g);                                 /* and it never comes back */
+    Idle(&t->g, 2000);
+    CHECK(TradeLink_State(&t->g.link) == kTradeLink_InRoom);
+    Idle(&t->g, 2000);
+    CHECK(TradeLink_State(&t->g.link) == kTradeLink_Waiting);
+    CheckFreshTrade(t);
+}
+
+/* The console is reset at any moment, also after the partner said yes. */
+static void TestResetAnywhere(void)
+{
+    int finishing = 0;
+    for (unsigned ms = 60; ms < 40000; ms += 61)
+    {
+        if (ms / 61 % Shards != Shard) continue;
+        Test_t *t = Setup(ms);
+        Pick(t, 2, true);
+        t->g.reset_at = (uint64_t)ms * kTicksPerMs;
+        if (Visit(t) != -kStop_Reset) continue;
+        PowerOn(&t->g);
+        t->g.reset_at = 0;
+        const bool early = ms % 2;                  /* back at the attendant at once, or later */
+        Idle(&t->g, early ? 50 : 5000);
+        if (TradeLink_State(&t->g.link) == kTradeLink_Finishing) finishing++;
+        const int before = Failures;
+        CheckFreshTrade(t);
+        if (Failures != before) { printf("  reset at %u ms\n", ms); return; }
+    }
+    CHECK(finishing > (int)(16 / Shards));                          /* it did stay on through that part */
+}
+
+/* The partner is turned off at any moment: the game is never left hanging, and
+ * a trade is either finished or not begun. */
+static void TestOffAnywhere(void)
+{
+    int during = 0;
+    for (unsigned ms = 20; ms < 40000; ms += 53)
+    {
+        if (ms / 53 % Shards != Shard) continue;
+        const int failures = Failures;
+        Test_t *t = Setup(ms);
+        const TradeParty_t before = t->g.party;
+        Pick(t, 2, true);
+        if (ms % 3 == 0) { t->answer = kTradeAnswer_Later; t->approve_after_ms = 2000; }
+        t->stop_at = ms;
+        const int r = Visit(t);
+        CHECK(r != -kStop_Hung);
+        if (t->stop_at) break;                      /* the visit was over before */
+        CHECK(t->approvals == t->approvals_at_stop);
+        Idle(&t->g, 8000);
+        CHECK(TradeLink_State(&t->g.link) == kTradeLink_Off);
+        CHECK(t->g.trades == t->traded);
+        CHECK(t->g.trades == t->g.saves);
+        if (t->g.trades == 0) CHECK(SameParty(&t->g.party, &before));
+        if (t->g.trades && t->parties == 1) during++;
+        const long offers = t->g.offers;
+        Idle(&t->g, 500);
+        CHECK(t->g.offers == offers);
+        TradeLink_Start(&t->g.link, NowMs(&t->g));
+        CheckFreshTrade(t);
+        if (Failures != failures) { printf("  off at %u ms, result %d\n", ms, r); return; }
+    }
+    CHECK(during > (int)(16 / Shards));                             /* some were turned off after "yes" */
+}
+
+static void TestOffAtOnce(void)
+{
+    Test_t *t = Setup(10);
+    t->stop_at = 1000;
+    Idle(&t->g, 1400);
+    CHECK(TradeLink_State(&t->g.link) == kTradeLink_Off && t->off_at - 1000 < 300);
+
+    t = Setup(11);
+    if (setjmp(t->g.out)) { CHECK(!"the game hung"); return; }
+    CHECK(Attendant(&t->g, 1, 500) == kGame_Ok);
+    Idle(&t->g, 300);
+    t->stop_at = NowMs(&t->g) + 100;
+    const uint32_t at = t->stop_at;
+    Idle(&t->g, 500);
+    CHECK(TradeLink_State(&t->g.link) == kTradeLink_Off && t->off_at - at < 300);
+}
+
+/* One message between the FPGA and the ESP32 is lost. Inside a block that is the
+ * end of the session; anywhere else the partner recovers. Never a wrong trade. */
+static void TestLostMessage(void)
+{
+    int lost = 0, recovered = 0;
+    for (long n = 1; n < 3600; n += 5)
+        for (int kind = 0; kind < 2; kind++)
+        {
+            if ((unsigned)n / 5 % Shards != Shard) continue;
+            const int failures = Failures;
+            Test_t *t = Setup((uint32_t)n);
+            const TradeParty_t before = t->g.party;
+            t->lossy = true;
+            if (kind) t->g.drop_taken = n; else t->g.drop_offer = n;
+            Pick(t, 2, true);
+            const int r = Visit(t);
+            const TradeLinkState_t s = TradeLink_State(&t->g.link);
+            CHECK(r == kGame_Ok || r == kGame_LinkTimeout || r == kGame_NoFriend || s == kTradeLink_Lost);
+            CHECK(t->g.trades == t->traded && !t->g.committed && t->g.trades <= t->approvals);
+            if (t->g.trades == 0) CHECK(SameParty(&t->g.party, &before));
+            else CHECK(t->g.party.mon[5].listed == t->offer.mon[0].listed);
+            if (s == kTradeLink_Lost) lost++;
+            else if (t->g.trades == 1) recovered++;
+            PowerOn(&t->g);
+            Idle(&t->g, 500);
+            CheckFreshTrade(t);
+            if (Failures != failures) { printf("  message %ld (%d), result %d, state %d, step %s\n", n, kind, r, (int)s, t->g.step); return; }
+        }
+    CHECK(lost > (int)(100 / Shards) && recovered > (int)(50 / Shards));
+}
+
+/* Messages lost at random. Whatever is lost, the game never trades unless the
+ * partner approved that trade, and a trade that was begun is finished. */
+static void LossyVisit(Test_t *t, unsigned loss)
+{
+    if (setjmp(t->g.out)) return;
+    if (Attendant(&t->g, 1, 100) != kGame_Ok) return;
+    Idle(&t->g, 300);
+    t->lossy = true;
+    t->g.loss_outside = loss;           /* the blocks can't survive a loss, so they are spared */
+    Console(&t->g, NextPick, t);
+}
+static void TestManyLost(void)
+{
+    int done = 0, refused = 0;
+    for (uint32_t seed = 1; seed <= 1500; seed++)
+    {
+        if (seed % Shards != Shard) continue;
+        const int failures = Failures;
+        Test_t *t = Setup(seed * 104729u);
+        const TradeParty_t before = t->g.party;
+        t->my_slot = (uint8_t)(seed % 6);
+        Pick(t, (int)(seed / 6 % 6), true);
+        Pick(t, (int)(seed / 36 % 6), true);
+        if (seed % 5 == 0) t->answer = kTradeAnswer_No;
+        LossyVisit(t, 40 + seed % 200);
+        CHECK(!t->g.committed);
+        CHECK(t->g.trades == t->traded && t->g.trades <= t->approvals);
+        if (t->answer == kTradeAnswer_No) CHECK(t->g.trades == 0);
+        if (t->g.trades == 0) CHECK(SameParty(&t->g.party, &before));
+        if (t->g.trades) done++; else refused++;
+        t->g.loss_outside = 0;
+        if (Failures != failures)
+        {
+            printf("  seed %u, loss %u, state %d, step %s, trades %d/%d, approvals %d\n", (unsigned)seed, 40 + seed % 200,
+                   (int)TradeLink_State(&t->g.link), t->g.step, t->g.trades, t->traded, t->approvals);
+            return;
+        }
+    }
+    CHECK(done > (int)(300 / Shards) && refused > (int)(300 / Shards));
+}
+
+static void TestFrozenAtLinkCheck(void)
+{
+    Test_t *t = Setup(12);
+    if (setjmp(t->g.out)) { CHECK(!"the game hung"); return; }
+    CHECK(Attendant(&t->g, 1, 500) == kGame_Ok);
+    t->g.freeze_from = t->g.now + 200 * kTicksPerMs;
+    t->g.freeze_to = t->g.now + 32000 * kTicksPerMs;
+    CHECK(Console(&t->g, NextPick, t) == kGame_LinkTimeout);
+    Idle(&t->g, 9000);
+    Pick(t, 0, true);
+    CHECK(Console(&t->g, NextPick, t) == kGame_Ok);
+    CHECK(t->g.trades == 1);
+}
+
+static void TestUnevenTimes(void)
+{
+    for (uint32_t seed = 1; seed <= 150; seed++)
+    {
+        if (seed % Shards != Shard) continue;
+        const int failures = Failures;
+        Test_t *t = Setup(seed * 7919u);
+        t->g.lat_min = 8 + Rand(&t->g, 20);
+        t->g.lat_max = t->g.lat_min + Rand(&t->g, 100);
+        if (seed % 2)
+        {
+            t->g.pause_every = 4000 + Rand(&t->g, 12000);
+            t->g.pause_len = 2000;                  /* 100 ms */
+        }
+        const TradeParty_t before = t->g.party;
+        Pick(t, 1, true);
+        CHECK(Visit(t) == kGame_Ok);
+        CheckTraded(t, &before, 1, 0);
+        CHECK(TradeLink_State(&t->g.link) == kTradeLink_InRoom && t->received == 2);
+        if (Failures != failures) { printf("  seed %u, times %u to %u, pause %u\n", (unsigned)seed, t->g.lat_min, t->g.lat_max, t->g.pause_every); return; }
+    }
+}
+
+/* "trade_link_test 1 4" runs the second of four equal shares of the sweeps. */
+int main(int argc, char **argv)
+{
+    if (argc == 3)
+    {
+        Shard = (unsigned)atoi(argv[1]);
+        Shards = (unsigned)atoi(argv[2]);
+        if (Shards < 1 || Shard >= Shards) { printf("trade_link: no such share\n"); return 1; }
+    }
+    if (Shard == 0)
+    {
+        TestConnect();
+        TestPartiesArrive();
+        TestEverySlot();
+        TestTwoTrades();
+        TestMewAndCelebi();
+        TestLateApproval();
+        TestCancels();
+        TestOtherListener();
+        TestDeafAfterYes();
+        TestWrongRoom();
+        TestBadOffer();
+        TestGameGone();
+        TestOffAtOnce();
+        TestFrozenAtLinkCheck();
+    }
+    TestResetAnywhere();
+    TestOffAnywhere();
+    TestLostMessage();
+    TestUnevenTimes();
+    TestManyLost();
     if (Failures) { printf("trade_link: %d failures\n", Failures); return 1; }
     printf("trade_link: all checks passed\n");
     return 0;

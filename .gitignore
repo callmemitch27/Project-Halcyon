@@ -4,6 +4,12 @@
 *.gbc
 *.sav
 *.rtc
+*.srm
+*.ss[0-9]
+*.state
+*.sna
+*.pk2
+/roms/
 **/build/
 **/build-host*/
 **/managed_components/

@@ -38,8 +38,10 @@ typedef struct {
     uint64_t held_since;
     bool offered; uint8_t offered_byte;
     bool irq;
-    long drop_taken;                    /* lose the nth byte's event (0: never) */
-    long taken;
+    long drop_taken, drop_offer;        /* lose the nth message of that kind (0: never) */
+    long taken, offers;
+    unsigned loss_outside;              /* outside the blocks, lose one message in this many (0: none) */
+    uint64_t freeze_from, freeze_to;    /* the ESP32 does nothing at all */
     bool standing;                      /* offered, and the partner has not heard back */
 
     /* the game's memory */
@@ -50,6 +52,7 @@ typedef struct {
     unsigned timeout;                   /* wLinkTimeoutFrames */
     TradeParty_t party, ot;
     uint8_t evolve_from, evolve_to;     /* a received Pokemon that evolves */
+    unsigned deaf_ms;                   /* its port is off for this long during the animation */
     int saves, trades;
     bool in_block, committed;           /* what a cable pulled now would do */
     const char *step;
@@ -76,6 +79,7 @@ static uint32_t NowMs(const Game_t *g) { return (uint32_t)(g->now / kTicksPerMs)
 
 static void Push(Game_t *g, Queue_t *q, uint8_t type, uint8_t byte)
 {
+    if (g->loss_outside && !g->serial_only && Rand(g, g->loss_outside) == 0) return;
     if (q->tail - q->head >= kQueue) { printf("model queue full\n"); abort(); }
     uint64_t due = g->now + g->lat_min + Rand(g, g->lat_max - g->lat_min + 1);
     if (due < q->last) due = q->last;   /* one wire: nothing overtakes */
@@ -143,6 +147,7 @@ static void Tick(Game_t *g)
     {
         if (m.type == kCmd_Offer)
         {
+            if (++g->offers == g->drop_offer) continue;
             g->offered = true; g->offered_byte = m.byte;
             if (g->running && !g->internal) Exchange(g);
         }
@@ -163,7 +168,8 @@ static void Tick(Game_t *g)
     Interrupt(g);
 
     const bool busy = g->pause_every && g->now % g->pause_every < g->pause_len;
-    if (!busy)
+    const bool frozen = g->now >= g->freeze_from && g->now < g->freeze_to;
+    if (!busy && !frozen)
     {
         while (Pop(g, &g->events, &m))
         {
@@ -448,6 +454,12 @@ static void Trade(Game_t *g, int mine, int theirs)
     g->committed = true;
     g->step = "animation";
     Frames(g, 100);
+    if (g->deaf_ms)
+    {
+        g->running = false;
+        Pass(g, g->deaf_ms * kTicksPerMs);
+        StartExternal(g); Interrupt(g);
+    }
     Pass(g, 8000 * kTicksPerMs);
     got.data[kTradeData_Happiness] = 70;
     if (g->evolve_from && got.listed == g->evolve_from) got.listed = got.data[0] = g->evolve_to;
@@ -496,8 +508,8 @@ static GameResult_t Console(Game_t *g, Pick_t (*next)(void *ctx), void *ctx)
         for (;;)
         {
             g->step = "menu";
-            const Pick_t pick = next(ctx);
-            Pass(g, 700 * kTicksPerMs);
+            Pick_t pick = next(ctx);
+            Pass(g, (50 + Rand(g, 900)) * kTicksPerMs);
             g->step = "choosing";
             Nibble(g, 0x70, pick.slot < 0 ? 0x0F : (uint8_t)pick.slot);
             if (pick.slot < 0)
@@ -512,16 +524,18 @@ static GameResult_t Console(Game_t *g, Pick_t (*next)(void *ctx), void *ctx)
             if (g->other_mode == 0x0F) continue;
             const int theirs = g->other_mode;
             Frames(g, 100);
-            if (theirs >= g->ot.count) return kGame_Garbage;
+            /* A slot past the end reads as an impossible Pokemon, which the game refuses itself. */
+            if (theirs >= g->ot.count) pick.game_refuses = true;
             g->step = "last question";
+            const unsigned think = (50 + Rand(g, 900)) * kTicksPerMs;
             if (pick.game_refuses || !pick.yes)
             {
-                if (!pick.game_refuses) Pass(g, 900 * kTicksPerMs);
+                if (!pick.game_refuses) Pass(g, think);
                 Nibble(g, 0x70, 1);
                 Frames(g, 100);
                 continue;
             }
-            Pass(g, 900 * kTicksPerMs);
+            Pass(g, think);
             Nibble(g, 0x70, 2);
             if (g->other_mode == 1) { Frames(g, 100); continue; }
             Trade(g, pick.slot, theirs);

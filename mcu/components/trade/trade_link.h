@@ -17,6 +17,7 @@ enum {
     kTradeSlot_Refuse = 0xFF,
 
     kTradeLink_Gap_ms = 8,              // between bytes, except inside a block
+    kTradeLink_Retry_ms = 400,          // a byte not taken for this long is taken back and offered again
     kTradeLink_Gone_ms = 3000,          // no byte taken, or no block started, for this long
     kTradeLink_NextStep_ms = 5000,      // from the first link check to the second
     kTradeLink_Withdraw_ms = 250,       // a withdrawal nobody answered
@@ -74,11 +75,12 @@ typedef struct {
 
     bool offering, withdrawing;
     uint8_t offered;
-    uint32_t offer_ms, withdraw_ms, next_ms, since_ms;
+    uint32_t offer_ms, withdraw_ms, taken_ms, next_ms, since_ms;
 
     bool answering;                     // sending `answer` until the game moves on
     uint8_t answer;
     uint8_t after;                      // what then (trade_link.c)
+    bool doubt;                         // a message was lost: refuse until the player cancels
     uint8_t room, room_hold;            // the room check
     uint8_t searching;                  // transfers of 01 the game started in a row
 
@@ -100,7 +102,7 @@ void TradeLink_OnTaken(TradeLink_t *t, uint8_t game_byte, uint32_t now_ms);
 void TradeLink_OnWithdrawn(TradeLink_t *t, uint32_t now_ms);
 // The game started a transfer itself and holds it until it is answered.
 void TradeLink_OnMaster(TradeLink_t *t, uint8_t game_byte, uint32_t now_ms);
-// Call every few milliseconds.
+// Call every few milliseconds, after passing on all that the cable reported.
 void TradeLink_Poll(TradeLink_t *t, uint32_t now_ms);
 // The answer to an approve that returned kTradeAnswer_Later. Ignored otherwise.
 void TradeLink_Approve(TradeLink_t *t, bool yes);

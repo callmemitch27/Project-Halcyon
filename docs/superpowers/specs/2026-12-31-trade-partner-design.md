@@ -1,6 +1,6 @@
 # Trade partner (design)
 
-**Status:** written for the owner's review on 2026-12-31. Nothing is built. Nothing here has run in an emulator or on a Chromatic.
+**Status:** approved by the owner on 2026-12-31. Milestone 1 (the library) is built and passes host tests against a model of the game. Nothing here has run in an emulator or on a Chromatic.
 
 ## Why
 
@@ -154,6 +154,7 @@ The library takes the partner's party as data. A later wireless trade can feed i
 - One byte is outstanding at a time. The next is offered only when the last one is reported done.
 - The game also starts transfers itself: about once a frame while it looks for a partner, and again when leaving. The partner answers at once with a neutral byte, never `0x01` or `0x02`. These can cross the partner's own `0x01` offer, and the tests must cover that.
 - Outside a data block, an offer the game does not take is withdrawn after a timeout. **Inside a block it is never withdrawn**, because a withdrawal can race with a completed byte and lose step.
+- A message between the FPGA and the ESP32 can be lost. Outside a block the partner notices, because taking a byte back is confirmed only if the byte was still standing, and carries on. It never repeats a slot or a refusal: the game may already be at its last question, where every value but "refuse" means yes. It then refuses trades until the player cancels.
 - The game has no cancel inside a block, waits only about a second per byte, and does not check the party it is sent. So the partner keeps clocking without gaps, and never sends a partial or unchecked party. If step is lost anyway (a corrupted UART message), it stops and the row says `Restart the game`. Nothing is being saved at that point, so a restart returns to the save the game made at the attendant or after the last trade.
 - Estimated about 4 ms per byte and 4 seconds per full exchange. Unmeasured.
 
