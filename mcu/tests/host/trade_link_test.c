@@ -21,6 +21,8 @@ typedef struct {
     uint32_t approve_at;
     uint32_t stop_at;                   /* 0: never */
     int approvals_at_stop;
+    int freeze_after;                   /* ms from the partner's first pick or refusal, for 4 s; -1: never */
+    bool freeze_at_refusal;
     bool lossy;
 
     Pick_t picks[8];
@@ -47,7 +49,7 @@ static void Withdraw(void *ctx)
 {
     Test_t *t = ctx;
     t->withdrawals++;
-    CHECK(!InBlock(t) && !t->g.in_block);
+    CHECK(!InBlock(t) && (!t->g.in_block || TradeLink_State(&t->g.link) == kTradeLink_Lost));
     Push(&t->g, &t->g.cmds, kCmd_Withdraw, 0);
 }
 static void Reply(void *ctx, uint8_t byte)
@@ -69,10 +71,18 @@ static void Received(void *ctx, const TradeParty_t *game)
     t->received++;
     if (game) t->seen = *game; else memset(&t->seen, 0, sizeof(t->seen));
 }
+static void FreezeSoon(Test_t *t)
+{
+    if (t->freeze_after < 0) return;
+    t->g.freeze_from = t->g.now + (uint64_t)t->freeze_after * kTicksPerMs;
+    t->g.freeze_to = t->g.freeze_from + 4000 * kTicksPerMs;
+    t->freeze_after = -1;
+}
 static uint8_t Choose(void *ctx, uint8_t game_slot)
 {
     Test_t *t = ctx;
     (void)game_slot;
+    if (!t->freeze_at_refusal) FreezeSoon(t);
     t->chosen++;
     return t->my_slot;
 }
@@ -81,6 +91,7 @@ static TradeAnswer_t Approve(void *ctx, uint8_t game_slot, uint8_t my_slot)
     Test_t *t = ctx;
     (void)game_slot; (void)my_slot;
     t->approvals++;
+    if (t->freeze_at_refusal) FreezeSoon(t);
     if (t->answer == kTradeAnswer_Later) t->approve_at = NowMs(&t->g) + t->approve_after_ms;
     return t->answer;
 }
@@ -121,6 +132,7 @@ static Test_t *Setup(uint32_t seed)
     t->host = (TradeLinkHost_t){t, Offer, Withdraw, Reply, NextParty, Received, Choose, Approve, Traded};
     t->offer = TestParty("PARTNER", 90, 6);
     t->answer = kTradeAnswer_Yes;
+    t->freeze_after = -1;
     t->g.rng = seed;
     t->g.lat_min = 10; t->g.lat_max = 40;   /* 0.5 to 2 ms each way */
     t->g.party = TestParty("GOLD", 10, 6);
@@ -520,13 +532,86 @@ static void TestManyLost(void)
     CHECK(done > (int)(300 / Shards) && refused > (int)(300 / Shards));
 }
 
+/* The ESP32 stops for a while at any moment of the visit. */
+static void TestFrozenAnywhere(void)
+{
+    int done = 0;
+    for (unsigned i = 0; i < 1600; i++)
+    {
+        if (i % Shards != Shard) continue;
+        const int failures = Failures;
+        Test_t *t = Setup(i + 1);
+        const unsigned at = 4000 + i / 2 * 25;
+        t->my_slot = (uint8_t)(i / 2 % 6);
+        t->answer = i / 4 % 2 ? kTradeAnswer_Yes : kTradeAnswer_No;
+        t->g.freeze_from = (uint64_t)at * kTicksPerMs;
+        t->g.freeze_to = t->g.freeze_from + (2500 + i % 7 * 900) * kTicksPerMs;
+        Pick(t, (int)(i / 12 % 6), true);
+        const int r = Visit(t);
+        CHECK(r == kGame_Ok || r == kGame_LinkTimeout || TradeLink_State(&t->g.link) == kTradeLink_Lost);
+        CHECK(t->g.trades == t->traded && t->g.trades <= t->approvals && !t->g.committed);
+        if (t->answer == kTradeAnswer_No) CHECK(t->g.trades == 0);
+        done += t->g.trades;
+        if (Failures != failures) { printf("  frozen at %u ms (%u), slot %d, state %d\n", at, i, t->my_slot, (int)TradeLink_State(&t->g.link)); return; }
+    }
+    if (done <= (int)(200 / Shards)) printf("  only %d trades\n", done);
+    CHECK(done > (int)(200 / Shards));
+}
+
+/* The same, at every millisecond after the partner's slot or refusal went out,
+ * with a player who answers at once. The game keeps the last byte it got: if
+ * that is a slot, it is "yes" at the last question, whoever sent it and when. */
+static void TestFrozenAfterAnswer(void)
+{
+    for (int i = 0; i < 800; i++)
+    {
+        if ((unsigned)i % Shards != Shard) continue;
+        const int failures = Failures;
+        Test_t *t = Setup((uint32_t)i + 1);
+        const TradeParty_t before = t->g.party;
+        t->freeze_at_refusal = i % 2;
+        t->freeze_after = i / 2;
+        t->my_slot = (uint8_t)(i / 2 % 6);
+        t->answer = kTradeAnswer_No;
+        Pick(t, 2, true);
+        Pick(t, 1, true);
+        CHECK(Visit(t) == kGame_Ok);
+        CHECK(t->g.trades == 0 && !t->g.committed && SameParty(&t->g.party, &before));
+        if (Failures != failures) { printf("  frozen %d ms after, refusal %d, slot %d\n", i / 2, i % 2, t->my_slot); return; }
+    }
+}
+
+/* Party bytes 01 and 02 mean something to a game that looks for a friend. A
+ * reset inside a block may cost one attempt at the attendant, not more, and
+ * none once the partner shows that step was lost. */
+static void TestResetInBlocks(void)
+{
+    for (unsigned i = 0; i < 300; i++)
+    {
+        if (i % Shards != Shard) continue;
+        const int failures = Failures;
+        Test_t *t = Setup(i + 1);
+        for (int k = 0; k < 6; k++)
+            for (int b = kTradeData_StatExp; b < kTradeData_Pp; b++) t->offer.mon[k].data[b] = (uint8_t)(1 + (b & 1));
+        t->g.reset_at = (uint64_t)(5300 + i * 10) * kTicksPerMs;
+        if (Visit(t) != -kStop_Reset) continue;
+        PowerOn(&t->g);
+        t->g.reset_at = 0;
+        const bool late = i / Shards % 2;
+        Idle(&t->g, late ? 5000 : 30);
+        if (!late && setjmp(t->g.out) == 0) { Attendant(&t->g, 1, 100); Idle(&t->g, 500); }
+        CheckFreshTrade(t);
+        if (Failures != failures) { printf("  reset in block, run %u, late %d\n", i, late); return; }
+    }
+}
+
 static void TestFrozenAtLinkCheck(void)
 {
     Test_t *t = Setup(12);
     if (setjmp(t->g.out)) { CHECK(!"the game hung"); return; }
     CHECK(Attendant(&t->g, 1, 500) == kGame_Ok);
     t->g.freeze_from = t->g.now + 200 * kTicksPerMs;
-    t->g.freeze_to = t->g.now + 32000 * kTicksPerMs;
+    t->g.freeze_to = t->g.now + 18000 * kTicksPerMs;
     CHECK(Console(&t->g, NextPick, t) == kGame_LinkTimeout);
     Idle(&t->g, 9000);
     Pick(t, 0, true);
@@ -588,6 +673,9 @@ int main(int argc, char **argv)
     TestLostMessage();
     TestUnevenTimes();
     TestManyLost();
+    TestFrozenAnywhere();
+    TestFrozenAfterAnswer();
+    TestResetInBlocks();
     if (Failures) { printf("trade_link: %d failures\n", Failures); return 1; }
     printf("trade_link: all checks passed\n");
     return 0;

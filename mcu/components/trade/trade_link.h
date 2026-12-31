@@ -17,8 +17,11 @@ enum {
     kTradeSlot_Refuse = 0xFF,
 
     kTradeLink_Gap_ms = 8,              // between bytes, except inside a block
+    kTradeLink_Read_ms = 50,            // for the game to read an answer that is given once (3 frames)
+    kTradeLink_NoSign_ms = 1000,        // and then to show that it has moved on
+    kTradeLink_BlockGap_ms = 400,       // inside a block the game goes on by itself after about 1 s
     kTradeLink_Retry_ms = 400,          // a byte not taken for this long is taken back and offered again
-    kTradeLink_Gone_ms = 3000,          // no byte taken, or no block started, for this long
+    kTradeLink_Gone_ms = 3000,          // no byte taken for this long
     kTradeLink_NextStep_ms = 5000,      // from the first link check to the second
     kTradeLink_Withdraw_ms = 250,       // a withdrawal nobody answered
 };
@@ -79,6 +82,8 @@ typedef struct {
 
     bool answering;                     // sending `answer` until the game moves on
     uint8_t answer;
+    bool given;                         // an answer that may be given only once was taken
+    uint32_t given_ms;
     uint8_t after;                      // what then (trade_link.c)
     bool doubt;                         // a message was lost: refuse until the player cancels
     uint8_t room, room_hold;            // the room check

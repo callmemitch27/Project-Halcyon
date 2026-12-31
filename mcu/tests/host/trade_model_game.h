@@ -261,6 +261,9 @@ static void LinkTransfer(Game_t *g, uint8_t prefix)
     g->send = (uint8_t)(prefix + g->my_action);
     Receive(g, prefix);
 }
+static bool Nibble(Game_t *g, uint8_t prefix, uint8_t action);
+/* The steps the player sees: "Waiting...!" is on screen for 50 frames first. */
+static void ShownNibble(Game_t *g, uint8_t action) { Frames(g, 50); Nibble(g, 0x70, action); }
 /* False: the time limit ran out. */
 static bool Nibble(Game_t *g, uint8_t prefix, uint8_t action)
 {
@@ -279,11 +282,11 @@ static bool Nibble(Game_t *g, uint8_t prefix, uint8_t action)
     g->other_mode = g->other_action;
     return true;
 }
-static bool TimedNibble(Game_t *g, uint8_t prefix, uint8_t action, unsigned frames)
+static bool TimedNibble(Game_t *g, uint8_t prefix, uint8_t action, unsigned frames, unsigned retry)
 {
     for (int attempt = 0; attempt < 2; attempt++)
     {
-        g->timeout = frames;
+        g->timeout = attempt ? retry : frames;
         if (Nibble(g, prefix, action)) { g->timeout = 0; return true; }
         for (int i = 0; i < 10; i++) { Frames(g, 1); g->send = 0; }
     }
@@ -401,7 +404,14 @@ static GameResult_t Attendant(Game_t *g, uint8_t room, unsigned save_ms)
         StartInternal(g);
         Frames(g, 1);
     }
-    if (g->status == kStatus_Internal) return kGame_Garbage;    /* the partner must be the clock */
+    if (g->status == kStatus_Internal)
+    {
+        /* The game took the clock itself. It asks in vain, then gives up. */
+        Frames(g, 53);
+        for (int i = 0; i < 768 + 128; i++) { g->sb = 0x61; StartInternal(g); Frames(g, 1); }
+        LeaveLink(g);
+        return kGame_LinkTimeout;
+    }
     g->send = 0; Frames(g, 1); g->send = 0;
     Frames(g, 50);
     g->step = "save question";
@@ -409,7 +419,7 @@ static GameResult_t Attendant(Game_t *g, uint8_t room, unsigned save_ms)
 
     g->step = "attendant check";
     Frames(g, 2);
-    if (!TimedNibble(g, 0x60, 1, 0x300)) { LeaveLink(g); return kGame_LinkTimeout; }
+    if (!TimedNibble(g, 0x60, 1, 768, 128)) { LeaveLink(g); return kGame_LinkTimeout; }
     if (g->other_mode == 0) return kGame_Gen1;
 
     g->step = "room check";
@@ -468,7 +478,7 @@ static void Trade(Game_t *g, int mine, int theirs)
     uint8_t check = 0;
     if (gone == 151 || got.listed == 151) check = 1;
     else if (gone == 251 || got.listed == 251) check = 2;
-    do Nibble(g, 0x70, check); while (check && g->other_action != check);
+    do ShownNibble(g, check); while (check && g->other_action != check);
     g->step = "saving";
     g->committed = false;
     g->trades++;
@@ -489,9 +499,9 @@ static GameResult_t Console(Game_t *g, Pick_t (*next)(void *ctx), void *ctx)
         memset(s_seed, 0xFD, 7);
         for (int i = 7; i < 17; i++) s_seed[i] = (uint8_t)Rand(g, 0xFD);
         Frames(g, 2);
-        bool ok = TimedNibble(g, 0x70, 5, 0x300);
-        if (ok) { Pass(g, 110 * kTicksPerMs); ok = g->other_mode == 5; }
-        if (ok) ok = TimedNibble(g, 0x70, 6, 0x132) && g->other_mode == 6;
+        bool ok = TimedNibble(g, 0x70, 5, 768, 128);
+        if (ok) { Pass(g, 437 * kTicksPerMs); ok = g->other_mode == 5; }
+        if (ok) ok = TimedNibble(g, 0x70, 6, 50, 12) && g->other_mode == 6;
         if (!ok) { g->step = "in room"; return kGame_LinkTimeout; }
 
         g->step = "blocks";
@@ -511,7 +521,7 @@ static GameResult_t Console(Game_t *g, Pick_t (*next)(void *ctx), void *ctx)
             Pick_t pick = next(ctx);
             Pass(g, (50 + Rand(g, 900)) * kTicksPerMs);
             g->step = "choosing";
-            Nibble(g, 0x70, pick.slot < 0 ? 0x0F : (uint8_t)pick.slot);
+            ShownNibble(g, pick.slot < 0 ? 0x0F : (uint8_t)pick.slot);
             if (pick.slot < 0)
             {
                 if (g->other_mode != 0x0F) continue;
@@ -524,19 +534,21 @@ static GameResult_t Console(Game_t *g, Pick_t (*next)(void *ctx), void *ctx)
             if (g->other_mode == 0x0F) continue;
             const int theirs = g->other_mode;
             Frames(g, 100);
-            /* A slot past the end reads as an impossible Pokemon, which the game refuses itself. */
-            if (theirs >= g->ot.count) pick.game_refuses = true;
+            /* The slot just past the end holds the list's end mark, which the game
+             * refuses itself. Further on it finds only zeros and accepts them. */
+            if (theirs > g->ot.count) return kGame_Garbage;
+            if (theirs == g->ot.count) pick.game_refuses = true;
             g->step = "last question";
             const unsigned think = (50 + Rand(g, 900)) * kTicksPerMs;
             if (pick.game_refuses || !pick.yes)
             {
                 if (!pick.game_refuses) Pass(g, think);
-                Nibble(g, 0x70, 1);
+                ShownNibble(g, 1);
                 Frames(g, 100);
                 continue;
             }
             Pass(g, think);
-            Nibble(g, 0x70, 2);
+            ShownNibble(g, 2);
             if (g->other_mode == 1) { Frames(g, 100); continue; }
             Trade(g, pick.slot, theirs);
             break;                      /* the parties are exchanged again */

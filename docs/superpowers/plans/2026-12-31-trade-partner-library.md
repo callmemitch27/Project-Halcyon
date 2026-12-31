@@ -32,7 +32,8 @@
 ## Decisions
 
 - Neutral byte `00`, for polling and for transfers the game starts.
-- A step's answer is sent until the game sends `00` (it has moved on), then neutral again. This is what keeps a stale answer from being read at the next step.
+- A step's answer is sent until the game sends `00` (it has moved on), then neutral again. **A slot or a refusal is sent once only**, then neutral after 50 ms. The game reads and clears it while it waits, so nothing that means "yes" is left behind if the ESP32 stops right there (found in review).
+- A gap of 400 ms inside a block means step is lost: after about 1 s the game goes on by itself with a party that is not the one sent.
 - A lost message is noticed in under 0.7 s, by taking the byte back: the bridge confirms that only if the byte was still standing. The partner then goes neutral. Most answers can be given again. A slot or a refusal can not, because the game may be at its last question by then, so every pick is refused until the player cancels (`doubt`).
 - The check byte is answered with whatever the game sent, so the two always match.
 - Three transfers of `01` started by the game, with none of its own steps in between, mean it is looking for a friend again: go back to waiting. This is the only way out after "yes" other than finishing.
@@ -121,4 +122,4 @@ The model game is ordinary blocking code. Each step of its time moves the simula
 - [x] `.gitignore` gains `*.pk2`, `*.srm`, `*.ss[0-9]`, `*.state`, `*.sna`, `/roms/`; check each with `git check-ignore`, and that no tracked file is newly ignored.
 - [x] `CHANGES.md` entry. Host tests registered in CMake.
 - [x] Run the repository's host tests as far as this machine allows, and report what could not run.
-- [ ] One fresh reviewer reads the whole branch. Fix, commit, push, stop for the owner's review.
+- [x] One fresh reviewer reads the whole branch. Fix, commit, push, stop for the owner's review.

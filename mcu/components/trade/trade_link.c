@@ -21,6 +21,7 @@ enum {
 
     kRoomHold = 10,             // room bytes still sent after the game's last one
     kSearchingCount = 3,
+    kBlockWait = 1000,          // bytes taken before a block that never begins is given up
 };
 
 // What follows an answer, once the game has moved on.
@@ -44,7 +45,17 @@ static void Answer(TradeLink_t *t, uint8_t byte, uint8_t after)
     t->answering = true;
     t->answer = byte;
     t->after = after;
+    t->given = false;
     t->searching = 0;
+}
+
+// The game keeps the last byte it got until some step reads it. At its last
+// question every byte 70 to 7F but "no" means yes, so a slot or a refusal must
+// never be left there, not even when this side stops right after sending it.
+// The game is waiting when it is given, and reads it once: so it is sent once.
+static bool OnlyOnce(const TradeLink_t *t)
+{
+    return t->answering && (t->after == kAfter_Confirm || t->after == kAfter_Choose);
 }
 
 // ---------------------------------------------------------------- the blocks
@@ -86,16 +97,25 @@ static void PartiesExchanged(TradeLink_t *t, uint32_t now_ms)
     t->host->received(t->host->ctx, ok ? &t->game : NULL);
 }
 
-static void BlockTaken(TradeLink_t *t, uint8_t byte, uint32_t now_ms)
+static void BlockTaken(TradeLink_t *t, uint8_t byte, uint32_t gap_ms, uint32_t now_ms)
 {
+    // After a long gap the game may have filled in bytes of its own, and would
+    // show a party that is not the one sent. Only its wait for the first block is safe.
+    if (gap_ms >= kTradeLink_BlockGap_ms && (t->synced || t->block != kBlock_Seed))
+    {
+        Enter(t, kTradeLink_Lost, now_ms);
+        return;
+    }
     if (!t->synced)
     {
         // The first byte of a block is repeated until the other side is there
         // too. The mail block has no such wait: both sides drop one byte.
         t->synced = t->block == kBlock_Mail || byte == kTradeByte_Preamble;
         // The game takes bytes but never begins: before the first block, its
-        // link check failed and it is back in the room. Later there is no such excuse.
-        if (!t->synced && now_ms - t->since_ms >= kTradeLink_Gone_ms)
+        // link check failed and it is back in the room. Later there is no such
+        // excuse. Counted, not timed: this side may have been stopped meanwhile.
+        if (t->synced) t->pos = 0;
+        else if (++t->pos >= kBlockWait)
             Enter(t, t->block == kBlock_Seed ? kTradeLink_InRoom : kTradeLink_Lost, now_ms);
         return;
     }
@@ -204,11 +224,30 @@ static bool AtNextStep(const TradeLink_t *t, uint8_t byte)
     }
 }
 
+// It is not known whether the game got the last answer: refuse from here on.
+static void StartDoubt(TradeLink_t *t, uint32_t now_ms)
+{
+    Enter(t, kTradeLink_Choosing, now_ms);
+    t->doubt = true;
+}
+
 static void StepTaken(TradeLink_t *t, uint8_t byte, uint32_t now_ms)
 {
     if (t->answering)
     {
         const bool next = AtNextStep(t, byte);
+        if (OnlyOnce(t) && !t->given)
+        {
+            t->given = true;
+            t->given_ms = now_ms;
+            t->next_ms = now_ms + kTradeLink_Read_ms;
+            return;
+        }
+        if (OnlyOnce(t) && byte != 0 && byte >= kSlot && byte <= kCancel && now_ms - t->given_ms >= kTradeLink_NoSign_ms)
+        {
+            StartDoubt(t, now_ms);      // still asking, or asking the next thing
+            return;
+        }
         if (byte != 0 && !next) return;
         Answered(t, now_ms);
         if (!next || t->state == kTradeLink_Exchanging) return;
@@ -266,7 +305,7 @@ static uint8_t NextByte(const TradeLink_t *t)
 {
     if (t->state == kTradeLink_Waiting) return kSearchExternal;
     if (t->state == kTradeLink_Exchanging) return BlockByte(t);
-    if (t->answering) return t->answer;
+    if (t->answering) return t->given ? kNeutral : t->answer;
     if (t->state == kTradeLink_Attendant && t->room_hold > 0) return kTradeCenter;
     return kNeutral;
 }
@@ -323,11 +362,7 @@ static void MessageLost(TradeLink_t *t, uint32_t now_ms)
     t->next_ms = now_ms;
     // Most answers mean nothing at a later step and can be repeated. A slot or
     // a refusal could be read as "yes" at the last question, so they are not.
-    if (t->answering && (t->after == kAfter_Confirm || t->after == kAfter_Choose))
-    {
-        Enter(t, kTradeLink_Choosing, now_ms);
-        t->doubt = true;
-    }
+    if (OnlyOnce(t) && !t->given) StartDoubt(t, now_ms);
 }
 
 static void CheckTimes(TradeLink_t *t, uint32_t now_ms)
@@ -341,10 +376,11 @@ static void CheckTimes(TradeLink_t *t, uint32_t now_ms)
         {
             if (waited >= kTradeLink_Gone_ms) Enter(t, kTradeLink_Lost, now_ms);
         }
-        else if (t->state != kTradeLink_Lost && waited >= kTradeLink_Retry_ms) TakeBack(t, now_ms);
+        // Lost: a game that is restarted must not find an old byte.
+        else if (waited >= kTradeLink_Retry_ms) TakeBack(t, now_ms);
     }
     if (t->withdrawing && now_ms - t->withdraw_ms >= kTradeLink_Withdraw_ms) MessageLost(t, now_ms);
-    if (t->state == kTradeLink_LinkCheck && now_ms - t->since_ms >= kTradeLink_NextStep_ms)
+    if (t->state == kTradeLink_LinkCheck && CanLeave(t) && now_ms - t->since_ms >= kTradeLink_NextStep_ms)
         Enter(t, kTradeLink_InRoom, now_ms);
 }
 
@@ -367,10 +403,11 @@ void TradeLink_OnTaken(TradeLink_t *t, uint8_t game_byte, uint32_t now_ms)
 {
     if (!t->offering) return;
     t->offering = t->withdrawing = false;
+    const uint32_t gap_ms = now_ms - t->taken_ms;
     t->taken_ms = now_ms;
     t->next_ms = now_ms + kTradeLink_Gap_ms;
     if (t->leaving) { LeaveIfPossible(t, now_ms); return; }
-    if (t->state == kTradeLink_Exchanging) BlockTaken(t, game_byte, now_ms);
+    if (t->state == kTradeLink_Exchanging) BlockTaken(t, game_byte, gap_ms, now_ms);
     else StepTaken(t, game_byte, now_ms);
     if (t->state == kTradeLink_Exchanging) Offer(t, now_ms);
     else LeaveIfPossible(t, now_ms);
@@ -384,6 +421,7 @@ void TradeLink_OnWithdrawn(TradeLink_t *t, uint32_t now_ms)
     // The byte had been standing all along: the game is busy or gone. After
     // "yes" the partner stays however long it takes.
     if (!t->leaving && t->state != kTradeLink_Waiting && t->state != kTradeLink_Finishing &&
+        t->state != kTradeLink_Lost &&
         now_ms - t->taken_ms >= kTradeLink_Gone_ms)
         Enter(t, kTradeLink_Waiting, now_ms);
     LeaveIfPossible(t, now_ms);
