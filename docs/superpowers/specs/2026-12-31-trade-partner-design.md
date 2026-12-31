@@ -224,7 +224,7 @@ Trainer name and ID are stored only on the device. They are part of its settings
 Work stops after each one for the owner's review.
 
 1. **Library.** Partner library and host tests against a model game: serialisation, patch lists (including `FE` at both ends of each part), every state, timeouts, and cancel at every stage. `.gitignore` rules.
-2. **Desktop harness.** SameBoy's core (Expat licence), fetched at a pinned commit and not committed. It takes ROM and save paths on the command line and works on a **copy** of the save. English Crystal 1.0 and 1.1. A full trade, cancels at each step, and a reload of the save afterwards.
+2. **Desktop harness.** SameBoy's core (Expat licence), fetched at a pinned version and checksum and not committed. It runs as a program that takes ROM and save paths, or as one web page file that the owner opens and gives the two files; the page can not connect to anything. Either works on a **copy** of the save. English Crystal 1.0 and 1.1. A full trade, cancels at each step, and a reload of the save afterwards.
 3. **ESP32 bridge.** Port owner, wrapper and menu page with the placeholder partner. A test command that writes a file at the confirm step, for the owner to try with an SD game. **No FPGA change.** The existing link tests must pass, including the comparison with the bridge off. Exact build, flash and recovery steps.
 4. **My own.** Two rounds, the matching rule, and all ten trade evolutions in the harness: four without an item, six with one. Everstone, mail, eggs and several trades in a row.
 5. **Created and From file.** 5a: `.pk2` reading, validation, list and safety copy. 5b: species data and move rules. 5c: the creator menu.

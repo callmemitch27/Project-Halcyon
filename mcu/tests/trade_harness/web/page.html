@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Nothing on this page can reach a network: only its own code may run, and no connection is allowed. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'">
+<title>Trade partner test</title>
+<style>
+:root { color-scheme: light dark; --bg: #f6f6f4; --fg: #1c1d1f; --dim: #62656a; --line: #d5d6d3; --card: #fff; --go: #1f5fbf; --ok: #1b7a3d; --bad: #b3261e; }
+@media (prefers-color-scheme: dark) { :root { --bg: #17181a; --fg: #ececea; --dim: #a2a5aa; --line: #3a3c40; --card: #212326; --go: #7fb0ff; --ok: #6fd08f; --bad: #ff8a80; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 26px; line-height: 1.2; margin: 0 0 8px; }
+h2 { font-size: 18px; margin: 32px 0 8px; }
+p { margin: 0 0 12px; }
+.dim { color: var(--dim); }
+.pick { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+label { display: block; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+label b { display: block; }
+input[type=file] { margin-top: 8px; max-width: 100%; font: inherit; }
+button { font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 8px; border: 1px solid var(--go); background: var(--go); color: var(--bg); cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
+#say { min-height: 1.5em; margin: 12px 0; }
+.bad { color: var(--bad); } .ok { color: var(--ok); }
+#screens { display: flex; gap: 10px; flex-wrap: wrap; }
+canvas { width: 160px; height: 144px; image-rendering: pixelated; background: #000; border-radius: 4px; }
+ol { padding-left: 28px; margin: 0; }
+li { padding: 5px 0; border-bottom: 1px solid var(--line); }
+li span { float: right; font-weight: 600; margin-left: 12px; }
+pre { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+<h1>Trade partner test</h1>
+<p>Runs your copy of Pokemon Crystal in an emulator on this page and makes it trade with the Trade partner, ten different ways.</p>
+<p class="dim">Your files stay on this device. This page is blocked from connecting to anything, and it never changes your ROM or save: it works on copies in memory.</p>
+
+<h2>1. Your files</h2>
+<div class="pick">
+<label><b>Game ROM</b><span class="dim">English Pokemon Crystal, version 1.0 or 1.1 (.gbc)</span><input type="file" id="rom"></label>
+<label><b>Save</b><span class="dim">Saved upstairs in a Pokemon Center, with at least two Pokemon that can battle (.sav)</span><input type="file" id="save"></label>
+</div>
+<p id="say" role="status"></p>
+
+<h2>2. Run</h2>
+<p><button id="go" disabled>Run the tests</button></p>
+<p class="dim" id="time">It plays by itself. Keep this tab open and in front, or the browser may slow it down.</p>
+<div id="screens" hidden></div>
+<ol id="list"></ol>
+
+<div id="done" hidden>
+<h2>3. Result</h2>
+<p id="sum"></p>
+<p><button id="copy">Copy the report</button> <span id="copied" role="status"></span></p>
+<p class="dim">If a test failed, the report includes the words on the game's screen at that moment, which can include your trainer's or Pokemon's names. Read it before you share it.</p>
+<pre id="report"></pre>
+</div>
+
+<h2>About</h2>
+<p class="dim">Emulator only: a pass here does not show that it works on a Chromatic. Uses the core of SameBoy 1.0.2, Copyright (c) 2015-2025 Lior Halphon, under the Expat licence. Part of Project Halcyon, GPL-3.0. Not affiliated with or endorsed by Nintendo, Game Freak, Creatures or The Pokemon Company. No game or save is included.</p>
+<details class="dim"><summary>SameBoy licence</summary><pre>@LICENCE@</pre></details>
+</main>
+<script type="text/plain" id="code">@CODE@</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const url = URL.createObjectURL(new Blob([$("code").textContent], {type: "text/javascript"}));
+const files = {rom: null, save: null};
+let names = [], game = "", running = false, report = "";
+
+/* One worker, one job; the answer ends it. */
+function work(job, on) {
+  const w = new Worker(url);
+  w.onmessage = m => { on(m.data); if (m.data.end) w.terminate(); };
+  w.onerror = e => { w.terminate(); on({end: true, error: e.message || "The page's code did not start."}); };
+  /* For testing the page itself with the program in test_game/. */
+  w.postMessage({...job, standIn: location.hash === "#stand-in"});
+}
+function say(text, cls) { $("say").textContent = text; $("say").className = cls || ""; }
+
+function check() {
+  $("go").disabled = true;
+  if (!files.rom || !files.save) return;
+  say("Checking the files...");
+  const rom = files.rom, save = files.save;
+  work({kind: "check", rom, save}, m => {
+    if (rom !== files.rom || save !== files.save) return;
+    if (m.error) return say(m.error, "bad");
+    game = m.game; names = m.names;
+    say("Ready: " + game, "ok");
+    list();
+    $("go").disabled = running;
+  });
+}
+for (const id of ["rom", "save"]) $(id).addEventListener("change", async () => {
+  const f = $(id).files[0];
+  files[id] = null;
+  if (f && f.size > 8 << 20) say("That file is too large.", "bad");
+  else if (f) files[id] = new Uint8Array(await f.arrayBuffer());
+  check();
+});
+
+function list() {
+  $("list").replaceChildren(...names.map(n => {
+    const li = document.createElement("li"), s = document.createElement("span");
+    li.append(s, n[0].toUpperCase() + n.slice(1));
+    return li;
+  }));
+}
+function mark(i, text, cls) { const s = $("list").children[i].firstChild; s.textContent = text; s.className = cls || "dim"; }
+
+$("go").addEventListener("click", () => {
+  running = true;
+  $("go").disabled = true;
+  for (const id of ["rom", "save"]) $(id).disabled = true;
+  $("done").hidden = true;
+  $("copied").textContent = "";
+  list();
+  const lanes = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1));
+  const out = names.map(() => ({ok: false, lines: []}));
+  let next = 0, left = names.length;
+  $("screens").hidden = false;
+  $("screens").replaceChildren();
+  for (let l = 0; l < lanes; l++) {
+    const c = document.createElement("canvas");
+    c.width = 160; c.height = 144;
+    c.setAttribute("aria-label", "The game being played");
+    c.setAttribute("role", "img");
+    $("screens").append(c);
+    const g = c.getContext("2d");
+    const start = () => {
+      if (next >= names.length) return;
+      const i = next++, t0 = Date.now();
+      mark(i, "Running...");
+      work({kind: "run", scenario: i, rom: files.rom, save: files.save}, m => {
+        if (m.screen) g.putImageData(new ImageData(new Uint8ClampedArray(m.screen), 160, 144), 0, 0);
+        if (m.line) out[i].lines.push(m.line.trimEnd());
+        if (!m.end) return;
+        out[i].ok = !!m.ok;
+        if (m.error) out[i].lines.push("  The test stopped: " + m.error);
+        out[i].s = Math.round((Date.now() - t0) / 1000);
+        mark(i, m.ok ? "Passed" : "Failed", m.ok ? "ok" : "bad");
+        if (--left === 0) finish(out); else start();
+      });
+    };
+    start();
+  }
+});
+
+function finish(out) {
+  const good = out.filter(o => o.ok).length;
+  report = ["Trade partner test, @VERSION@", game, good + " of " + out.length + " passed", "",
+    ...out.flatMap((o, i) => [(o.ok ? "PASS " : "FAIL ") + (i + 1) + ". " + names[i] + " (" + o.s + " s)", ...o.lines])].join("\n");
+  $("sum").textContent = good === out.length ? "All " + good + " tests passed." : good + " of " + out.length + " tests passed.";
+  $("sum").className = good === out.length ? "ok" : "bad";
+  $("report").textContent = report;
+  $("done").hidden = false;
+  $("done").scrollIntoView({behavior: "smooth"});
+  running = false;
+  $("go").disabled = false;
+  $("go").textContent = "Run again";
+  for (const id of ["rom", "save"]) $(id).disabled = false;
+}
+$("copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(report); $("copied").textContent = "Copied."; }
+  catch {
+    getSelection().selectAllChildren($("report"));
+    $("copied").textContent = document.execCommand("copy") ? "Copied." : "Select the text below and copy it.";
+  }
+});
+</script>
+</body>
+</html>
