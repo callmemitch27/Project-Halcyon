@@ -6,12 +6,12 @@
 #include <string.h>
 
 enum { kNoSafety = 4 };
-typedef struct { TradeMon_t Mon; bool Ready, Given, AsPlayer; char Name[16]; } Chosen_t;
+typedef struct { TradeMon_t Mon; bool Ready, Given, AsPlayer; char Name[16]; uint32_t Version; } Chosen_t;
 
 static portMUX_TYPE Lock = portMUX_INITIALIZER_UNLOCKED;
 static uint8_t Setting;                         /* TradeGet_t, and kNoSafety */
 static Chosen_t Chosen[kNumTradeGet];           /* [kTradeGet_Own] is not used */
-static uint32_t Version, Taken;                 /* of the choices; of the one the partner has */
+static uint32_t Taken;                          /* the Version the partner has */
 static TradeGet_t TakenHow;
 static bool Known;
 
@@ -96,7 +96,7 @@ void TradeChoice_Set(TradeGet_t How, const TradeMon_t *Mon, bool AsPlayer, const
     C->Ready = true;
     C->Given = false;
     snprintf(C->Name, sizeof(C->Name), "%s", Name);
-    Version++;
+    C->Version++;
     portEXIT_CRITICAL(&Lock);
 }
 void TradeChoice_Get(TradeChoice_t *Out)
@@ -104,15 +104,20 @@ void TradeChoice_Get(TradeChoice_t *Out)
     portENTER_CRITICAL(&Lock);
     const TradeGet_t How = TradeChoice_How();
     const Chosen_t *C = &Chosen[How];
-    *Out = (TradeChoice_t){.own = How == kTradeGet_Own, .safety = !(Setting & kNoSafety), .ready = C->Ready, .as_player = C->AsPlayer, .mon = C->Mon};
-    Taken = Version;
+    *Out = (TradeChoice_t){.own = How == kTradeGet_Own, .ready = C->Ready, .as_player = C->AsPlayer, .mon = C->Mon};
+    Taken = C->Version;
     TakenHow = How;
     portEXIT_CRITICAL(&Lock);
+}
+bool TradeChoice_Safety(void)
+{
+    const uint8_t Now = Setting;
+    return !(Now & kNoSafety) || (Now & 3u) == kTradeGet_Own;
 }
 void TradeChoice_Given(void)
 {
     portENTER_CRITICAL(&Lock);
-    if (Taken == Version) { Chosen[TakenHow].Ready = false; Chosen[TakenHow].Given = true; }
+    if (Taken == Chosen[TakenHow].Version) { Chosen[TakenHow].Ready = false; Chosen[TakenHow].Given = true; }
     portEXIT_CRITICAL(&Lock);
 }
 

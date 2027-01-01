@@ -33,7 +33,6 @@ typedef struct {
 
 typedef struct {
     bool own;
-    bool safety;                        // keep a copy of what the player gives away (not for own)
     bool ready;                         // there is a Pokemon to give
     bool as_player;                     // with the player as its trainer
     TradeMon_t mon;
@@ -43,6 +42,9 @@ typedef struct {
     void *ctx;
     // Asked before each exchange. Later changes wait for the next one.
     void (*choice)(void *ctx, TradeChoice_t *out);
+    // Whether to keep what the player gives away (not asked for own). Asked at the
+    // moment itself, so it is what the menu says then.
+    bool (*safety)(void *ctx);
     // Writes the Pokemon the player gives away and reads it back. May take long.
     bool (*save_copy)(void *ctx, const TradeMon_t *m);
     void (*given)(void *ctx);           // the chosen Pokemon is gone

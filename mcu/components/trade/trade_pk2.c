@@ -1,6 +1,7 @@
 // trade_pk2.c: see trade_pk2.h. Released under the GNU General Public License v3.0.
 #include "trade_pk2.h"
 #ifdef TRADE_HAS_DATA
+#include "trade_data.h"
 #include "trade_make.h"
 #endif
 
@@ -11,6 +12,26 @@ enum { kDataAt = 3, kOtAt = kDataAt + kTrade_DataLen, kNickAt = kOtAt + kTrade_N
 static bool AllZero(const uint8_t *at, int n)
 {
     while (n--) if (*at++) return false;
+    return true;
+}
+
+// What the game can hold but never has: it stops at the first empty move, and
+// draws no number over 999.
+static bool Usual(const TradeMon_t *m)
+{
+    const uint8_t *d = m->data;
+    for (int i = 0; i < 6; i++)
+        if (d[kTradeData_MaxHp + 2 * i] * 256 + d[kTradeData_MaxHp + 2 * i + 1] > 999) return false;
+    for (int i = 0; i < 4; i++)
+    {
+        const uint8_t move = d[kTradeData_Moves + i];
+        if (!move && i < 3 && d[kTradeData_Moves + i + 1]) return false;
+#ifdef TRADE_HAS_DATA
+        if (!move) continue;
+        const int full = TradeData_MovePp[move - 1], pp = d[kTradeData_Pp + i];
+        if ((pp & 63) > full + full / 5 * (pp >> 6)) return false;      // each PP Up adds a fifth
+#endif
+    }
     return true;
 }
 
@@ -25,7 +46,7 @@ TradePk2_t TradePk2_Read(const uint8_t *file, unsigned len, TradeMon_t *out)
     memcpy(out->nick, &file[kNickAt], kTrade_NameLen);
     if (AllZero(&out->data[kTradeData_MaxHp], 2 + 5 * 2)) return kTradePk2_NoStats;
     if (TradeMon_HoldsMail(out)) return kTradePk2_Mail;
-    if (TradeMon_Check(out) != kTradeCheck_Ok) return kTradePk2_Bad;
+    if (TradeMon_Check(out) != kTradeCheck_Ok || !Usual(out)) return kTradePk2_Bad;
 #ifdef TRADE_HAS_DATA
     if (!TradeMake_ExpFits(out)) return kTradePk2_Bad;
 #endif

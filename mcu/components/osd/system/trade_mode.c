@@ -1,5 +1,4 @@
 #include "trade_mode.h"
-#include "trade_choice.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -80,7 +79,7 @@ const char *TradeMode_Help(void)
     case kTradeLink_LinkCheck:
     case kTradeLink_Exchanging: return "The parties are on their\nway.";
     case kTradeLink_Choosing:
-    case kTradeLink_Confirming: return TradeChoice_How() == kTradeGet_Own ? "Pick any Pokemon. The same\none comes back." : "Pick the Pokemon to give\naway.";
+    case kTradeLink_Confirming: return S.Own ? "Pick any Pokemon. The same\none comes back." : "Pick the Pokemon to give\naway.";
     case kTradeLink_Finishing: return Saving;
     case kTradeLink_Lost: return "The link was lost. Your\nsave is safe.";
     default: return "In Pokemon Crystal, trade\nupstairs in a Pokemon Center.";

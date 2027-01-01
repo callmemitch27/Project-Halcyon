@@ -45,6 +45,8 @@ static bool LongButton(Long_t *L, Button_t B, unsigned Count)
     UiList_Select(&L->List, B == kButton_Left ? (At < kUiRows ? 0 : At - kUiRows) : At + kUiRows >= Count ? Count - 1 : At + kUiRows);
     return true;
 }
+
+#ifdef TRADE_HAS_DATA
 static void LongPaint(UiPaint_t *P, const Long_t *L, const char *Title, unsigned Count, UiRowFn_t Row, const char *Verb)
 {
     const UiHint_t Hints[] = {{"A", Verb}, {"B", "Back"}};
@@ -53,7 +55,6 @@ static void LongPaint(UiPaint_t *P, const Long_t *L, const char *Title, unsigned
     UiPaint_Hints(P, Hints, 2);
 }
 
-#ifdef TRADE_HAS_DATA
 /* ---- The creator ---- */
 enum { kRow_Pokemon, kRow_Level, kRow_Item, kRow_Shiny, kRow_Stats, kRow_Trainer, kRow_Moves, kNumRows, kMakeRowH = 12 };
 static const struct { uint8_t Id; const char *Name; } Items[] = {{0, "None"}, {0x70, "Everstone"}, {0x52, "King's Rock"}, {0x8F, "Metal Coat"}, {0x97, "Dragon Scale"}, {0xAC, "Up-Grade"}};
@@ -73,7 +74,7 @@ static void SetLevel(int Level)
 {
     const int Least = (int)TradeMake_MinLevel(M.R.species);
     const uint8_t Next = (uint8_t)(Level < Least ? Least : Level > 100 ? 100 : Level);
-    if (Next == M.R.level && M.R.moves[0]) return;
+    if (Next == M.R.level && (M.R.moves[0] | M.R.moves[1] | M.R.moves[2] | M.R.moves[3])) return;
     M.R.level = Next;
     TradeMake_DefaultMoves(M.R.species, Next, M.R.moves);
 }

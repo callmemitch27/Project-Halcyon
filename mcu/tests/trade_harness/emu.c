@@ -137,6 +137,7 @@ static void Traded(void *ctx, uint8_t game_slot, uint8_t my_slot)
 }
 
 static void Want(void *ctx, TradeChoice_t *out) { *out = ((Emu_t *)ctx)->partner.want; }
+static bool Safety(void *ctx) { return ((Emu_t *)ctx)->partner.safety; }
 static bool SaveCopy(void *ctx, const TradeMon_t *m) { Partner_t *p = &((Emu_t *)ctx)->partner; p->copy = *m; p->copies++; return true; }
 static void Given(void *ctx) { Partner_t *p = &((Emu_t *)ctx)->partner; p->want = p->then; p->then.ready = false; }
 static void Trainer(void *ctx, const TradeTrainer_t *t) { (void)ctx; (void)t; }
@@ -219,7 +220,7 @@ Emu_t *Emu_New(const uint8_t *rom, size_t rom_len, const uint8_t *save, size_t s
     GB_load_battery_from_buffer(&e->gb, with_clock, sizeof(with_clock));
     e->host = (TradeLinkHost_t){e, Offer, Withdraw, MasterReply, NextParty, Received, Choose, Approve, Traded};
     TradeLink_Init(&e->link, &e->host);
-    e->deal_host = (TradeDealHost_t){e, Want, SaveCopy, Given, Trainer};
+    e->deal_host = (TradeDealHost_t){e, Want, Safety, SaveCopy, Given, Trainer};
     TradeDeal_Init(&e->partner.deal, &e->deal_host, NULL);
     return e;
 }

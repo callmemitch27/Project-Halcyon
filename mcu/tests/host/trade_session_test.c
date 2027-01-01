@@ -22,8 +22,10 @@ typedef struct {
     int n_picks, next_pick;
     TradeDeal_t deal;
     TradeChoice_t want;                 /* what the menu says now */
+    bool safety;
     TradeTrainer_t met; int meetings;
     bool cant_save; int copies; TradeMon_t last_copy;
+    TradeNote_t note_at_trade;
     TradeNote_t notes[16]; int n_notes;  /* as the player sees them when the menu shows */
 } Test_t;
 static Test_t T;
@@ -48,8 +50,9 @@ static void Send(void *ctx, uint8_t cmd, uint8_t byte)
     Push(&t->g, &t->g.cmds, cmd, byte);
 }
 static void WantNow(void *ctx, TradeChoice_t *out) { *out = ((Test_t *)ctx)->want; }
+static bool Safety(void *ctx) { return ((Test_t *)ctx)->safety; }
 static bool SaveCopy(void *ctx, const TradeMon_t *m) { Test_t *t = ctx; t->copies++; t->last_copy = *m; return !t->cant_save; }
-static void Given(void *ctx) { ((Test_t *)ctx)->want.ready = false; }
+static void Given(void *ctx) { Test_t *t = ctx; t->want.ready = false; t->note_at_trade = t->deal.note; }
 static void Met(void *ctx, const TradeTrainer_t *who) { Test_t *t = ctx; t->met = *who; t->meetings++; }
 static void OnEvent(void *ctx, uint8_t type, uint8_t byte)
 {
@@ -83,11 +86,12 @@ static Test_t *Setup(void)
     t->g.on_event = OnEvent; t->g.poll = Poll; t->g.every_ms = EveryMs; t->g.ctx = t;
     PowerOn(&t->g);
     static TradeDealHost_t host;
-    host = (TradeDealHost_t){t, WantNow, SaveCopy, Given, Met};
+    host = (TradeDealHost_t){t, WantNow, Safety, SaveCopy, Given, Met};
     TradeDeal_Init(&t->deal, &host, NULL);
     TradeParty_t ditto;
     TradeParty_Placeholder(&ditto);
-    t->want = (TradeChoice_t){.ready = true, .safety = true, .mon = ditto.mon[0]};
+    t->want = (TradeChoice_t){.ready = true, .mon = ditto.mon[0]};
+    t->safety = true;
     TradeSession_Start(&t->s, &t->deal, Send, t, 0);
     return t;
 }
@@ -130,7 +134,7 @@ static void Picks(Test_t *t, const Pick_t *p, int n) { for (int i = 0; i < n; i+
 static Test_t *SetupOwn(void)
 {
     Test_t *t = Setup();
-    t->want = (TradeChoice_t){.own = true, .safety = true};
+    t->want = (TradeChoice_t){.own = true};
     return t;
 }
 static int Again(Test_t *t)
@@ -232,7 +236,7 @@ static void TestMailIsNotLost(void)
     CHECK(Visit(t) == kGame_Ok && t->g.trades == 0 && t->copies == 0 && t->notes[1] == kTradeNote_Mail && t->want.ready);
     t = Setup();
     TestGiveMail(&t->g.party.mon[2]);
-    t->want.safety = false;
+    t->safety = false;
     PICKS(Yes(2), Cancel);
     CHECK(Visit(t) == kGame_Ok && t->g.trades == 1 && t->copies == 0);
 }
@@ -242,6 +246,50 @@ static void TestNoCopyNoTrade(void)
     t->cant_save = true;
     PICKS(Yes(2), Cancel);
     CHECK(Visit(t) == kGame_Ok && t->g.trades == 0 && t->copies == 1 && t->notes[1] == kTradeNote_NoCopy && t->want.ready);
+}
+/* The card is put right and the same one picked again: the old reason is gone. */
+static Pick_t FixCard(void *ctx)
+{
+    Test_t *t = ctx;
+    if (t->next_pick == 1) t->cant_save = false;
+    return NextPick(ctx);
+}
+static void TestNoteGoes(void)
+{
+    Test_t *t = Setup();
+    t->cant_save = true;
+    PICKS(Yes(2), Yes(2), Cancel);
+    const int stop = setjmp(t->g.out);
+    CHECK(!stop);
+    if (stop) return;
+    CHECK(Attendant(&t->g, 1, 1500) == kGame_Ok);
+    Pass(&t->g, 1500 * kTicksPerMs);
+    CHECK(Console(&t->g, FixCard, t) == kGame_Ok && t->g.trades == 1 && t->copies == 2);
+    CHECK(t->note_at_trade == kTradeNote_None);
+}
+/* The safety copy does what the menu says now, not what it said at the exchange. */
+static Pick_t SafetyOn(void *ctx) { ((Test_t *)ctx)->safety = true; return NextPick(ctx); }
+static void TestSafetyIsLive(void)
+{
+    Test_t *t = Setup();
+    t->safety = false;
+    PICKS(Yes(2), Cancel);
+    const int stop = setjmp(t->g.out);
+    CHECK(!stop);
+    if (stop) return;
+    CHECK(Attendant(&t->g, 1, 1500) == kGame_Ok);
+    Pass(&t->g, 1500 * kTicksPerMs);
+    CHECK(Console(&t->g, SafetyOn, t) == kGame_Ok && t->g.trades == 1 && t->copies == 1);
+}
+/* A party that can't be read is explained, whatever is being given. */
+static void TestUnreadable(void)
+{
+    Test_t *t = Setup();
+    TradeDeal_t *d = &t->deal;
+    TradeParty_t p;
+    CHECK(TradeDeal_NextParty(d, &p));
+    TradeDeal_Received(d, NULL);
+    CHECK(d->note == kTradeNote_CantCopy && TradeDeal_Choose(d, 0) == kTradeSlot_Refuse && d->note == kTradeNote_CantCopy);
 }
 static void TestNothingChosen(void)
 {
@@ -394,7 +442,7 @@ static void TestFinishingForNobody(void)
 int main(void)
 {
     TestOwn(); TestOwnEvolves(); TestOwnChanged(); TestOwnForgetsWithTheGame();
-    TestMailIsNotLost(); TestNoCopyNoTrade(); TestNothingChosen(); TestAsPlayer(); TestChangeWaits();
+    TestMailIsNotLost(); TestNoCopyNoTrade(); TestNoteGoes(); TestSafetyIsLive(); TestUnreadable(); TestNothingChosen(); TestAsPlayer(); TestChangeWaits();
     TestTradesForDitto(); TestNoBridge(); TestOldEcho(); TestTurnedOffBeforeReady(); TestTurnedOffAnywhere(); TestEvents(); TestGameGone(); TestFinishingForNobody();
     if (Failures) { printf("%d failed\n", Failures); return 1; }
     puts("trade session: ok");

@@ -1,6 +1,6 @@
 # Trade partner harness
 
-Runs your own copy of Pokemon Crystal in an emulator (SameBoy's core) with the Trade partner on its link port, and checks the party and the save after each of ten visits to the Trade Center. No game, save or emulator code is in this repository.
+Runs your own copy of Pokemon Crystal in an emulator (SameBoy's core) with the Trade partner on its link port, and checks the party and the save after each of fourteen visits to the Trade Center. No game, save or emulator code is in this repository.
 
 It says nothing about a real Chromatic: that is tested separately.
 
@@ -23,9 +23,11 @@ makes `OUT_DIR/trade-partner-test.html`. It needs [Emscripten](https://emscripte
 
 ```
 python3 build.py cli OUT_DIR
-OUT_DIR/trade_harness ROM SAVE          # all ten
+OUT_DIR/trade_harness ROM SAVE          # all fourteen
 OUT_DIR/trade_harness ROM SAVE 1 5      # some
 ```
+
+Tests 1 to 10 are the exchange itself. 11 to 14 are what the partner gives: a copy of the party, everything that evolves when traded (compared with the stats the game works out), an Everstone, and the player as its trainer. In 12 and 13 the stand-in below shows less than the real game, because it can't evolve anything.
 
 If a test fails, the report shows the words on the game's screen, which can include names from your save.
 

@@ -391,7 +391,7 @@ static bool Evolutions(Run_t *r)
     Partner_t *p = Emu_Partner(r->e);
     p->use_deal = true;
     if (!Made(r, 0, &send, &get)) return false;
-    p->want = (TradeChoice_t){.ready = true, .safety = !TradeMon_HoldsMail(&want.mon[r->give]), .mon = send};
+    p->want = (TradeChoice_t){.ready = true, .mon = send};
     Emu_PartnerOn(r->e, true);
     if (!ToMenu(r)) return false;
     for (int n = 0; n < 10; n++)
@@ -400,11 +400,11 @@ static bool Evolutions(Run_t *r)
         if (n < 9)
         {
             if (!Made(r, n + 1, &next, &next_get)) return false;
-            p->then = (TradeChoice_t){.ready = true, .safety = !TradeMon_HoldsMail(&want.mon[n + 1 < 10 && r->give + 1 < want.count ? r->give + 1 : r->give]), .mon = next};
+            p->then = (TradeChoice_t){.ready = true, .mon = next};
         }
         const TradeMon_t gone = want.mon[r->give];
         const int copies = p->copies;
-        const bool safe = p->want.safety;
+        const bool safe = p->safety = !TradeMon_HoldsMail(&gone);
         if (!PickAndTrade(r, r->give)) return false;
         NEED(p->copies == copies + safe && (!safe || SameMon(&p->copy, &gone, false)), "the safety copy is not the Pokemon that was given away");
         Swap(&want, r->give, &get);

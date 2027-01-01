@@ -1,6 +1,6 @@
 # Trade partner (design)
 
-**Status:** approved by the owner on 2026-12-31. Milestone 1 (the library) is built and passes host tests against a model of the game. Milestone 2 (the harness) is built, and all ten of its scenarios pass with English Crystal 1.1 in an emulator; 1.0 has not been run. Milestone 3 (the ESP32 side and the menu page) passes host tests, and its first tests on one Chromatic passed on 2027-01-01 (Crystal 1.1 from the SD card; `docs/trade-partner.md` lists what was and was not tried).
+**Status:** approved by the owner on 2026-12-31. Milestone 1 (the library) is built and passes host tests against a model of the game. Milestone 2 (the harness) is built, and all ten of its scenarios pass with English Crystal 1.1 in an emulator; 1.0 has not been run. Milestone 3 (the ESP32 side and the menu page) passes host tests, and its first tests on one Chromatic passed on 2027-01-01 (Crystal 1.1 from the SD card; `docs/trade-partner.md` lists what was and was not tried). Milestones 4 and 5 are built together, at the owner's request, and pass host tests and the harness with the homebrew stand-in; they have not run with the real game or on a Chromatic.
 
 ## Why
 

@@ -20,6 +20,7 @@ typedef struct {
     bool yes;                           /* its answer at the last question */
     bool use_deal;                      /* decide as the Chromatic does (trade_deal.c), from `want` */
     TradeChoice_t want, then;           /* `then` takes its place when it has been given */
+    bool safety;                        /* keep a copy of what is given away */
     TradeDeal_t deal;
     TradeMon_t copy;                    /* the safety copy */
     int copies;

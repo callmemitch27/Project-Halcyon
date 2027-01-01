@@ -62,7 +62,7 @@ void TradeDeal_Received(TradeDeal_t *d, const TradeParty_t *game)
     if (!game)
     {
         d->copied = d->shown = false;
-        d->note = d->now.own ? kTradeNote_CantCopy : kTradeNote_None;
+        d->note = kTradeNote_CantCopy;
         return;
     }
     const bool trainer = SameTrainer(&d->player, game);
@@ -94,13 +94,14 @@ void TradeDeal_Received(TradeDeal_t *d, const TradeParty_t *game)
 uint8_t TradeDeal_Choose(TradeDeal_t *d, uint8_t game_slot)
 {
     if (!d->shown || !d->game || game_slot >= d->game->count) return kTradeSlot_Refuse;
+    d->note = kTradeNote_None;
     if (d->now.own)
     {
         if (d->same >> game_slot & 1) return game_slot;
         d->note = kTradeNote_Changed;
         return kTradeSlot_Refuse;
     }
-    if (d->now.safety && TradeMon_HoldsMail(&d->game->mon[game_slot]))
+    if (d->host->safety(d->host->ctx) && TradeMon_HoldsMail(&d->game->mon[game_slot]))
     {
         d->note = kTradeNote_Mail;
         return kTradeSlot_Refuse;
@@ -111,7 +112,7 @@ uint8_t TradeDeal_Choose(TradeDeal_t *d, uint8_t game_slot)
 TradeAnswer_t TradeDeal_Approve(TradeDeal_t *d, uint8_t game_slot, uint8_t my_slot)
 {
     if (TradeDeal_Choose(d, game_slot) != my_slot) return kTradeAnswer_No;
-    if (d->now.own || !d->now.safety) return kTradeAnswer_Yes;
+    if (d->now.own || !d->host->safety(d->host->ctx)) return kTradeAnswer_Yes;
     if (d->host->save_copy(d->host->ctx, &d->game->mon[game_slot])) return kTradeAnswer_Yes;
     d->note = kTradeNote_NoCopy;
     return kTradeAnswer_No;

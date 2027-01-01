@@ -84,6 +84,7 @@ static void Met(void *Ctx, const TradeTrainer_t *T)
     nvs_close(H);
 }
 static void Choice(void *Ctx, TradeChoice_t *Out) { (void)Ctx; TradeChoice_Get(Out); }
+static bool Safety(void *Ctx) { (void)Ctx; return TradeChoice_Safety(); }
 static void Given(void *Ctx) { (void)Ctx; TradeChoice_Given(); }
 static bool SaveCopy(void *Ctx, const TradeMon_t *M)
 {
@@ -93,7 +94,7 @@ static bool SaveCopy(void *Ctx, const TradeMon_t *M)
     printf("TRADE copy=%d ms=%lu stack_left=%u\n", Ok, (unsigned long)(NowMs() - Start), (unsigned)uxTaskGetStackHighWaterMark(NULL));
     return Ok;
 }
-static const TradeDealHost_t Host = {.choice = Choice, .save_copy = SaveCopy, .given = Given, .trainer = Met};
+static const TradeDealHost_t Host = {.choice = Choice, .safety = Safety, .save_copy = SaveCopy, .given = Given, .trainer = Met};
 
 static void Publish(const Partner_t *P)
 {
@@ -102,6 +103,7 @@ static void Publish(const Partner_t *P)
     portENTER_CRITICAL(&Lock);
     const bool Changed = Status.State != State || Status.Note != P->Deal.note;
     Status.Note = P->Deal.note;
+    Status.Own = P->Deal.now.own;
     Status.Ready = TradeSession_Ready(S);
     Status.State = State;
     Trades = P->Deal.trades;

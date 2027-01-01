@@ -27,8 +27,10 @@ const char *TradeChoice_SafetyBlocked(void);
 /* A Pokemon for Created or From file, with its name for the row. It is given once. */
 void TradeChoice_Set(TradeGet_t How, const TradeMon_t *Mon, bool AsPlayer, const char *Name);
 
-/* For the partner's task. Given: the one from the last Get is gone. One chosen since stays. */
+/* For the partner's task. Safety: also if the menu says My own by now, while the
+ * game still shows something else. Given: the one from the last Get is gone. One chosen since stays. */
 void TradeChoice_Get(TradeChoice_t *Out);
+bool TradeChoice_Safety(void);
 void TradeChoice_Given(void);
 
 /* The player's trainer, once a game has shown it. main/trade_partner.c keeps it. */

@@ -13,7 +13,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-enum { kStack = 4608, kPriority = 3, kFirst = 64 };
+enum { kStack = 4608, kPriority = 3, kFirst = 64, kCopyTries = 8 };
 static const char Top[] = SDCARD_MOUNT_POINT "/CHROMAGIC", Dir[] = SDCARD_MOUNT_POINT "/CHROMAGIC/TRADES";
 
 typedef struct {
@@ -133,7 +133,14 @@ static void Pick(unsigned Index)
 bool TradeFiles_SaveCopy(const TradeMon_t *Mon)
 {
     sdmmc_card_t *Card;
-    if (SDCard_Mount(&Card) != ESP_OK) return false;
+    /* The card may be in use, for example by the list. The game waits here without a limit. */
+    esp_err_t Result = ESP_ERR_TIMEOUT;
+    for (int Try = 0; Try < kCopyTries && Result != ESP_OK; Try++)
+    {
+        if (Try) vTaskDelay(pdMS_TO_TICKS(300));
+        Result = SDCard_Mount(&Card);
+    }
+    if (Result != ESP_OK) return false;
     (void)mkdir(Top, 0775);
     const bool Ok = TradeFilesCore_Save(Dir, Mon, SDCard_TuneWrite);
     return SDCard_Unmount(Card) == ESP_OK && Ok;

@@ -496,7 +496,7 @@ const TradeStart_t TradeData_Starts[] = {
     {145, 50, {84, 65, 0, 0}},  // ZAPDOS: Red and Blue, where it is caught
     {146, 50, {64, 83, 0, 0}},  // MOLTRES: Red and Blue, where it is caught
     {150, 70, {129, 94, 112, 105}},  // MEWTWO: Red and Blue, where it is caught
-    {151, 5, {1, 0, 0, 0}},  // MEW: Nintendo's Red and Blue distributions
+    {151, 5, {1, 0, 0, 0}},  // MEW: Nintendo's Red and Blue distributions (bulbapedia.bulbagarden.net/wiki/Nintendo_Power_Mew)
     {201, 5, {237, 0, 0, 0}},  // UNOWN: Crystal, Ruins of Alph
     {243, 40, {43, 84, 46, 98}},  // RAIKOU: Crystal, roaming
     {244, 40, {43, 52, 46, 83}},  // ENTEI: Crystal, roaming

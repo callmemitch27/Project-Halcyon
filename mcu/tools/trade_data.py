@@ -133,7 +133,7 @@ def gen1(name, level, why):
 for name, where in (("ARTICUNO", "SeafoamIslandsB4F"), ("ZAPDOS", "PowerPlant"), ("MOLTRES", "VictoryRoad2F"), ("MEWTWO", "CeruleanCaveB1F")):
     level = int(re.search(name + r",\s*(\d+)\s*$", read(red, f"data/maps/objects/{where}.asm"), re.M)[1])
     gen1(name, level, "Red and Blue, where it is caught")
-gen1("MEW", 5, "Nintendo's Red and Blue distributions")
+gen1("MEW", 5, "Nintendo's Red and Blue distributions (bulbapedia.bulbagarden.net/wiki/Nintendo_Power_Mew)")
 
 for s in range(1, 252):
     family = [t for t in range(1, 252) if root(t) == root(s)]

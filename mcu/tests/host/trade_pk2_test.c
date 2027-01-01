@@ -27,6 +27,14 @@ int main(void)
     BROKEN(51, 0x50, kTradePk2_Bad);
     memcpy(g, f, 73); memset(&g[3 + kTradeData_Hp], 0, 14);
     CHECK(TradePk2_Read(g, 73, &m) == kTradePk2_NoStats);
+    /* No gap before a move, no more PP than it can have, no stat over 999. */
+    enum { kMoves = 3 + kTradeData_Moves, kPp = 3 + kTradeData_Pp, kStat = 3 + kTradeData_Stats };
+    BROKEN(kPp, 10 | 1 << 6, kTradePk2_Ok); BROKEN(kPp, 12 | 1 << 6, kTradePk2_Ok); BROKEN(kPp, 13 | 1 << 6, kTradePk2_Bad); BROKEN(kPp, 11, kTradePk2_Bad);
+    memcpy(g, f, 73); g[kMoves + 1] = g[kMoves]; g[kMoves] = 0; g[kPp + 1] = g[kPp]; CHECK(TradePk2_Read(g, 73, &m) == kTradePk2_Bad);
+    memcpy(g, f, 73); g[kMoves + 2] = 33; g[kPp + 2] = 1; CHECK(TradePk2_Read(g, 73, &m) == kTradePk2_Bad);
+    memcpy(g, f, 73); g[kStat] = 999 >> 8; g[kStat + 1] = 999 & 255; CHECK(TradePk2_Read(g, 73, &m) == kTradePk2_Ok);
+    g[kStat + 1]++; CHECK(TradePk2_Read(g, 73, &m) == kTradePk2_Bad);
+    memcpy(g, f, 73); g[3 + kTradeData_MaxHp] = 4; CHECK(TradePk2_Read(g, 73, &m) == kTradePk2_Bad);
     {
         char t[kTradePk2_TextSize];
         static const uint8_t a[11] = {0x85, 0xA0, 0xB1, 0xD0, 0x7F, 0xE3, 0xE8, 0xF6, 0xFC, 0xEF, 0x50}, b[11] = {0xE1, 0xE1, 0xE1, 0xE1, 0xE1, 0xE1, 0xE1, 0xE1, 0xE1, 0xE2, 0x50}, c[11] = {0x50};

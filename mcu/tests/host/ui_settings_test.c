@@ -255,7 +255,7 @@ static void TestTradeChoice(void)
     Press(kButton_Down); Press(kButton_A); assert(UiNav_Current() == &SettingsUI_TradePartner); Press(kButton_Up);
 
     Press(kButton_A); assert(!strcmp(I[1].Value(), "Created") && SavedKey == kSettingKey_TradeGet && Saved == 1); Note(&I[1]);
-    TradeChoice_Get(&C); assert(!C.own && !C.ready && C.safety);
+    TradeChoice_Get(&C); assert(!C.own && !C.ready && TradeChoice_Safety());
     Press(kButton_Down); assert(!strcmp(I[2].Value(), "Choose")); Note(&I[2]); Picture("trade-created");
     Press(kButton_A); assert(UiNav_Current() == &TradeUI_Pokemon); Picture("trade-create-empty");
     Press(kButton_Down); Press(kButton_Right); Press(kButton_Up);                       /* nothing to change yet */
@@ -266,7 +266,7 @@ static void TestTradeChoice(void)
     Picture("trade-species-haunter");
     Press(kButton_A); assert(UiNav_Current() == &TradeUI_Pokemon); Picture("trade-create");     /* 1 + 11 x 8 + 4 = 93 */
     Press(kButton_Down); Press(kButton_Left); Press(kButton_Left);                      /* 25 is the lowest */
-    Hold(kButtonBits_Right, 300); Press(kButton_Left); Picture("trade-create-level");
+    Hold(kButtonBits_Right, 300); Press(kButton_Left); Press(kButton_Right); Picture("trade-create-level");
     Press(kButton_Down); Picture("trade-create-evolves"); Press(kButton_A); Picture("trade-create-item");   /* Everstone */
     Press(kButton_Down); Press(kButton_A);                                              /* shiny */
     Press(kButton_Down); Press(kButton_A); Press(kButton_A); Press(kButton_A); Picture("trade-create-stats");   /* never best */
@@ -277,10 +277,12 @@ static void TestTradeChoice(void)
     Press(kButton_Up); Press(kButton_Up); Hold(kButtonBits_Up, 150); Press(kButton_Left); Press(kButton_A);
     assert(UiNav_Current() == &TradeUI_Moves); Picture("trade-moves-none");
     Press(kButton_B); assert(UiNav_Current() == &TradeUI_Pokemon);
+    for (int K = 0; K < 5; K++) Press(kButton_Up);
+    Press(kButton_Right);                                                               /* no level above 100: the moves stay */
     TradeChoice_Get(&C); assert(!C.ready);                                              /* not before the page is left */
     Press(kButton_B); assert(UiNav_Current() == &SettingsUI_TradePartner && !strcmp(I[2].Value(), "Haunter")); Note(&I[2]); Picture("trade-chosen");
     TradeChoice_Get(&C);
-    assert(C.ready && C.as_player && C.mon.listed == 93 && C.mon.data[kTradeData_Item] == 0x70 && C.mon.data[kTradeData_Level] == 99);
+    assert(C.ready && C.as_player && C.mon.listed == 93 && C.mon.data[kTradeData_Item] == 0x70 && C.mon.data[kTradeData_Level] == 100);
     assert(C.mon.data[kTradeData_Moves + 2] && !C.mon.data[kTradeData_Moves + 3] && C.mon.data[kTradeData_Dvs + 1] == 0xAA);
 
     /* Given once. What is chosen while the trade runs is not lost. */
@@ -292,9 +294,9 @@ static void TestTradeChoice(void)
     Press(kButton_A); Visible = false; Tick(); Visible = true; Tick(); TradeChoice_Get(&C); assert(C.ready);
 
     GoTo(OpenPage("Wi-Fi & USB"), "Trade partner"); Press(kButton_A); Press(kButton_Down); Press(kButton_Down); Press(kButton_Down);
-    assert(!strcmp(I[3].Value(), "On")); Note(&I[3]); Press(kButton_A); assert(!strcmp(I[3].Value(), "Off") && Saved == 5); TradeChoice_Get(&C); assert(!C.safety);
+    assert(!strcmp(I[3].Value(), "On")); Note(&I[3]); Press(kButton_A); assert(!strcmp(I[3].Value(), "Off") && Saved == 5); assert(!TradeChoice_Safety());
     Press(kButton_A); Press(kButton_Up); Press(kButton_Up); Press(kButton_A);
-    assert(!strcmp(I[1].Value(), "From file") && Saved == 2); Note(&I[1]); TradeChoice_Get(&C); assert(!C.own && !C.ready && C.safety);
+    assert(!strcmp(I[1].Value(), "From file") && Saved == 2); Note(&I[1]); TradeChoice_Get(&C); assert(!C.own && !C.ready && TradeChoice_Safety());
 
     for (unsigned K = 0; K < 20; K++) { FileList[K] = (TradeFile_t){.Species = (uint8_t)(K * 12 + 3), .Level = 25, .Egg = K == 1, .Nick = {0x87, 0x80, 0x94, 0x8D, 0x93, 0x84, 0x91, K & 1 ? 0xEF : 0x50, 0x50, 0x50}}; }
     memset(FileList[2].Nick, 0x96, sizeof(FileList[2].Nick)); FileList[2].Level = 100;
@@ -309,7 +311,16 @@ static void TestTradeChoice(void)
     Hold(kButtonBits_Down, 30); Press(kButton_Up); Press(kButton_Right); Press(kButton_Right); Press(kButton_Right); Press(kButton_Up); FileView.Skipped = 0; Tick(); Picture("trade-files-end");
     Press(kButton_A); Tick(); assert(FilePicked == 18 && UiNav_Current() == &SettingsUI_TradePartner && !strcmp(I[2].Value(), "DITTO") && FileCloses == FileOpens);
     TradeChoice_Get(&C); assert(C.ready && !C.as_player);
-    Press(kButton_Up); Press(kButton_A); assert(Saved == 0); Press(kButton_B); Press(kButton_B);
+    /* One chosen for the other way while a trade runs does not save the one just given. */
+    TradeChoice_Get(&C); assert(C.ready);
+    TradeChoice_Set(kTradeGet_Created, &C.mon, false, "Ditto"); TradeChoice_Given();
+    TradeChoice_Get(&C); assert(!C.ready && !strcmp(I[2].Value(), "Given"));
+    Press(kButton_Up); Press(kButton_A); assert(Saved == 0);
+    /* The help speaks of what is on the game's screen, not of a change made since. */
+    Partner = (TradeStatus_t){.On = true, .Ready = true, .State = kTradeLink_Choosing, .Own = false};
+    assert(strstr(I[0].HelpNow(), "give")); Partner.Own = true; assert(strstr(I[0].HelpNow(), "same")); Partner = (TradeStatus_t){0};
+    assert(TradeChoice_Safety());                                                       /* and a copy is kept to be sure */
+    Press(kButton_B); Press(kButton_B);
 
     /* Why it says no. */
     Partner = (TradeStatus_t){.On = true, .Ready = true, .State = kTradeLink_InRoom};
@@ -346,7 +357,7 @@ static void TestTradePartner(void)
     static const struct { TradeLinkState_t State; const char *Value, *Help; } Steps[] = {
         {kTradeLink_Waiting, "Waiting", "Pokemon Center"}, {kTradeLink_Connected, "Connected", "save"}, {kTradeLink_Attendant, "Connected", ""},
         {kTradeLink_InRoom, "In the room", "trade machine"}, {kTradeLink_LinkCheck, "Exchanging", ""}, {kTradeLink_Exchanging, "Exchanging", ""},
-        {kTradeLink_Choosing, "Choosing", "same"}, {kTradeLink_Confirming, "Choosing", "same"}, {kTradeLink_Finishing, "Finishing", "switch off"},
+        {kTradeLink_Choosing, "Choosing", "give"}, {kTradeLink_Confirming, "Choosing", "give"}, {kTradeLink_Finishing, "Finishing", "switch off"},
         {kTradeLink_Lost, "Restart game", "save is safe"},
     };
     for (unsigned S = 0; S < sizeof(Steps) / sizeof(Steps[0]); ++S) {
