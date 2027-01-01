@@ -4,7 +4,7 @@
  * Released under the GNU General Public License v3.0. */
 #pragma once
 #include <stddef.h>
-#include "trade_link.h"
+#include "trade_deal.h"
 
 enum { kEmu_SaveLen = 0x8000, kEmu_W = 160, kEmu_H = 144 };
 
@@ -18,6 +18,11 @@ typedef struct {
     TradeParty_t offer;
     uint8_t slot;                       /* which Pokemon it gives */
     bool yes;                           /* its answer at the last question */
+    bool use_deal;                      /* decide as the Chromatic does (trade_deal.c), from `want` */
+    TradeChoice_t want, then;           /* `then` takes its place when it has been given */
+    TradeDeal_t deal;
+    TradeMon_t copy;                    /* the safety copy */
+    int copies;
     /* What it saw. */
     int asked, traded;
     bool game_party_ok;                 /* the game's party arrived and passed its check */
@@ -37,6 +42,7 @@ uint32_t Emu_Ms(const Emu_t *e);
 void Emu_Key(Emu_t *e, int key, bool down);
 /* A byte of the game's memory: C000 to CFFF, D000 to DFFF in bank 1, or FF80 up. */
 uint8_t Emu_Peek(const Emu_t *e, uint16_t at);
+void Emu_Poke(Emu_t *e, uint16_t at, uint8_t v);      /* C000 to DFFF */
 void Emu_Save(Emu_t *e, uint8_t out[kEmu_SaveLen]);
 const uint32_t *Emu_Screen(Emu_t *e);   /* kEmu_W x kEmu_H, bytes R G B 255 */
 

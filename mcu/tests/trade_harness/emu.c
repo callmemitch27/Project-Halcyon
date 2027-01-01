@@ -28,6 +28,7 @@ struct Emu {
     int master_bits;
     TradeLink_t link;
     TradeLinkHost_t host;
+    TradeDealHost_t deal_host;
     Partner_t partner;
 };
 
@@ -102,26 +103,43 @@ static void Bridge(Emu_t *e)
 static void Offer(void *ctx, uint8_t byte) { Emu_t *e = ctx; Push(e, &e->cmds, kCmd_Offer, byte); }
 static void Withdraw(void *ctx) { Emu_t *e = ctx; Push(e, &e->cmds, kCmd_Withdraw, 0); }
 static void MasterReply(void *ctx, uint8_t byte) { (void)ctx; if (byte != 0) abort(); }
-static bool NextParty(void *ctx, TradeParty_t *out) { *out = ((Emu_t *)ctx)->partner.offer; return true; }
+static bool NextParty(void *ctx, TradeParty_t *out)
+{
+    Partner_t *p = &((Emu_t *)ctx)->partner;
+    if (p->use_deal) return TradeDeal_NextParty(&p->deal, out);
+    *out = p->offer;
+    return true;
+}
 static void Received(void *ctx, const TradeParty_t *game)
 {
     Partner_t *p = &((Emu_t *)ctx)->partner;
     p->game_party_ok = game != NULL && TradeParty_Check(game) == kTradeCheck_Ok;
     if (game) p->game_party = *game;
+    if (p->use_deal) TradeDeal_Received(&p->deal, game);
 }
-static uint8_t Choose(void *ctx, uint8_t game_slot) { (void)game_slot; return ((Emu_t *)ctx)->partner.slot; }
+static uint8_t Choose(void *ctx, uint8_t game_slot)
+{
+    Partner_t *p = &((Emu_t *)ctx)->partner;
+    return p->use_deal ? TradeDeal_Choose(&p->deal, game_slot) : p->slot;
+}
 static TradeAnswer_t Approve(void *ctx, uint8_t game_slot, uint8_t my_slot)
 {
     Partner_t *p = &((Emu_t *)ctx)->partner;
-    (void)game_slot; (void)my_slot;
     p->asked++;
+    if (p->use_deal) return TradeDeal_Approve(&p->deal, game_slot, my_slot);
     return p->yes ? kTradeAnswer_Yes : kTradeAnswer_No;
 }
 static void Traded(void *ctx, uint8_t game_slot, uint8_t my_slot)
 {
-    (void)game_slot; (void)my_slot;
-    ((Emu_t *)ctx)->partner.traded++;
+    Partner_t *p = &((Emu_t *)ctx)->partner;
+    p->traded++;
+    if (p->use_deal) TradeDeal_Traded(&p->deal, game_slot, my_slot);
 }
+
+static void Want(void *ctx, TradeChoice_t *out) { *out = ((Emu_t *)ctx)->partner.want; }
+static bool SaveCopy(void *ctx, const TradeMon_t *m) { Partner_t *p = &((Emu_t *)ctx)->partner; p->copy = *m; p->copies++; return true; }
+static void Given(void *ctx) { Partner_t *p = &((Emu_t *)ctx)->partner; p->want = p->then; p->then.ready = false; }
+static void Trainer(void *ctx, const TradeTrainer_t *t) { (void)ctx; (void)t; }
 
 Partner_t *Emu_Partner(Emu_t *e) { return &e->partner; }
 TradeLinkState_t Emu_PartnerState(const Emu_t *e) { return TradeLink_State(&e->link); }
@@ -201,6 +219,8 @@ Emu_t *Emu_New(const uint8_t *rom, size_t rom_len, const uint8_t *save, size_t s
     GB_load_battery_from_buffer(&e->gb, with_clock, sizeof(with_clock));
     e->host = (TradeLinkHost_t){e, Offer, Withdraw, MasterReply, NextParty, Received, Choose, Approve, Traded};
     TradeLink_Init(&e->link, &e->host);
+    e->deal_host = (TradeDealHost_t){e, Want, SaveCopy, Given, Trainer};
+    TradeDeal_Init(&e->partner.deal, &e->deal_host, NULL);
     return e;
 }
 
@@ -229,6 +249,8 @@ uint8_t Emu_Peek(const Emu_t *e, uint16_t at)
     if (at >= 0xC000 && at < 0xE000) return e->gb.ram[at - 0xC000];
     return 0;
 }
+
+void Emu_Poke(Emu_t *e, uint16_t at, uint8_t v) { if (at >= 0xC000 && at < 0xE000) e->gb.ram[at - 0xC000] = v; }
 
 void Emu_Save(Emu_t *e, uint8_t out[kEmu_SaveLen])
 {

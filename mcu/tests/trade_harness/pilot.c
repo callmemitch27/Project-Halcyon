@@ -380,6 +380,7 @@ static uint8_t FromGame(const void *from, uint32_t at) { return Emu_Peek(from, (
 static uint8_t FromSave(const void *from, uint32_t at) { return ((const uint8_t *)from)[at]; }
 
 bool Game_Party(const Emu_t *e, TradeParty_t *out) { return ReadParty(FromGame, e, wPlayerID, wPartyCount, out); }
+void Game_TakeItem(Emu_t *e, int slot) { Emu_Poke(e, (uint16_t)(wPartyCount + 8 + slot * kTrade_DataLen + kTradeData_Item), 0); }
 void Save_Letters(const uint8_t save[kEmu_SaveLen], bool backup, TradeParty_t *p)
 {
     for (int m = 0; m < p->count; m++)

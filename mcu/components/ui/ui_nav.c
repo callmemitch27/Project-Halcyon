@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { kDepth = 4, kRepeatWaitMs = 350, kRepeatMs = 90, kWifiX = 129, kBatteryX = 141 };
+enum { kDepth = 6, kRepeatWaitMs = 350, kRepeatMs = 90, kWifiX = 129, kBatteryX = 141 };
 
 static struct {
     const UiScreen_t *(*Pick[kNumUiMain])(void);

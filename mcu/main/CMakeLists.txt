@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 if(CONFIG_CHROMAGIC_WIFI_FILES)
-    set(WIFI_SOURCES wifi_files.c wifi_file_store.c wifi_network.c wifi_credentials.c wifi_link.c link_espnow.c link_port.c trade_partner.c)
+    set(WIFI_SOURCES wifi_files.c wifi_file_store.c wifi_network.c wifi_credentials.c wifi_link.c link_espnow.c link_port.c trade_partner.c trade_files.c trade_files_core.c)
     set(WIFI_ASSETS wifi_files.html)
 endif()
 

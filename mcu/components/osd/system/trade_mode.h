@@ -5,7 +5,7 @@
  * It is never saved: it is off at every power-on. */
 
 #include <stdbool.h>
-#include "trade_link.h"
+#include "trade_deal.h"
 
 typedef struct TradeStatus
 {
@@ -13,6 +13,7 @@ typedef struct TradeStatus
     bool Ready;                 /* the core's link bridge has answered */
     bool Stopping;              /* turned off, but the game can't be left yet */
     TradeLinkState_t State;
+    TradeNote_t Note;           /* why the partner has nothing to give, or said no */
     char Message[24];           /* why it stopped, shown while off */
 } TradeStatus_t;
 

@@ -11,24 +11,12 @@ static void Offer(void *ctx, uint8_t byte) { const TradeSession_t *s = ctx; s->s
 static void Withdraw(void *ctx) { const TradeSession_t *s = ctx; s->send(s->ctx, kCwlFpgaCmd_SlaveWithdraw, 0); }
 static void Reply(void *ctx, uint8_t byte) { const TradeSession_t *s = ctx; s->send(s->ctx, kCwlFpgaCmd_MasterReply, byte); }
 
-static bool NextParty(void *ctx, TradeParty_t *out)
-{
-    (void)ctx;
-    TradeParty_Placeholder(out);
-    return true;
-}
-static void Received(void *ctx, const TradeParty_t *game) { (void)ctx; (void)game; }
-static uint8_t Choose(void *ctx, uint8_t game_slot) { (void)ctx; (void)game_slot; return 0; }
-static TradeAnswer_t Approve(void *ctx, uint8_t game_slot, uint8_t my_slot)
-{
-    (void)ctx; (void)game_slot; (void)my_slot;
-    return kTradeAnswer_Yes;
-}
-static void Traded(void *ctx, uint8_t game_slot, uint8_t my_slot)
-{
-    (void)game_slot; (void)my_slot;
-    ((TradeSession_t *)ctx)->trades++;
-}
+#define DEAL ((TradeSession_t *)ctx)->deal
+static bool NextParty(void *ctx, TradeParty_t *out) { return TradeDeal_NextParty(DEAL, out); }
+static void Received(void *ctx, const TradeParty_t *game) { TradeDeal_Received(DEAL, game); }
+static uint8_t Choose(void *ctx, uint8_t game_slot) { return TradeDeal_Choose(DEAL, game_slot); }
+static TradeAnswer_t Approve(void *ctx, uint8_t game_slot, uint8_t my_slot) { return TradeDeal_Approve(DEAL, game_slot, my_slot); }
+static void Traded(void *ctx, uint8_t game_slot, uint8_t my_slot) { TradeDeal_Traded(DEAL, game_slot, my_slot); }
 
 // ---------------------------------------------------------------- the bridge
 
@@ -44,9 +32,10 @@ static void Finish(TradeSession_t *s, uint32_t now_ms)
     Config(s, 0, now_ms);
 }
 
-void TradeSession_Start(TradeSession_t *s, void (*send)(void *ctx, uint8_t cmd, uint8_t byte), void *ctx, uint32_t now_ms)
+void TradeSession_Start(TradeSession_t *s, TradeDeal_t *deal, void (*send)(void *ctx, uint8_t cmd, uint8_t byte), void *ctx, uint32_t now_ms)
 {
     memset(s, 0, sizeof(*s));
+    s->deal = deal;
     s->send = send;
     s->ctx = ctx;
     s->host = (TradeLinkHost_t){s, Offer, Withdraw, Reply, NextParty, Received, Choose, Approve, Traded};
@@ -100,4 +89,8 @@ void TradeSession_Stop(TradeSession_t *s, uint32_t now_ms)
     TradeLink_Stop(&s->link, now_ms);
 }
 
-void TradeSession_GameGone(TradeSession_t *s, uint32_t now_ms) { TradeLink_GameGone(&s->link, now_ms); }
+void TradeSession_GameGone(TradeSession_t *s, uint32_t now_ms)
+{
+    TradeDeal_Forget(s->deal);
+    TradeLink_GameGone(&s->link, now_ms);
+}

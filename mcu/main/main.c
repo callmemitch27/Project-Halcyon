@@ -1,6 +1,7 @@
 #include "native_state_control.h"
 #include "fast_forward_ui.h"
 #include "wifi_files.h"
+#include "trade_choice.h"
 #include "trade_partner.h"
 #include "wifi_link.h"
 #include <stdio.h>
@@ -252,6 +253,7 @@ static void persist_storage_init(void)
         [kSettingKey_GameList]         = GameList_ApplySetting,
         [kSettingKey_MenuTheme]        = MenuThemeCtl_ApplySetting,
         [kSettingKey_LinkMode]         = LinkMode_ApplySetting,
+        [kSettingKey_TradeGet]         = TradeChoice_ApplySetting,
         [kSettingKey_AAType]           = AAType_ApplySetting,
         [kSettingKey_DPadCtl]          = DPadCtl_ApplySetting,
         [kSettingKey_LowBattIconCtl]   = LowBattIconCtl_ApplySetting,

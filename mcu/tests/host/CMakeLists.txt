@@ -30,15 +30,17 @@ add_executable(ui_test ui_test.c ${UI_PARTS})
 target_link_libraries(ui_test PRIVATE lvgl_host m)
 add_test(NAME ui_screens COMMAND ui_test)
 set(OSD "${FW_ROOT}/components/osd")
+set(TRADE "${FW_ROOT}/components/trade")
+set(TRADE_MAKE "${TRADE}/trade_wire.c" "${TRADE}/trade_pk2.c" "${TRADE}/trade_make.c" "${TRADE}/trade_data.c")
 set(SETTINGS_PARTS
   "${OSD}/screens/settings_ui.c" "${OSD}/screens/settings_table.c" "${OSD}/screens/palette_ui.c"
   "${OSD}/controls/dpad_ctl.c" "${OSD}/palette/palette.c" "${OSD}/palette/style.c" "${OSD}/palette/custom_palettes.c" "${OSD}/palette/gbc_color_temp.c"
   "${OSD}/display/frameblend.c" "${OSD}/display/color_correct_usb.c" "${OSD}/display/low_batt_icon_ctl.c" "${OSD}/display/screen_transit_ctl.c"
   "${OSD}/display/lynx_stretch.c" "${OSD}/display/aa_type.c" "${OSD}/display/menu_theme_ctl.c" "${OSD}/status/brightness.c" "${OSD}/status/fw.c" "${OSD}/system/silent.c"
-  "${OSD}/system/serial_num.c" "${OSD}/system/player_num.c" "${OSD}/system/pc_backup_mode.c" "${OSD}/system/startup_mode.c" "${OSD}/system/link_mode.c" "${OSD}/system/trade_mode.c" "${OSD}/system/game_list_mode.c"
+  "${OSD}/system/serial_num.c" "${OSD}/system/player_num.c" "${OSD}/system/pc_backup_mode.c" "${OSD}/system/startup_mode.c" "${OSD}/system/link_mode.c" "${OSD}/system/trade_mode.c" "${OSD}/system/trade_choice.c" "${OSD}/screens/trade_ui.c" ${TRADE_MAKE} "${OSD}/system/game_list_mode.c"
   "${FW_ROOT}/components/images/img_halcyon_emblem.c")
-add_executable(ui_settings_test ui_settings_test.c ${UI_PARTS} ${SETTINGS_PARTS})
-target_compile_definitions(ui_settings_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
+add_executable(ui_settings_test ui_settings_test.c ${UI_PARTS} ${SETTINGS_PARTS} "${OSD}/system/rom_browser_scroll.c" "${FW_ROOT}/components/common/rom_title.c")
+target_compile_definitions(ui_settings_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1 TRADE_HAS_DATA=1)
 target_compile_options(ui_settings_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(ui_settings_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(ui_settings_test PRIVATE lvgl_host m)
@@ -63,7 +65,7 @@ add_executable(ui_menu_test ui_menu_test.c ${UI_PARTS} ${SETTINGS_PARTS} "${OSD}
   "${OSD}/osd.c" "${OSD}/osd_default.c" "${FW_ROOT}/components/button/button.c"
   "${OSD}/screens/home_ui.c" "${OSD}/screens/games_ui.c" "${OSD}/screens/find_ui.c" "${OSD}/screens/cheats_ui.c" "${OSD}/screens/loading_ui.c" "${OSD}/screens/cover.c" "${OSD}/screens/library_counts.c"
   "${OSD}/system/rom_browser_link.c" "${OSD}/system/rom_browser_scroll.c" "${FW_ROOT}/components/common/rom_title.c" "${FW_ROOT}/components/common/rom_view.c" "${OSD}/screens/quick_menu_ui.c" "${OSD}/screens/states_ui.c" "${OSD}/system/native_state_ui.c" "${OSD}/system/fast_forward_ui.c")
-target_compile_definitions(ui_menu_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
+target_compile_definitions(ui_menu_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1 TRADE_HAS_DATA=1)
 target_compile_options(ui_menu_test PRIVATE -ffunction-sections -fdata-sections)
 target_link_options(ui_menu_test PRIVATE ${DEAD_STRIP})
 target_link_libraries(ui_menu_test PRIVATE lvgl_host m)
@@ -312,6 +314,19 @@ add_executable(dmg07_test dmg07_test.c "${FW_ROOT}/components/cwl/dmg07.c")
 target_include_directories(dmg07_test PRIVATE "${FW_ROOT}/components/cwl")
 add_test(NAME dmg07 COMMAND dmg07_test)
 # Trade partner: the party's wire format, and the link against a model game.
+add_executable(trade_pk2_test trade_pk2_test.c ${TRADE_MAKE})
+target_include_directories(trade_pk2_test PRIVATE "${TRADE}")
+target_compile_definitions(trade_pk2_test PRIVATE TRADE_HAS_DATA=1)
+add_test(NAME trade_pk2 COMMAND trade_pk2_test)
+add_executable(trade_files_test trade_files_test.c "${FW_ROOT}/main/trade_files_core.c" ${TRADE_MAKE})
+target_include_directories(trade_files_test PRIVATE "${FW_ROOT}/main")
+target_compile_definitions(trade_files_test PRIVATE TRADE_HAS_DATA=1)
+target_link_libraries(trade_files_test PRIVATE lvgl_host m)
+add_test(NAME trade_files COMMAND trade_files_test)
+add_executable(trade_make_test trade_make_test.c ${TRADE_MAKE})
+target_include_directories(trade_make_test PRIVATE "${TRADE}")
+target_compile_options(trade_make_test PRIVATE -O2)
+add_test(NAME trade_make COMMAND trade_make_test)
 add_executable(trade_wire_test trade_wire_test.c "${FW_ROOT}/components/trade/trade_wire.c")
 target_include_directories(trade_wire_test PRIVATE "${FW_ROOT}/components/trade")
 add_test(NAME trade_wire COMMAND trade_wire_test)
@@ -321,7 +336,7 @@ target_compile_options(trade_link_test PRIVATE -O2)
 foreach(share 0 1 2 3)
   add_test(NAME trade_link_${share} COMMAND trade_link_test ${share} 4)
 endforeach()
-add_executable(trade_session_test trade_session_test.c "${FW_ROOT}/components/trade/trade_session.c" "${FW_ROOT}/components/trade/trade_link.c" "${FW_ROOT}/components/trade/trade_wire.c")
+add_executable(trade_session_test trade_session_test.c "${FW_ROOT}/components/trade/trade_session.c" "${TRADE}/trade_deal.c" "${FW_ROOT}/components/trade/trade_link.c" "${FW_ROOT}/components/trade/trade_wire.c")
 target_include_directories(trade_session_test PRIVATE "${FW_ROOT}/components/trade" "${FW_ROOT}/components/cwl")
 target_compile_options(trade_session_test PRIVATE -O2)
 add_test(NAME trade_session COMMAND trade_session_test)

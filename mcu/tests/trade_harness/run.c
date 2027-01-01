@@ -3,6 +3,8 @@
 #include <string.h>
 #include "pilot.h"
 #include "run.h"
+#include "trade_data.h"
+#include "trade_make.h"
 
 typedef struct {
     const uint8_t *rom;
@@ -10,6 +12,7 @@ typedef struct {
     const uint8_t *save;
     Emu_t *e;
     Say_t say;
+    bool evolves;                       /* the real game; the stand-in does not evolve anything */
     int give;                           /* the slot the player trades away */
     TradeParty_t before;                /* the player's party, letters included */
 } Run_t;
@@ -295,6 +298,178 @@ static bool PowerCut(Run_t *r)
     return true;
 }
 
+/* ---- deciding as the Chromatic does */
+
+static bool PickAndTrade(Run_t *r, int give)
+{
+    Partner_t *p = Emu_Partner(r->e);
+    const int traded = p->traded;
+    NEED(Pilot_Pick(r->e, give) && Pilot_LastQuestion(r->e, true), "the last question does not appear");
+    NEED(Pilot_BackAtMenu(r->e, 240000), "the game does not come back to the menu after the trade");
+    NEED(p->traded == traded + 1, "the partner did not trade");
+    return true;
+}
+/* Goes in, and the partner refuses whatever is offered the first time. */
+static bool FirstVisit(Run_t *r, TradeNote_t why)
+{
+    Partner_t *p = Emu_Partner(r->e);
+    const int traded = p->traded;
+    if (!ToRoom(r)) return false;
+    NEED(Pilot_UseConsole(r->e) == kConsole_Menu, "the trade menu does not appear");
+    NEED(p->deal.note == why, "the partner does not say why it has nothing to give yet");
+    NEED(Pilot_Pick(r->e, r->give), "the player can not pick a Pokemon");
+    NEED(Pilot_BackAtMenu(r->e, 60000), "the game does not come back to the menu after the partner's refusal");
+    NEED(p->traded == traded, "the partner traded although it should not");
+    NEED(Pilot_Cancel(r->e), "Cancel does not bring the player back to the room");
+    NEED(Pilot_UseConsole(r->e) == kConsole_Menu, "the trade menu does not appear the second time");
+    return true;
+}
+
+static bool OwnParty(Run_t *r)
+{
+    if (!Begin(r)) return false;
+    TradeParty_t want = r->before;
+    Partner_t *p = Emu_Partner(r->e);
+    p->use_deal = true;
+    p->want = (TradeChoice_t){.own = true};
+    Emu_PartnerOn(r->e, true);
+    if (!FirstVisit(r, kTradeNote_Copied)) return false;
+    for (int i = 0; i < 2; i++)         /* the second time, the one that just came back */
+    {
+        const int give = i ? want.count - 1 : r->give;
+        const TradeMon_t m = want.mon[give];
+        if (r->evolves && TradeMake_BecomesOnTrade(m.data[kTradeData_Species], m.data[kTradeData_Item]))
+        {
+            r->say("  (that Pokemon evolves when traded: this scenario needs one that does not)");
+            return false;
+        }
+        if (!PickAndTrade(r, give)) return false;
+        Swap(&want, give, &m);
+    }
+    return Leave(r) && CheckEverywhere(r, &want);
+}
+
+/* A level at which the evolved form learns nothing, which would ask a question. */
+static uint8_t QuietLevel(uint8_t species, uint8_t becomes, unsigned level)
+{
+    const unsigned least = TradeMake_MinLevel(species);
+    if (level < least) level = least;
+    for (;; level++)
+    {
+        const uint8_t *at = &TradeData_Life[TradeData_Species[becomes - 1].life];
+        while (*at) at += 3;
+        for (at++; *at && *at != level; at += 2) { }
+        if (!*at) return (uint8_t)level;
+    }
+}
+
+/* What is sent, and what the player must have afterwards: made by the same
+ * rules, so that the game's own sums on evolving are the judge of ours. */
+static bool Made(Run_t *r, int n, TradeMon_t *send, TradeMon_t *get)
+{
+    static const uint8_t which[10][2] = {{64, 0}, {67, 0}, {75, 0}, {93, 0}, {61, 0x52}, {79, 0x52}, {95, 0x8F}, {123, 0x8F}, {117, 0x97}, {137, 0xAC}};
+    TradeRecipe_t x = {.species = which[n][0], .item = which[n][1], .stats = n % 3 == 1 ? kTradeStats_Best : kTradeStats_Random, .shiny = n % 3 == 2};
+    const uint8_t becomes = TradeMake_BecomesOnTrade(x.species, x.item);
+    const uint32_t random = 0x9E3779B9u * (uint32_t)(n + 3);
+    NEED(becomes, "the species does not evolve by trade");
+    x.level = QuietLevel(x.species, becomes, 12u + 9u * (unsigned)n);
+    TradeMake_DefaultMoves(x.species, x.level, x.moves);
+    NEED(TradeMake_Build(&x, random, send), "the Pokemon can not be made");
+    *get = *send;
+    if (!r->evolves) return true;
+    x.species = becomes;
+    x.item = 0;
+    NEED(TradeMake_Build(&x, random, get), "the evolved Pokemon can not be made");
+    return true;
+}
+
+static bool Evolutions(Run_t *r)
+{
+    TradeMon_t send, get, next, next_get;
+    if (!Begin(r)) return false;
+    TradeParty_t want = r->before, got;
+    Partner_t *p = Emu_Partner(r->e);
+    p->use_deal = true;
+    if (!Made(r, 0, &send, &get)) return false;
+    p->want = (TradeChoice_t){.ready = true, .safety = !TradeMon_HoldsMail(&want.mon[r->give]), .mon = send};
+    Emu_PartnerOn(r->e, true);
+    if (!ToMenu(r)) return false;
+    for (int n = 0; n < 10; n++)
+    {
+        memset(&p->then, 0, sizeof(p->then));
+        if (n < 9)
+        {
+            if (!Made(r, n + 1, &next, &next_get)) return false;
+            p->then = (TradeChoice_t){.ready = true, .safety = !TradeMon_HoldsMail(&want.mon[n + 1 < 10 && r->give + 1 < want.count ? r->give + 1 : r->give]), .mon = next};
+        }
+        const TradeMon_t gone = want.mon[r->give];
+        const int copies = p->copies;
+        const bool safe = p->want.safety;
+        if (!PickAndTrade(r, r->give)) return false;
+        NEED(p->copies == copies + safe && (!safe || SameMon(&p->copy, &gone, false)), "the safety copy is not the Pokemon that was given away");
+        Swap(&want, r->give, &get);
+        if (!Game_Party(r->e, &got) || !SameParty(&got, &want, false))
+        {
+            static char text[200];
+            char name[kTradeMake_NameSize];
+            TradeMake_Name(get.listed, name);
+            const TradeMon_t *m = &got.mon[want.count - 1];
+            int at = snprintf(text, sizeof(text), "  expected %s (%d), species %d now; bytes that differ:", name, get.listed, m->listed);
+            for (int i = 0; i < kTrade_DataLen && at < 180; i++)
+                if (m->data[i] != get.data[i]) at += snprintf(text + at, sizeof(text) - (size_t)at, " %d:%d/%d", i, m->data[i], get.data[i]);
+            r->say(text);
+            return Fail(r, "the received Pokemon is not as the rules say");
+        }
+        send = next; get = next_get;
+    }
+    return Leave(r) && CheckEverywhere(r, &want);
+}
+
+/* The Everstone keeps it as it is. Without it, trading it with oneself does it. */
+static bool Everstone(Run_t *r)
+{
+    TradeMon_t send, get;
+    if (!Begin(r) || !Made(r, 1, &send, &get)) return false;
+    TradeParty_t want = r->before;
+    Partner_t *p = Emu_Partner(r->e);
+    send.data[kTradeData_Item] = 0x70;
+    p->use_deal = true;
+    p->want = (TradeChoice_t){.ready = true, .mon = send};
+    Emu_PartnerOn(r->e, true);
+    if (!ToMenu(r) || !PickAndTrade(r, r->give)) return false;
+    Swap(&want, r->give, &send);
+    if (!Leave(r) || !CheckEverywhere(r, &want)) return false;
+
+    /* A new console: the partner starts afresh as well. */
+    p = Emu_Partner(r->e);
+    p->use_deal = true;
+    p->want = (TradeChoice_t){.own = true};
+    const int last = want.count - 1;
+    Game_TakeItem(r->e, last);
+    want.mon[last].data[kTradeData_Item] = 0;
+    r->give = last;
+    Emu_PartnerOn(r->e, true);
+    if (!FirstVisit(r, kTradeNote_Copied) || !PickAndTrade(r, last)) return false;
+    Swap(&want, last, &get);
+    return Leave(r) && CheckEverywhere(r, &want);
+}
+
+static bool AsPlayer(Run_t *r)
+{
+    TradeMon_t send, get;
+    if (!Begin(r) || !Made(r, 6, &send, &get)) return false;
+    TradeParty_t want = r->before;
+    Partner_t *p = Emu_Partner(r->e);
+    p->use_deal = true;
+    p->want = (TradeChoice_t){.ready = true, .as_player = true, .mon = send};
+    Emu_PartnerOn(r->e, true);
+    if (!FirstVisit(r, kTradeNote_Trainer) || !PickAndTrade(r, r->give)) return false;
+    memcpy(get.ot, want.name, kTrade_NameLen);
+    memcpy(&get.data[kTradeData_Id], want.id, 2);
+    Swap(&want, r->give, &get);
+    return Leave(r) && CheckEverywhere(r, &want);
+}
+
 static const struct { const char *name; bool (*run)(Run_t *r); } kScenarios[] = {
     {"one trade, then load the save again", OneTrade},
     {"three trades in a row", ThreeTrades},
@@ -306,6 +481,10 @@ static const struct { const char *name; bool (*run)(Run_t *r); } kScenarios[] = 
     {"partner turned off in the trade room", OffInRoom},
     {"power cut during the exchange, at the menu and in the animation", PowerCut},
     {"one trade over a slow link", SlowTrade},
+    {"My own: the player's party, copied and traded back twice", OwnParty},
+    {"Created: all ten that evolve when traded, against the game's own sums", Evolutions},
+    {"Created with an Everstone, then evolved by trading it with oneself", Everstone},
+    {"Created with the player as its trainer", AsPlayer},
 };
 
 int Run_Count(void) { return (int)(sizeof(kScenarios) / sizeof(kScenarios[0])); }
@@ -315,6 +494,7 @@ bool Run_Scenario(int s, const uint8_t *rom, size_t rom_len, const uint8_t save[
 {
     static Run_t r;
     memset(&r, 0, sizeof(r));
+    r.evolves = rom_len < 0x150 || memcmp(&rom[0x134], "STANDIN", 7) != 0;
     r.rom = rom; r.rom_len = rom_len; r.save = save; r.say = say;
     const bool ok = kScenarios[s].run(&r);
     Emu_Free(r.e);

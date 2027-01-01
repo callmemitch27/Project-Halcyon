@@ -49,7 +49,7 @@ def compile_all(cc, out, extra):
     objects = out / ("obj-" + pathlib.Path(cc).stem)
     objects.mkdir(exist_ok=True)
     core = [f for f in sorted((root / "Core").glob("*.c")) if f.name not in SKIP]
-    ours = sorted(HERE.glob("*.c")) + [TRADE / "trade_link.c", TRADE / "trade_wire.c"] + extra
+    ours = sorted(HERE.glob("*.c")) + [TRADE / f"trade_{n}.c" for n in ("link", "wire", "deal", "make", "data")] + extra
     if extra:
         ours.remove(HERE / "main.c")
     jobs = [([cc, "-O2", "-std=gnu11", "-w", "-DGB_INTERNAL", *DEFINES, f"-I{root}", "-c", str(f)], f) for f in core]

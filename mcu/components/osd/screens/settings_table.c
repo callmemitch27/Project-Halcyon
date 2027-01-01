@@ -26,7 +26,9 @@
 #include "screen_transit_ctl.h"
 #include "silent.h"
 #include "startup_mode.h"
+#include "trade_choice.h"
 #include "trade_mode.h"
+#include "trade_ui.h"
 #include "style.h"
 #include "wifi_files_ui.h"
 
@@ -130,6 +132,9 @@ const SettingPage_t LinkCablePage = {"Link cable", kMenuAccent_System, LinkItems
 
 static const SettingItem_t TradeItems[] = {
     {"Partner", .HelpNow = TradeMode_Help, .Value = TradeMode_Value, .Step = TradeMode_Step, .Blocked = TradeMode_Blocked},
+    {"You receive", .HelpNow = TradeChoice_HowHelp, .Value = TradeChoice_HowValue, .Step = TradeChoice_HowStep},
+    {"Pokemon", .HelpNow = TradeChoice_MonHelp, .Value = TradeChoice_MonValue, .Blocked = TradeChoice_MonBlocked, .Opens = &TradeUI_Pokemon},
+    {"Safety copy", "Keeps what you give away as\na file on the SD card.", TradeChoice_SafetyValue, TradeChoice_SafetyStep, .Blocked = TradeChoice_SafetyBlocked},
 };
 const SettingPage_t TradePartnerPage = {"Trade partner", kMenuAccent_System, TradeItems, COUNT(TradeItems)};
 

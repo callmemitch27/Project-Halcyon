@@ -1,11 +1,11 @@
 // trade_session.h: the trade partner on the FPGA's link-port bridge. Turns the
 // bridge's events into what trade_link.c wants to know, and its wishes into
-// commands. For now it gives a level 5 Ditto for anything.
+// commands. What is given is decided by trade_deal.c.
 // Portable C, host-tested (tests/host/trade_session_test.c).
 // See docs/trade-partner.md. Released under the GNU General Public License v3.0.
 #pragma once
 
-#include "trade_link.h"
+#include "trade_deal.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -20,15 +20,15 @@ enum {
 typedef struct {
     TradeLink_t link;
     TradeLinkHost_t host;
+    TradeDeal_t *deal;
     void (*send)(void *ctx, uint8_t cmd, uint8_t byte);     // to the FPGA (cwl_bridge.h)
     void *ctx;
     uint32_t start_ms, config_ms, exchange_start_ms, byte_ms;
     bool ready, stopping, no_bridge, done;
-    uint32_t trades;
     uint32_t exchange_ms;               // how long the last exchange of both parties took
 } TradeSession_t;
 
-void TradeSession_Start(TradeSession_t *s, void (*send)(void *ctx, uint8_t cmd, uint8_t byte), void *ctx, uint32_t now_ms);
+void TradeSession_Start(TradeSession_t *s, TradeDeal_t *deal, void (*send)(void *ctx, uint8_t cmd, uint8_t byte), void *ctx, uint32_t now_ms);
 // One [event, byte] from the FPGA. Pass on all that have arrived before each Poll.
 void TradeSession_OnFpgaEvent(TradeSession_t *s, uint8_t type, uint8_t byte, uint32_t now_ms);
 // Call every few milliseconds until TradeSession_Done.

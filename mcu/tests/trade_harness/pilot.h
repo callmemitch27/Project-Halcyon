@@ -25,6 +25,8 @@ bool Pilot_Walking(const Emu_t *e);                     /* the player can move *
 
 /* The game's party in memory, or in a save (main copy or backup). */
 bool Game_Party(const Emu_t *e, TradeParty_t *out);
+/* Takes the held item away. */
+void Game_TakeItem(Emu_t *e, int slot);
 bool Save_Party(const uint8_t save[kEmu_SaveLen], bool backup, TradeParty_t *out);
 void Save_Letters(const uint8_t save[kEmu_SaveLen], bool backup, TradeParty_t *p);
 /* NULL if the save can be used, else what is wrong with it. */

@@ -16,7 +16,10 @@
 #include "native_state_ui.h"
 #include "palette_ui.h"
 #include "link_mode.h"
+#include "trade_choice.h"
+#include "trade_make.h"
 #include "trade_mode.h"
+#include "trade_ui.h"
 #include "pc_backup_mode.h"
 #include "settings_ui.h"
 #include "style.h"
@@ -31,7 +34,10 @@ static bool Touched[kNumSettingKeys];
 static const char *NoUsb;
 bool OSD_IsVisible(void) { return Visible; }
 unsigned OSD_Openings(void) { return 0; }
-uint16_t Button_GetHeldBits(void) { return 0; }
+static uint16_t HeldBits;
+static int64_t Clock_us;
+uint16_t Button_GetHeldBits(void) { return HeldBits; }
+int64_t esp_timer_get_time(void) { return Clock_us; }
 MutexResult_t Mutex_Take(MutexKey_t Key) { (void)Key; return kMutexResult_Ok; }
 MutexResult_t Mutex_Give(MutexKey_t Key) { (void)Key; return kMutexResult_Ok; }
 OSD_Result_t Settings_Update(const SettingKey_t Key, const uint32_t Value) { SavedKey = Key; Saved = Value; Touched[Key] = true; return kOSD_Result_Ok; }
@@ -47,7 +53,7 @@ static const char *NoUsbText(void) { return NoUsb; }
 
 static OSD_Widget_t Nav, Battery;
 static lv_obj_t *Screen;
-static void Tick(void) { lv_tick_inc(20); assert(Nav.fnDraw(Screen) == kOSD_Result_Ok); Battery.fnDraw(Screen); lv_refr_now(NULL); }
+static void Tick(void) { lv_tick_inc(20); Clock_us += 20000; assert(Nav.fnDraw(Screen) == kOSD_Result_Ok); Battery.fnDraw(Screen); lv_refr_now(NULL); }
 static void Press(Button_t B) { assert(Nav.fnOnButton(B, kButtonState_Pressed, NULL) == kOSD_Result_Ok); Tick(); }
 static void Reopen(void) { Visible = false; Tick(); Visible = true; Tick(); }
 static void Picture(const char *Name) { char All[64]; snprintf(All, sizeof(All), "%u-%s", MenuTheme_Get(), Name); HostPicture(All); }
@@ -220,16 +226,115 @@ static void CheckNote(const char *Help)
     for (char *Ln = strtok(Copy, "\n"); Ln; Ln = strtok(NULL, "\n"), ++Lines) assert(UiPaint_Width(Ln, false) <= 144);
     assert(Lines >= 1 && Lines <= 2 && Help[strlen(Help) - 1] == '.');
 }
+/* What you receive: the rows, the creator and the list of files. */
+static TradeFilesView_t FileView;
+static int FileOpens, FileCloses, FilePicked;
+static TradeFile_t FileList[20];
+static void FilesOpened(void) { FileOpens++; }
+static void FilesClosed(void) { FileCloses++; }
+static void FilesView(TradeFilesView_t *V) { *V = FileView; }
+static void FilesPick(unsigned I)
+{
+    TradeParty_t P; TradeParty_Placeholder(&P);
+    FilePicked = (int)I; FileView.Picks++;
+    TradeChoice_Set(kTradeGet_File, &P.mon[0], false, "DITTO");
+}
+static void Note(const SettingItem_t *I) { const char *T = I->Blocked && I->Blocked() ? I->Blocked() : I->HelpNow ? I->HelpNow() : I->Help; CheckNote(T); }
+static void Hold(uint16_t Bits, unsigned Ticks) { HeldBits = Bits; while (Ticks--) Tick(); HeldBits = 0; Tick(); }
+static void TestTradeChoice(void)
+{
+    const SettingItem_t *I = TradePartnerPage.Items;
+    TradeChoice_t C;
+    TradeTrainer_t Who = {.known = true};
+    GoTo(OpenPage("Wi-Fi & USB"), "Trade partner"); Press(kButton_A);
+    Press(kButton_Down);
+    assert(!strcmp(I[1].Name, "You receive") && !strcmp(I[1].Value(), "My own")); Note(&I[1]); Picture("trade-own");
+    TradeChoice_Get(&C); assert(C.own);
+    for (int K = 2; K < 4; K++) { assert(I[K].Blocked()); Note(&I[K]); }
+    assert(!strcmp(I[2].Value(), "In the game") && !strcmp(I[3].Value(), "Not needed"));
+    Press(kButton_Down); Press(kButton_A); assert(UiNav_Current() == &SettingsUI_TradePartner); Press(kButton_Up);
+
+    Press(kButton_A); assert(!strcmp(I[1].Value(), "Created") && SavedKey == kSettingKey_TradeGet && Saved == 1); Note(&I[1]);
+    TradeChoice_Get(&C); assert(!C.own && !C.ready && C.safety);
+    Press(kButton_Down); assert(!strcmp(I[2].Value(), "Choose")); Note(&I[2]); Picture("trade-created");
+    Press(kButton_A); assert(UiNav_Current() == &TradeUI_Pokemon); Picture("trade-create-empty");
+    Press(kButton_Down); Press(kButton_Right); Press(kButton_Up);                       /* nothing to change yet */
+    Press(kButton_B); TradeChoice_Get(&C); assert(!C.ready);                            /* and nothing chosen */
+    Press(kButton_A); Press(kButton_A); assert(UiNav_Current() == &TradeUI_Species); Picture("trade-species");
+    for (int K = 0; K < 11; K++) Press(kButton_Right);
+    for (int K = 0; K < 4; K++) Press(kButton_Down);
+    Picture("trade-species-haunter");
+    Press(kButton_A); assert(UiNav_Current() == &TradeUI_Pokemon); Picture("trade-create");     /* 1 + 11 x 8 + 4 = 93 */
+    Press(kButton_Down); Press(kButton_Left); Press(kButton_Left);                      /* 25 is the lowest */
+    Hold(kButtonBits_Right, 300); Press(kButton_Left); Picture("trade-create-level");
+    Press(kButton_Down); Picture("trade-create-evolves"); Press(kButton_A); Picture("trade-create-item");   /* Everstone */
+    Press(kButton_Down); Press(kButton_A);                                              /* shiny */
+    Press(kButton_Down); Press(kButton_A); Press(kButton_A); Press(kButton_A); Picture("trade-create-stats");   /* never best */
+    Press(kButton_Down); Press(kButton_A); Picture("trade-create-trainer");             /* not known yet */
+    TradeChoice_SetTrainer(&Who); Press(kButton_A); Picture("trade-create-you");
+    Press(kButton_Down); Picture("trade-create-moves"); Press(kButton_A); assert(UiNav_Current() == &TradeUI_Moves); Picture("trade-moves");
+    Press(kButton_A); assert(UiNav_Current() == &TradeUI_Move); Picture("trade-move");
+    Press(kButton_Up); Press(kButton_Up); Hold(kButtonBits_Up, 150); Press(kButton_Left); Press(kButton_A);
+    assert(UiNav_Current() == &TradeUI_Moves); Picture("trade-moves-none");
+    Press(kButton_B); assert(UiNav_Current() == &TradeUI_Pokemon);
+    TradeChoice_Get(&C); assert(!C.ready);                                              /* not before the page is left */
+    Press(kButton_B); assert(UiNav_Current() == &SettingsUI_TradePartner && !strcmp(I[2].Value(), "Haunter")); Note(&I[2]); Picture("trade-chosen");
+    TradeChoice_Get(&C);
+    assert(C.ready && C.as_player && C.mon.listed == 93 && C.mon.data[kTradeData_Item] == 0x70 && C.mon.data[kTradeData_Level] == 99);
+    assert(C.mon.data[kTradeData_Moves + 2] && !C.mon.data[kTradeData_Moves + 3] && C.mon.data[kTradeData_Dvs + 1] == 0xAA);
+
+    /* Given once. What is chosen while the trade runs is not lost. */
+    TradeChoice_Given(); TradeChoice_Get(&C); assert(!C.ready && !strcmp(I[2].Value(), "Given")); Note(&I[2]);
+    Press(kButton_A); Press(kButton_B); TradeChoice_Get(&C); assert(C.ready);           /* looking in and leaving chooses it again */
+    Press(kButton_A); Press(kButton_B); TradeChoice_Given(); TradeChoice_Get(&C); assert(C.ready);
+    /* Closing the whole menu counts as leaving. */
+    TradeChoice_Given(); TradeChoice_Get(&C); assert(!C.ready);
+    Press(kButton_A); Visible = false; Tick(); Visible = true; Tick(); TradeChoice_Get(&C); assert(C.ready);
+
+    GoTo(OpenPage("Wi-Fi & USB"), "Trade partner"); Press(kButton_A); Press(kButton_Down); Press(kButton_Down); Press(kButton_Down);
+    assert(!strcmp(I[3].Value(), "On")); Note(&I[3]); Press(kButton_A); assert(!strcmp(I[3].Value(), "Off") && Saved == 5); TradeChoice_Get(&C); assert(!C.safety);
+    Press(kButton_A); Press(kButton_Up); Press(kButton_Up); Press(kButton_A);
+    assert(!strcmp(I[1].Value(), "From file") && Saved == 2); Note(&I[1]); TradeChoice_Get(&C); assert(!C.own && !C.ready && C.safety);
+
+    for (unsigned K = 0; K < 20; K++) { FileList[K] = (TradeFile_t){.Species = (uint8_t)(K * 12 + 3), .Level = 25, .Egg = K == 1, .Nick = {0x87, 0x80, 0x94, 0x8D, 0x93, 0x84, 0x91, K & 1 ? 0xEF : 0x50, 0x50, 0x50}}; }
+    memset(FileList[2].Nick, 0x96, sizeof(FileList[2].Nick)); FileList[2].Level = 100;
+    Press(kButton_Down);
+    FileView.Busy = true; Press(kButton_A); assert(UiNav_Current() == &TradeUI_Pokemon); Picture("trade-files-busy");
+    Press(kButton_B); assert(UiNav_Current() == &SettingsUI_TradePartner);
+    assert(FileOpens == 0); static const TradeFilesOps_t FileOps = {FilesOpened, FilesClosed, FilesView, FilesPick}; TradeUI_RegisterFiles(&FileOps);
+    Press(kButton_A); assert(FileOpens == 1); Picture("trade-files-reading"); Press(kButton_A); assert(!FilePicked); Press(kButton_B); assert(FileCloses == 1);
+    FileView = (TradeFilesView_t){0}; Press(kButton_A); Picture("trade-files-none"); Press(kButton_A); Press(kButton_B);
+    FileView = (TradeFilesView_t){.Error = "No SD card."}; Press(kButton_A); Picture("trade-files-error"); Press(kButton_A); Press(kButton_B);
+    FileView = (TradeFilesView_t){.Files = FileList, .Count = 20, .Skipped = 3}; Press(kButton_A); Picture("trade-files");
+    Hold(kButtonBits_Down, 30); Press(kButton_Up); Press(kButton_Right); Press(kButton_Right); Press(kButton_Right); Press(kButton_Up); FileView.Skipped = 0; Tick(); Picture("trade-files-end");
+    Press(kButton_A); Tick(); assert(FilePicked == 18 && UiNav_Current() == &SettingsUI_TradePartner && !strcmp(I[2].Value(), "DITTO") && FileCloses == FileOpens);
+    TradeChoice_Get(&C); assert(C.ready && !C.as_player);
+    Press(kButton_Up); Press(kButton_A); assert(Saved == 0); Press(kButton_B); Press(kButton_B);
+
+    /* Why it says no. */
+    Partner = (TradeStatus_t){.On = true, .Ready = true, .State = kTradeLink_InRoom};
+    GoTo(OpenPage("Wi-Fi & USB"), "Trade partner"); Press(kButton_A);
+    bool Wide = false;
+    for (int N = 1; N <= kTradeNote_NoCopy; N++)
+    {
+        Partner.Note = (TradeNote_t)N; Note(&I[0]); assert(strcmp(I[0].Value(), "In the room"));
+        if (UiPaint_Width("Partner", true) + UiPaint_Width(I[0].Value(), true) >= kUiListW - 8) printf("too wide: %s\n", I[0].Value()), Wide = true;
+        char Name[24]; snprintf(Name, sizeof(Name), "trade-note-%d", N); Tick(); Picture(Name);
+    }
+    assert(!Wide);
+    Partner.State = kTradeLink_Exchanging; assert(!strcmp(I[0].Value(), "Exchanging"));
+    Partner = (TradeStatus_t){0};
+}
 static void TestTradePartner(void)
 {
     const SettingItem_t *Row = GoTo(OpenPage("Wi-Fi & USB"), "Trade partner");
     assert(Row->Opens == &SettingsUI_TradePartner && !strcmp(Row->Value(), "Off"));
     Press(kButton_A); assert(UiNav_Current() == &SettingsUI_TradePartner);
     const SettingItem_t *I = TradePartnerPage.Items;
-    assert(TradePartnerPage.Count == 1 && !strcmp(I->Name, "Partner") && I->Blocked());     /* not registered */
+    assert(TradePartnerPage.Count == 4 && !strcmp(I->Name, "Partner") && I->Blocked());     /* not registered */
     static const TradeModeOps_t Ops = {.Toggle = PartnerToggle, .GetStatus = PartnerStatus, .Blocked = PartnerBlocked};
     TradeMode_Register(&Ops);
-    assert(!I->Blocked() && !strcmp(I->Value(), "Off") && strstr(I->HelpNow(), "Back up your save first") && strstr(I->HelpNow(), "Ditto"));
+    assert(!I->Blocked() && !strcmp(I->Value(), "Off") && strstr(I->HelpNow(), "Back up your save first"));
     CheckNote(I->HelpNow()); Tick(); Picture("settings-trade-off");
 
     PartnerWhy = "Wi-Fi is on.\nTurn it off first."; Press(kButton_A); assert(Toggles == 0 && !strcmp(I->Blocked(), PartnerWhy));
@@ -241,7 +346,7 @@ static void TestTradePartner(void)
     static const struct { TradeLinkState_t State; const char *Value, *Help; } Steps[] = {
         {kTradeLink_Waiting, "Waiting", "Pokemon Center"}, {kTradeLink_Connected, "Connected", "save"}, {kTradeLink_Attendant, "Connected", ""},
         {kTradeLink_InRoom, "In the room", "trade machine"}, {kTradeLink_LinkCheck, "Exchanging", ""}, {kTradeLink_Exchanging, "Exchanging", ""},
-        {kTradeLink_Choosing, "Choosing", "Ditto"}, {kTradeLink_Confirming, "Choosing", "Ditto"}, {kTradeLink_Finishing, "Finishing", "switch off"},
+        {kTradeLink_Choosing, "Choosing", "same"}, {kTradeLink_Confirming, "Choosing", "same"}, {kTradeLink_Finishing, "Finishing", "switch off"},
         {kTradeLink_Lost, "Restart game", "save is safe"},
     };
     for (unsigned S = 0; S < sizeof(Steps) / sizeof(Steps[0]); ++S) {
@@ -339,7 +444,7 @@ int main(void)
     (void)SerialThere;
     UiNav_SetMain(kUiMain_First, SettingsUI_Pick);
     SettingsUI_RegisterGameRunning(Running);
-    TestEverySetting(); TestPack(); TestBrightness(); TestBlocked(); TestLinkCable(); TestTradePartner(); TestPalette(); TestEverythingIsThere();
+    TestEverySetting(); TestPack(); TestBrightness(); TestBlocked(); TestLinkCable(); TestTradePartner(); TestTradeChoice(); TestPalette(); TestEverythingIsThere();
     for (unsigned T = 0; T < kNumMenuThemes; ++T) { MenuTheme_Set(T); Pictures(); }
     puts("ui settings: ok");
     return 0;

@@ -29,6 +29,7 @@ static const char* NVS_KeyStr[kNumSettingKeys] = {
     [kSettingKey_MenuTheme]        = "menu-theme",
     [kSettingKey_LinkMode]         = "link-mode",
     [kSettingKey_AAType]           = "aa-type",
+    [kSettingKey_TradeGet]         = "trade-get",
 };
 
 const SettingValue_t DefaultSettings[kNumSettingKeys] = {
@@ -101,6 +102,10 @@ const SettingValue_t DefaultSettings[kNumSettingKeys] = {
         .U8 = 0,
     },
     [kSettingKey_AAType] = {    /* BatteryAAType_t: 0 = rechargeable */
+        .eType = kSettingDataType_U8,
+        .U8 = 0,
+    },
+    [kSettingKey_TradeGet] = {  /* trade_choice.h: what you receive (bits 0-1), no safety copy (bit 2) */
         .eType = kSettingDataType_U8,
         .U8 = 0,
     },
