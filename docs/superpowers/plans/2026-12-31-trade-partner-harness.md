@@ -34,5 +34,11 @@
 - [x] Ten scenarios pass against the stand-in; its four faults are caught
 - [x] The web page, tested in a browser: wrong files, no connections, a full run
 - [x] A fresh check of the autopilot against the disassembly
-- [ ] **Owner:** a run with the real game
-- [ ] Fix what that shows
+- [x] **Owner:** a run with the real game
+- [x] Fix what that shows (nothing to fix)
+
+## Result with the real game
+
+Emulator only, reported by the owner on 2027-01-01 from a run on their computer (Windows 11, command line, commit dedc2b7): **10 of 10 passed** with English Crystal 1.1. Each test was run once. The ROM and the save were unchanged afterwards.
+
+Not covered: English 1.0, more than one save, and a real Chromatic.

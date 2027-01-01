@@ -1,6 +1,6 @@
 # Trade partner (design)
 
-**Status:** approved by the owner on 2026-12-31. Milestone 1 (the library) is built and passes host tests against a model of the game. Nothing here has run in an emulator or on a Chromatic.
+**Status:** approved by the owner on 2026-12-31. Milestone 1 (the library) is built and passes host tests against a model of the game. Milestone 2 (the harness) is built, and all ten of its scenarios pass with English Crystal 1.1 in an emulator; 1.0 has not been run. Nothing here has run on a Chromatic.
 
 ## Why
 
