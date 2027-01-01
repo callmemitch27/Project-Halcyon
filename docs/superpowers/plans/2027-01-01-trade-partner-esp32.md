@@ -29,5 +29,5 @@
 - [x] **4. Menu:** `mcu/components/osd/system/trade_mode.{c,h}`, the Trade partner page, `ui_settings_test.c`
 - [x] **5. ESP32 task:** `mcu/main/trade_partner.{c,h}`, start-up, Wi-Fi Files and `virtual_cart.c`
 - [x] **6.** Firmware build, size, stack and static RAM against the build before; whole host suite
-- [ ] **7.** `docs/trade-partner.md` with build, flash, recovery and test steps; `CHANGES.md`; review by a fresh reader
-- [ ] **Owner:** try it on a Chromatic
+- [x] **7.** `docs/trade-partner.md` with build, flash, recovery and test steps; `CHANGES.md`; review by a fresh reader
+- [x] **Owner:** try it on a Chromatic

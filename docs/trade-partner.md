@@ -2,7 +2,7 @@
 
 One Chromatic trades with itself: the ESP32 plays the other Game Boy in Pokemon Crystal's Trade Center. The game sees an ordinary partner on the link cable. There is no second Game Boy core, no second ROM and no FPGA change.
 
-> **Status: test version, not yet run on a Chromatic.** The trade itself has passed in an emulator with English Crystal 1.1. The code that runs it on the Chromatic passes the host tests and builds. English Crystal only.
+> **Status: test version.** Tried on one Chromatic on 2027-01-01 with English Crystal 1.1 from the SD card and the Halcyon Game Boy core: tests 1 to 8 below passed, once each, with three trades in all. Not tried: a real link cable with this firmware, a game from a cartridge, Crystal 1.0, the Standard Game Boy core, 2x speed, and save states during a visit. English Crystal only.
 >
 > **In this version you get a level 5 Ditto for any Pokemon you trade away, and that Pokemon is gone.** Trading with a copy of your own party, and choosing what you receive, come later.
 
