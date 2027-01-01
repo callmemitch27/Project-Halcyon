@@ -16,6 +16,7 @@
 #include "native_state_ui.h"
 #include "palette_ui.h"
 #include "link_mode.h"
+#include "trade_mode.h"
 #include "pc_backup_mode.h"
 #include "settings_ui.h"
 #include "style.h"
@@ -152,7 +153,7 @@ static void TestBlocked(void)
     WifiOn = false; NoUsb = "No USB transfers while\na Lynx game is loaded"; PCBackupMode_RegisterUnavailable(NoUsbText);
     assert(!strcmp(Item->Blocked(), NoUsb)); Press(kButton_A); assert(SavedKey == -1);
     NoUsb = NULL; assert(!Item->Blocked()); Press(kButton_A); assert(SavedKey == kSettingKey_PCBackupMode); Press(kButton_A);
-    Press(kButton_Up); Press(kButton_Up); Press(kButton_A); assert(UiNav_Current() == &WifiUI);   /* past Link cable */
+    Press(kButton_Up); Press(kButton_Up); Press(kButton_Up); Press(kButton_A); assert(UiNav_Current() == &WifiUI);   /* past Link cable and Trade partner */
     Press(kButton_B); Press(kButton_B);
     (void)OpenPage("Cartridge backup"); assert(UiNav_Current() == &CartBackupUI);
 
@@ -203,6 +204,65 @@ static void TestLinkCable(void)
     S.Units = 3; assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_FourHost, Buf, sizeof(Buf)), "3 players"));
     assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_FourJoin, Buf, sizeof(Buf)), "Looking"));
     S.Player = 4; assert(!strcmp(LinkMode_StatusText(&S, kLinkPlayers_FourJoin, Buf, sizeof(Buf)), "Player 4"));
+}
+
+/* The trade partner: its page, and what the row says at each step. */
+static TradeStatus_t Partner;
+static const char *PartnerWhy;
+static int Toggles;
+static void PartnerStatus(TradeStatus_t *S) { *S = Partner; }
+static void PartnerToggle(bool On) { Toggles++; if (On) Partner.On = true; else Partner.Stopping = true; }
+static const char *PartnerBlocked(void) { return PartnerWhy; }
+static void CheckNote(const char *Help)
+{
+    char Copy[80]; snprintf(Copy, sizeof(Copy), "%s", Help);
+    unsigned Lines = 0;
+    for (char *Ln = strtok(Copy, "\n"); Ln; Ln = strtok(NULL, "\n"), ++Lines) assert(UiPaint_Width(Ln, false) <= 144);
+    assert(Lines >= 1 && Lines <= 2 && Help[strlen(Help) - 1] == '.');
+}
+static void TestTradePartner(void)
+{
+    const SettingItem_t *Row = GoTo(OpenPage("Wi-Fi & USB"), "Trade partner");
+    assert(Row->Opens == &SettingsUI_TradePartner && !strcmp(Row->Value(), "Off"));
+    Press(kButton_A); assert(UiNav_Current() == &SettingsUI_TradePartner);
+    const SettingItem_t *I = TradePartnerPage.Items;
+    assert(TradePartnerPage.Count == 1 && !strcmp(I->Name, "Partner") && I->Blocked());     /* not registered */
+    static const TradeModeOps_t Ops = {.Toggle = PartnerToggle, .GetStatus = PartnerStatus, .Blocked = PartnerBlocked};
+    TradeMode_Register(&Ops);
+    assert(!I->Blocked() && !strcmp(I->Value(), "Off") && strstr(I->HelpNow(), "Back up your save first") && strstr(I->HelpNow(), "Ditto"));
+    CheckNote(I->HelpNow()); Tick(); Picture("settings-trade-off");
+
+    PartnerWhy = "Wi-Fi is on.\nTurn it off first."; Press(kButton_A); assert(Toggles == 0 && !strcmp(I->Blocked(), PartnerWhy));
+    PartnerWhy = NULL;
+    SavedKey = -1; Press(kButton_A); assert(Toggles == 1 && Partner.On && SavedKey == -1);      /* never saved */
+    assert(!strcmp(I->Value(), "Starting")); CheckNote(I->HelpNow());
+    PartnerWhy = "x"; assert(!I->Blocked()); PartnerWhy = NULL;                                 /* it can always be turned off */
+    Partner.Ready = true;
+    static const struct { TradeLinkState_t State; const char *Value, *Help; } Steps[] = {
+        {kTradeLink_Waiting, "Waiting", "Pokemon Center"}, {kTradeLink_Connected, "Connected", "save"}, {kTradeLink_Attendant, "Connected", ""},
+        {kTradeLink_InRoom, "In the room", "trade machine"}, {kTradeLink_LinkCheck, "Exchanging", ""}, {kTradeLink_Exchanging, "Exchanging", ""},
+        {kTradeLink_Choosing, "Choosing", "Ditto"}, {kTradeLink_Confirming, "Choosing", "Ditto"}, {kTradeLink_Finishing, "Finishing", "switch off"},
+        {kTradeLink_Lost, "Restart game", "save is safe"},
+    };
+    for (unsigned S = 0; S < sizeof(Steps) / sizeof(Steps[0]); ++S) {
+        Partner.State = Steps[S].State;
+        assert(!strcmp(I->Value(), Steps[S].Value) && strstr(I->HelpNow(), Steps[S].Help)); CheckNote(I->HelpNow());
+        char Name[32]; snprintf(Name, sizeof(Name), "settings-trade-%u", S); Tick(); Picture(Name);
+    }
+    /* Turned off in the middle: it says what it waits for, and a second press does nothing. */
+    Partner.State = kTradeLink_Choosing; Press(kButton_A);
+    assert(Toggles == 2 && !strcmp(I->Value(), "Turning off") && strstr(I->Blocked(), "Cancel")); CheckNote(I->Blocked());
+    Press(kButton_A); assert(Toggles == 2); Tick(); Picture("settings-trade-stopping");
+    Partner.State = kTradeLink_Finishing; assert(!strcmp(I->Value(), "Finishing") && strstr(I->Blocked(), "switch off")); CheckNote(I->Blocked());
+    Partner = (TradeStatus_t){.Message = "No link in core"}; assert(!strcmp(I->Value(), "No link in core") && strstr(I->HelpNow(), "Halcyon Installer")); CheckNote(I->HelpNow());
+    Tick(); Picture("settings-trade-nolink");
+    Partner = (TradeStatus_t){.Message = "No memory"}; assert(!strcmp(I->Value(), "No memory") && !strstr(I->HelpNow(), "Installer")); CheckNote(I->HelpNow());
+    Partner = (TradeStatus_t){0};
+    Press(kButton_B); assert(UiNav_Current() != &SettingsUI_TradePartner); Press(kButton_B);
+    /* The Link cable page is still its own. */
+    GoTo(OpenPage("Wi-Fi & USB"), "Link cable"); Press(kButton_A); assert(UiNav_Current() == &SettingsUI_LinkCable);
+    Press(kButton_Down); SavedKey = -1; Press(kButton_A); assert(SavedKey == kSettingKey_LinkMode); Press(kButton_Left); assert((Saved & 3) == 0);
+    Press(kButton_B); Press(kButton_B);
 }
 
 static void TestPalette(void)
@@ -279,7 +339,7 @@ int main(void)
     (void)SerialThere;
     UiNav_SetMain(kUiMain_First, SettingsUI_Pick);
     SettingsUI_RegisterGameRunning(Running);
-    TestEverySetting(); TestPack(); TestBrightness(); TestBlocked(); TestLinkCable(); TestPalette(); TestEverythingIsThere();
+    TestEverySetting(); TestPack(); TestBrightness(); TestBlocked(); TestLinkCable(); TestTradePartner(); TestPalette(); TestEverythingIsThere();
     for (unsigned T = 0; T < kNumMenuThemes; ++T) { MenuTheme_Set(T); Pictures(); }
     puts("ui settings: ok");
     return 0;

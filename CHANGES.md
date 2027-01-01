@@ -2,6 +2,10 @@
 
 Every change against the base, newest first. Base: Magic Trick `2ab9774c6d631f43ab5c763e54584b68abb9746b` (2026-12-05), itself based on ChroMagic and ModRetro's Chromatic MCU and FPGA releases. Upstream source pins are in `SOURCE_SNAPSHOT.json`.
 
+## 2027-01-01
+
+- **Trade partner, step 3 of 5: on the Chromatic (MCU, tests, docs).** Settings > Wi-Fi & USB > **Trade partner** connects the library to the link port, so one Chromatic can trade with itself in English Pokemon Crystal. In this step it always gives a level 5 Ditto. Off by default and after every power-on. `mcu/main/trade_partner.c` runs it on the FPGA link bridge made for the wireless link cable (no FPGA change); `link_port.c` gives the port to one user at a time; `trade_session.c` is the bridge's side of the library and is tested on the host over a model of the bridge, as are the port owner and the page. The firmware builds with ESP-IDF v5.3: about 8 KB more flash and 264 bytes more static RAM than before, and about 6 KB of heap only while it is on (2.9 KB and a 3 KB task stack). **Not run on a Chromatic**, so free heap is not measured; the `tradepartner` console command prints it. Guide with build, flash, recovery and test steps: `docs/trade-partner.md`. Upstream: none.
+
 ## 2026-12-31
 
 - **Trade partner, step 2 of 5: a test harness for a computer (tests, docs).** `mcu/tests/trade_harness/` runs the library against Pokemon Crystal in SameBoy's core, as a program or as one web page file, with the user's own ROM and save, which are only read. It plays ten visits to the Trade Center by itself and checks the party and the save after each. SameBoy is downloaded at a pinned version and checksum, not included. All ten pass with English Crystal 1.1 in the emulator (one run, one save); 1.0 has not been run, and nothing has run on a Chromatic. The harness itself is tested with a homebrew stand-in, and catches four faults put into that. No firmware change. Upstream: none.

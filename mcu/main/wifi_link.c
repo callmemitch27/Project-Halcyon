@@ -14,8 +14,8 @@
  * Released under the GNU General Public License v3.0.
  *
  * Off at boot: the FPGA bridge then passes the physical link port through
- * unchanged. Only this file turns the bridge on (CONFIG), and it turns it off
- * again before Wi-Fi stops. */
+ * unchanged. This file turns the bridge on (CONFIG) only while it has the port
+ * (link_port.c), and turns it off again before Wi-Fi stops. */
 #include "wifi_link.h"
 #include "core_switch.h"
 #include "cwl_bridge.h"
@@ -24,6 +24,7 @@
 #include "fpga_tx.h"
 #include "link_espnow.h"
 #include "link_mode.h"
+#include "link_port.h"
 #include "pwrmgr.h"
 #include "wifi_files_ui.h"
 #include "wifi_network.h"
@@ -416,6 +417,7 @@ Cleanup:
     snprintf(Status.Message, sizeof(Status.Message), "%s", Failure);
     Running = false;
     portEXIT_CRITICAL(&Lock);
+    LinkPort_Release(kLinkPort_Wireless);
     vTaskDelete(NULL);
 }
 
@@ -425,14 +427,14 @@ static const char *Blocked(void)
 {
     if (CoreSwitch_HasCartStub() || CoreSwitch_IsCore(kCoreSystem_GG)) return "Only on the Game Boy\ncore. Play a GB game first.";
     if (WifiFilesUI_IsBusy()) return "Wi-Fi is on.\nTurn it off first.";
+    if (LinkPort_User() == kLinkPort_Partner) return "Trade partner is on.\nTurn it off first.";
     return NULL;
 }
 
 static void Start(void)
 {
-    if (Blocked()) return;
+    if (Blocked() || !LinkPort_Claim(kLinkPort_Wireless)) return;
     portENTER_CRITICAL(&Lock);
-    if (Running) { portEXIT_CRITICAL(&Lock); return; }
     Running = true; StopRequested = false;
     Players = LinkMode_Players();
     By = LinkMode_By();
@@ -443,6 +445,7 @@ static void Start(void)
     {
         portENTER_CRITICAL(&Lock); Running = false; Status.On = false; portEXIT_CRITICAL(&Lock);
         Message("No memory");
+        LinkPort_Release(kLinkPort_Wireless);
     }
 }
 static void Toggle(bool Enable)

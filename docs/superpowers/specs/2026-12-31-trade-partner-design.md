@@ -1,6 +1,6 @@
 # Trade partner (design)
 
-**Status:** approved by the owner on 2026-12-31. Milestone 1 (the library) is built and passes host tests against a model of the game. Milestone 2 (the harness) is built, and all ten of its scenarios pass with English Crystal 1.1 in an emulator; 1.0 has not been run. Nothing here has run on a Chromatic.
+**Status:** approved by the owner on 2026-12-31. Milestone 1 (the library) is built and passes host tests against a model of the game. Milestone 2 (the harness) is built, and all ten of its scenarios pass with English Crystal 1.1 in an emulator; 1.0 has not been run. Milestone 3 (the ESP32 side and the menu page) passes host tests and the firmware builds. Nothing here has run on a Chromatic.
 
 ## Why
 
@@ -244,7 +244,7 @@ Results are always reported in three separate groups: **host tests**, **emulator
 
 - Everything on a real Chromatic with a Gen 2 game, including byte timing and CPU load.
 - Whether the menu pauses the game, for SD games and for cartridges.
-- Whether SD access is safe at the confirm step while an SD game is running. Milestone 3 must settle this before the safety copy relies on it. If it is not safe, trades from SD games are refused while Safety copy is on, and the owner decides what to do instead.
+- How long SD access at the confirm step takes, and whether it delays the trade. That it is allowed is settled from the source (Milestone 3): the game runs from PSRAM, `virtual_cart.c` already autosaves to the card while it runs, and `sd_card.c` lets one user at the card at a time. The safety copy must wait for its turn inside the game's own time limit, or cancel.
 - Save states made or loaded during a trade. The guide will say not to.
 - Whether `.pk2` files exported from a PC box always contain stats.
 - The ESP-IDF and FPGA simulation tools are not installed in the current build environment.

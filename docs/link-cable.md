@@ -4,6 +4,8 @@ Chromatics can trade, battle and play multiplayer Game Boy and Game Boy Color ga
 
 > **Status: experimental.** Two players over a network: on one Chromatic (2026-12-11), with a CWL2 test peer on a PC standing in for the partner, the unit joined Wi-Fi, found the partner, showed Linked, and a cartridge game's link bytes went out and were answered (376 exchanges, no bad packets). Direct mode and four players pass the host tests (four simulated units and games, with up to 30% packet loss) but have not run on hardware yet. No two units have linked yet.
 
+To trade with yourself on one Chromatic, see [Trade partner](trade-partner.md).
+
 ## Using it
 
 1. On each unit open Settings > Wi-Fi & USB > **Link cable** and pick:

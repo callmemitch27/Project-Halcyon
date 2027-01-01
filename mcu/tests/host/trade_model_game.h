@@ -64,6 +64,8 @@ typedef struct {
 
     /* the partner */
     TradeLink_t link;
+    void (*on_event)(void *ctx, uint8_t type, uint8_t byte);    /* instead of `link`, with poll */
+    void (*poll)(void *ctx);
     void (*every_ms)(void *ctx);
     void *ctx;
 } Game_t;
@@ -174,11 +176,12 @@ static void Tick(Game_t *g)
         while (Pop(g, &g->events, &m))
         {
             if (m.type != kEv_Master) g->standing = false;
-            if (m.type == kEv_Taken) TradeLink_OnTaken(&g->link, m.byte, NowMs(g));
+            if (g->on_event) g->on_event(g->ctx, m.type, m.byte);
+            else if (m.type == kEv_Taken) TradeLink_OnTaken(&g->link, m.byte, NowMs(g));
             else if (m.type == kEv_Withdrawn) TradeLink_OnWithdrawn(&g->link, NowMs(g));
             else TradeLink_OnMaster(&g->link, m.byte, NowMs(g));
         }
-        if (g->now % kTicksPerMs == 0) TradeLink_Poll(&g->link, NowMs(g));
+        if (g->now % kTicksPerMs == 0) { if (g->poll) g->poll(g->ctx); else TradeLink_Poll(&g->link, NowMs(g)); }
     }
     if (g->now % kTicksPerMs == 0 && g->every_ms) g->every_ms(g->ctx);
 }

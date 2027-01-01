@@ -26,6 +26,7 @@
 #include "screen_transit_ctl.h"
 #include "silent.h"
 #include "startup_mode.h"
+#include "trade_mode.h"
 #include "style.h"
 #include "wifi_files_ui.h"
 
@@ -114,6 +115,7 @@ static const SettingItem_t Connections[] = {
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES
     {"Wi-Fi", "Manage the SD card from a\nbrowser or Halcyon Installer.", .Opens = &WifiUI},
     {"Link cable", "Game Boy games with other\nChromatics, without a cable.", LinkMode_CableValue, .Opens = &SettingsUI_LinkCable},
+    {"Trade partner", "Trade in Pokemon Crystal\nwithout a second console.", TradeMode_Value, .Opens = &SettingsUI_TradePartner},
 #endif
     {"USB transfers", "Lets Halcyon Installer use\nthe SD card over USB.", PCBackupMode_Value, PCBackupMode_Step, .Blocked = PCBackupMode_Blocked},
     {"Player number", "Names this Chromatic's USB\nvideo if you stream several.", PlayerNum_Value, PlayerNum_Step},
@@ -125,6 +127,11 @@ static const SettingItem_t LinkItems[] = {
     {"Connect", .HelpNow = LinkMode_ByHelp, .Value = LinkMode_ByValue, .Step = LinkMode_ByStep, .Blocked = LinkMode_ChoiceBlocked},
 };
 const SettingPage_t LinkCablePage = {"Link cable", kMenuAccent_System, LinkItems, sizeof(LinkItems) / sizeof(LinkItems[0])};
+
+static const SettingItem_t TradeItems[] = {
+    {"Partner", .HelpNow = TradeMode_Help, .Value = TradeMode_Value, .Step = TradeMode_Step, .Blocked = TradeMode_Blocked},
+};
+const SettingPage_t TradePartnerPage = {"Trade partner", kMenuAccent_System, TradeItems, COUNT(TradeItems)};
 
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES
 static const char *WifiValue(void) { return WifiFilesUI_IsBusy() ? "Wi-Fi on" : ""; }

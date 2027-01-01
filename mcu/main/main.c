@@ -1,6 +1,7 @@
 #include "native_state_control.h"
 #include "fast_forward_ui.h"
 #include "wifi_files.h"
+#include "trade_partner.h"
 #include "wifi_link.h"
 #include <stdio.h>
 
@@ -483,6 +484,7 @@ void app_main(void)
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES
     WifiFiles_Init();
     WifiLink_Init();
+    TradePartner_Init();
 #endif
     register_update_callbacks();
     Style_ReapplySaved();
@@ -541,6 +543,7 @@ void app_main(void)
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES
     WifiFiles_RegisterConsoleCommands();
     WifiLink_RegisterConsoleCommands();
+    TradePartner_RegisterConsoleCommands();
 #endif
     // All commands must be registered prior to starting the REPL
     ESP_ERROR_CHECK(esp_console_start_repl(pRepl));

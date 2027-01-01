@@ -40,6 +40,7 @@ idf_component_register(SRCS
                         "system/pc_backup_mode.c"
                         "system/startup_mode.c"
                         "system/link_mode.c"
+                        "system/trade_mode.c"
                         "system/game_list_mode.c"
                         "system/native_state_ui.c"
                         "system/fast_forward_ui.c"
@@ -54,5 +55,5 @@ idf_component_register(SRCS
                         "display/"
                         "screens/"
                         "system/"
-                    REQUIRES battery common dlist images ui
+                    REQUIRES battery common dlist images trade ui
                     PRIV_REQUIRES esp_app_format settings console efuse esp_timer)

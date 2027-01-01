@@ -114,6 +114,9 @@ void TradeLink_Approve(TradeLink_t *t, bool yes);
 // Turns the partner off, at once or as soon as the game can be left without
 // hanging. Finished when TradeLink_State is kTradeLink_Off.
 void TradeLink_Stop(TradeLink_t *t, uint32_t now_ms);
+// The game is not there any more: another one was loaded, or it was stopped.
+// Whatever it still owed will not come.
+void TradeLink_GameGone(TradeLink_t *t, uint32_t now_ms);
 static inline TradeLinkState_t TradeLink_State(const TradeLink_t *t) { return t->state; }
 static inline bool TradeLink_Stopping(const TradeLink_t *t) { return t->stopping; }
 

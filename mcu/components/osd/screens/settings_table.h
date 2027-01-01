@@ -30,4 +30,5 @@ typedef struct SettingPage {
 
 extern const SettingPage_t SettingPages[];
 extern const SettingPage_t LinkCablePage;   /* opened from Wi-Fi & USB > Link cable */
+extern const SettingPage_t TradePartnerPage; /* and > Trade partner */
 extern const unsigned SettingPageCount;

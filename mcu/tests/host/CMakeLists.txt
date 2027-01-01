@@ -15,7 +15,7 @@ add_library(lvgl_host STATIC ${LV_SOURCES} "${FW_ROOT}/components/common/menu_th
 # pointers (about 1.5x here), so the host pool is scaled to match.
 target_compile_definitions(lvgl_host PUBLIC LV_CONF_SKIP LV_COLOR_DEPTH=16 LV_FONT_MONTSERRAT_28=1 LV_MEM_SIZE=49152 LV_LVGL_H_INCLUDE_SIMPLE "CONFIG_CHROMATIC_FW_VER_STR=\"1.0.0 (4.2)\"")
 target_include_directories(lvgl_host PUBLIC "${LV_ROOT}" "stubs")
-set(FW_INCLUDES main components/common components/dlist components/button components/battery components/settings components/mutex components/osd components/osd/system components/osd/status components/osd/display components/osd/controls components/osd/palette components/ui components/osd/screens)
+set(FW_INCLUDES main components/common components/dlist components/button components/battery components/settings components/mutex components/osd components/osd/system components/osd/status components/osd/display components/osd/controls components/osd/palette components/ui components/osd/screens components/trade)
 foreach(DIR ${FW_INCLUDES})
   target_include_directories(lvgl_host PUBLIC "${FW_ROOT}/${DIR}")
 endforeach()
@@ -35,7 +35,7 @@ set(SETTINGS_PARTS
   "${OSD}/controls/dpad_ctl.c" "${OSD}/palette/palette.c" "${OSD}/palette/style.c" "${OSD}/palette/custom_palettes.c" "${OSD}/palette/gbc_color_temp.c"
   "${OSD}/display/frameblend.c" "${OSD}/display/color_correct_usb.c" "${OSD}/display/low_batt_icon_ctl.c" "${OSD}/display/screen_transit_ctl.c"
   "${OSD}/display/lynx_stretch.c" "${OSD}/display/aa_type.c" "${OSD}/display/menu_theme_ctl.c" "${OSD}/status/brightness.c" "${OSD}/status/fw.c" "${OSD}/system/silent.c"
-  "${OSD}/system/serial_num.c" "${OSD}/system/player_num.c" "${OSD}/system/pc_backup_mode.c" "${OSD}/system/startup_mode.c" "${OSD}/system/link_mode.c" "${OSD}/system/game_list_mode.c"
+  "${OSD}/system/serial_num.c" "${OSD}/system/player_num.c" "${OSD}/system/pc_backup_mode.c" "${OSD}/system/startup_mode.c" "${OSD}/system/link_mode.c" "${OSD}/system/trade_mode.c" "${OSD}/system/game_list_mode.c"
   "${FW_ROOT}/components/images/img_halcyon_emblem.c")
 add_executable(ui_settings_test ui_settings_test.c ${UI_PARTS} ${SETTINGS_PARTS})
 target_compile_definitions(ui_settings_test PRIVATE CONFIG_CHROMAGIC_WIFI_FILES=1)
@@ -321,6 +321,14 @@ target_compile_options(trade_link_test PRIVATE -O2)
 foreach(share 0 1 2 3)
   add_test(NAME trade_link_${share} COMMAND trade_link_test ${share} 4)
 endforeach()
+add_executable(trade_session_test trade_session_test.c "${FW_ROOT}/components/trade/trade_session.c" "${FW_ROOT}/components/trade/trade_link.c" "${FW_ROOT}/components/trade/trade_wire.c")
+target_include_directories(trade_session_test PRIVATE "${FW_ROOT}/components/trade" "${FW_ROOT}/components/cwl")
+target_compile_options(trade_session_test PRIVATE -O2)
+add_test(NAME trade_session COMMAND trade_session_test)
+# Who has the link port: the wireless link cable or the trade partner.
+add_executable(link_port_test link_port_test.c "${FW_ROOT}/main/link_port.c")
+target_include_directories(link_port_test BEFORE PRIVATE "stubs" "${FW_ROOT}/main" "${FW_ROOT}/components/cwl")
+add_test(NAME link_port COMMAND link_port_test)
 add_executable(play_counts_test play_counts_test.c "${FW_ROOT}/main/play_counts.c" "${FW_ROOT}/components/common/rom_view.c")
 target_include_directories(play_counts_test PRIVATE "${FW_ROOT}/main" "${FW_ROOT}/components/common")
 target_compile_definitions(play_counts_test PRIVATE PLAY_COUNTS_FILE="${CMAKE_CURRENT_BINARY_DIR}/play-counts-test.bin")

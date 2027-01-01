@@ -12,7 +12,7 @@ bool SettingsUI_GameRunning(void) { return Running && Running(); }
 
 /* ---- One page: a page from the list, or a page opened from one of its rows ---- */
 typedef struct { const SettingPage_t *Pg; UiList_t List; } PageState_t;
-static PageState_t Outer = {.Pg = SettingPages}, Inner = {.Pg = &LinkCablePage};
+static PageState_t Outer = {.Pg = SettingPages}, Link = {.Pg = &LinkCablePage}, Trade = {.Pg = &TradePartnerPage};
 static PageState_t *Cur = &Outer;
 #define Page (Cur->Pg)
 #define Rows (Cur->List)
@@ -58,12 +58,16 @@ static const UiScreen_t PageScreens[] = {
     PAGE(kMenuAccent_Status), PAGE(kMenuAccent_Display), PAGE(kMenuAccent_Controls), PAGE(kMenuAccent_Palette), PAGE(kMenuAccent_System),
 };
 
-/* Wi-Fi & USB > Link cable: the link and its two choices. */
-static void InnerOpen(void) { Cur = &Inner; UiList_Select(&Rows, 0); }
-static void InnerPaint(UiPaint_t *P) { Cur = &Inner; Paint(P); }
-static bool InnerButton(Button_t B) { Cur = &Inner; return Button(B); }
-static bool InnerGlass(void) { return Inner.Pg->Glass && SettingsUI_GameRunning(); }
-const UiScreen_t SettingsUI_LinkCable = {.StockAccent = kMenuAccent_System, .Open = InnerOpen, .Paint = InnerPaint, .Button = InnerButton, .Glass = InnerGlass};
+/* Wi-Fi & USB > Link cable and > Trade partner: pages of their own. */
+#define INNER(State) \
+    static void State##Open(void) { Cur = &State; UiList_Select(&Rows, 0); } \
+    static void State##Paint(UiPaint_t *P) { Cur = &State; Paint(P); } \
+    static bool State##Button(Button_t B) { Cur = &State; return Button(B); } \
+    static bool State##Glass(void) { return State.Pg->Glass && SettingsUI_GameRunning(); }
+#define INNER_SCREEN(State) {.StockAccent = kMenuAccent_System, .Open = State##Open, .Paint = State##Paint, .Button = State##Button, .Glass = State##Glass}
+INNER(Link)
+INNER(Trade)
+const UiScreen_t SettingsUI_LinkCable = INNER_SCREEN(Link), SettingsUI_TradePartner = INNER_SCREEN(Trade);
 
 /* ---- The list of pages: a main menu ---- */
 static void GetPage(unsigned Index, UiRow_t *Row)

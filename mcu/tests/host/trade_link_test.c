@@ -619,6 +619,32 @@ static void TestFrozenAtLinkCheck(void)
     CHECK(t->g.trades == 1);
 }
 
+/* Another game is loaded, or this one is stopped: whatever the partner was
+ * waiting for will not come, not even the end of a trade. */
+static void TestGameGoneAnywhere(void)
+{
+    static const TradeLinkState_t want[] = {kTradeLink_Waiting, kTradeLink_Off};
+    unsigned seen = 0;
+    for (unsigned at = 100 + 397 * Shard; at < 26000; at += 397 * Shards)
+        for (int stopping = 0; stopping < 2; stopping++)
+        {
+            Test_t *t = Setup(at);
+            Pick(t, 2, true);
+            t->g.reset_at = (uint64_t)at * kTicksPerMs;
+            if (Visit(t) != -kStop_Reset) continue;
+            t->g.reset_at = 0;
+            PowerOn(&t->g);
+            t->g.offered = t->g.offered && TradeLink_State(&t->g.link) != kTradeLink_Off;
+            if (stopping) TradeLink_Stop(&t->g.link, NowMs(&t->g));
+            seen |= 1u << TradeLink_State(&t->g.link);
+            TradeLink_GameGone(&t->g.link, NowMs(&t->g));
+            Idle(&t->g, 700);
+            CHECK(TradeLink_State(&t->g.link) == want[stopping]);
+            if (!stopping) CheckFreshTrade(t);
+        }
+    CHECK(seen & (1u << kTradeLink_Finishing));
+}
+
 static void TestUnevenTimes(void)
 {
     for (uint32_t seed = 1; seed <= 150; seed++)
@@ -671,6 +697,7 @@ int main(int argc, char **argv)
     TestResetAnywhere();
     TestOffAnywhere();
     TestLostMessage();
+    TestGameGoneAnywhere();
     TestUnevenTimes();
     TestManyLost();
     TestFrozenAnywhere();

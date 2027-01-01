@@ -435,6 +435,12 @@ void TradeLink_OnMaster(TradeLink_t *t, uint8_t game_byte, uint32_t now_ms)
     // Once is normal: the search overlaps the moment it succeeds. More means
     // the game was restarted and looks for a friend again.
     if (++t->searching < kSearchingCount) return;
+    TradeLink_GameGone(t, now_ms);
+}
+
+void TradeLink_GameGone(TradeLink_t *t, uint32_t now_ms)
+{
+    if (t->state == kTradeLink_Off) return;
     Enter(t, kTradeLink_Waiting, now_ms);
     LeaveIfPossible(t, now_ms);
 }

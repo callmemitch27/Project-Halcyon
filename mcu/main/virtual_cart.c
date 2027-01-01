@@ -10,6 +10,7 @@
 #include "lynx_hle.h"
 #ifdef ESP_PLATFORM
 #include "diag_log.h"
+#include "trade_partner.h"
 #endif
 #include "state_save_branch.h"
 #include "state_file.h"
@@ -368,6 +369,9 @@ static void SetActive(bool Value)
             PwrMgr_AllowSleep();
         }
     }
+#if defined(ESP_PLATFORM) && defined(CONFIG_CHROMAGIC_WIFI_FILES)
+    TradePartner_OnGameChanged();       /* a trade with the game before is over */
+#endif
 }
 
 bool VirtualCart_ActiveRomPath(char *pPath, size_t Size)
@@ -3223,6 +3227,9 @@ esp_err_t VirtualCart_StateCaptureSlot(bool load,unsigned slot,uint32_t Session)
     LastStateOtherCore=false;
     const esp_err_t result=StateCapture(load,slot,Session);
     FastForwardUI_Release();
+#if defined(ESP_PLATFORM) && defined(CONFIG_CHROMAGIC_WIFI_FILES)
+    if(load && result==ESP_OK) TradePartner_OnGameChanged();   /* the game is somewhere else now */
+#endif
     return result;
 }
 

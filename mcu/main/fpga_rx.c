@@ -21,7 +21,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "fw.h"
-#include "wifi_link.h"
+#include "link_port.h"
 #include "osd.h"
 #include "pwrmgr.h"
 #include "player_num.h"
@@ -563,7 +563,7 @@ static void ProcessMessage(const RxMsg_t *const pMsg)
             break;
         case kRxCmd_LinkEvent:
 #ifdef CONFIG_CHROMAGIC_WIFI_FILES
-            WifiLink_OnFpgaEvent(pMsg->Payload, pMsg->Len);
+            LinkPort_OnFpgaEvent(pMsg->Payload, pMsg->Len);
 #endif
             break;
         default:
